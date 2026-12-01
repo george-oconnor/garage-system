@@ -265,9 +265,9 @@
                         {% endif %}
                     </div>
 
-                    <!-- Next NCT Due -->
+                    <!-- Next NCT / CVRT Due -->
                     <div class="col-6 col-lg-3">
-                        <div class="small text-muted mb-1">Next NCT Due</div>
+                        <div class="small text-muted mb-1">Next {{ car.test_type }} Due</div>
                         {% if insights.nct %}
                             {% set nct = insights.nct %}
                             {% if nct.status == 'retest_required' %}
@@ -275,25 +275,29 @@
                                 <div class="small text-muted">Failed {{ nct.basis_date.strftime('%d/%m/%Y') }}</div>
                             {% elif nct.status == 'overdue_unknown' %}
                                 <div class="fs-5 fw-bold text-danger">Likely Overdue</div>
-                                <div class="small text-muted">No NCT on record (estimated)</div>
+                                <div class="small text-muted">No {{ car.test_type }} on record (estimated)</div>
                             {% elif nct.status == 'booked' %}
                                 <div class="fs-5 fw-bold">{{ nct.due_date.strftime('%d/%m/%Y') }}</div>
-                                <div class="small text-muted">Test booked</div>
+                                <div class="small text-muted">{% if nct.awaiting_result %}Tested, result not entered yet{% else %}Test booked{% endif %}</div>
                             {% else %}
                                 <div class="fs-5 fw-bold {{ 'text-danger' if nct.overdue else '' }}">
                                     {{ nct.due_date.strftime('%d/%m/%Y') }}
                                     {% if nct.overdue %}<span class="badge bg-danger ms-1">Overdue</span>{% endif %}
                                 </div>
                                 <div class="small text-muted">
-                                    {% if nct.status == 'first_due' %}First test due (estimated){% elif nct.manual %}Last Test: {{ nct.basis_date.strftime('%d/%m/%Y') }}{% else %}Based on {{ nct.basis_date.strftime('%d/%m/%Y') }}{% endif %}
+                                    {% if nct.status == 'first_due' %}First test due (estimated){% elif nct.manual %}Last Test: {{ nct.basis_date.strftime('%d/%m/%Y') }}{% else %}Estimated from test on {{ nct.basis_date.strftime('%d/%m/%Y') }}{% endif %}
                                 </div>
                             {% endif %}
                             {% if nct.booked_date and nct.status != 'booked' %}
+                                {% if nct.awaiting_result %}
+                                <div class="small text-muted"><i class="bi bi-hourglass-split me-1"></i>Tested {{ nct.booked_date.strftime('%d/%m/%Y') }}, add the result</div>
+                                {% else %}
                                 <div class="small text-muted"><i class="bi bi-calendar-check me-1"></i>Booked {{ nct.booked_date.strftime('%d/%m/%Y') }}</div>
+                                {% endif %}
                             {% endif %}
                         {% else %}
                         <div class="fs-5 fw-bold text-muted">—</div>
-                        <div class="small text-muted">Add the car's year or an NCT event</div>
+                        <div class="small text-muted">Add the car's year or a {{ car.test_type }} event</div>
                         {% endif %}
                     </div>
 
@@ -400,7 +404,7 @@
                         <a href="{{ url_for('events.view_event', event_id=event.id) }}" class="list-group-item list-group-item-action px-3 py-2">
                             <div class="d-flex justify-content-between align-items-center">
                                 <div class="me-2">
-                                    <span class="badge bg-{{ event_type_badges.get(event.event_type, 'secondary') }} me-2">{{ event.event_type }}</span>
+                                    <span class="badge bg-{{ event_type_badges.get(event.event_type, 'secondary') }} me-2">{{ event.type_label }}</span>
                                     {% if event.event_type == 'NCT' and event.nct_result %}
                                     <span class="badge bg-{{ 'success' if event.nct_result == 'Pass' else 'danger' }} me-2">
                                         <i class="bi bi-{{ 'check-circle' if event.nct_result == 'Pass' else 'x-circle' }} me-1"></i>{{ event.nct_result }}

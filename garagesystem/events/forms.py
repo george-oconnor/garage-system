@@ -4,7 +4,7 @@ from wtforms import (
     StringField, IntegerField, FloatField, SelectField,
     TextAreaField, DateField, SubmitField, BooleanField, SelectMultipleField
 )
-from wtforms.validators import DataRequired, InputRequired, Optional, Length, NumberRange
+from wtforms.validators import DataRequired, InputRequired, Optional, Length, NumberRange, ValidationError
 from datetime import date as dt_date
 
 EVENT_TYPES = [
@@ -31,6 +31,12 @@ NCT_RESULTS = [
     ('', '— Select result —'),
     ('Pass', 'Pass'),
     ('Fail', 'Fail'),
+]
+
+TAX_CLASSES = [
+    ('', '— Select —'),
+    ('Personal', 'Personal'),
+    ('Commercial', 'Commercial'),
 ]
 
 PROVIDER_TYPES = [
@@ -68,9 +74,15 @@ class AddEventForm(FlaskForm):
     nct_next_due = DateField('Next NCT Due (optional override)', validators=[Optional()])
     # Tax / Insurance
     expiry_date = DateField('Valid until', validators=[Optional()])
+    # Tax only: decides whether the car takes the NCT or the CVRT
+    tax_class = SelectField('Tax class', choices=TAX_CLASSES, validate_choice=False)  # checked in validate_tax_class
     # Maintenance schedule items this event covered (choices set per car)
     schedule_items = SelectMultipleField('Maintenance schedule items done', coerce=int, validators=[Optional()])
     submit = SubmitField('Save Event')
+
+    def validate_tax_class(self, field):
+        if self.event_type.data == 'Tax' and field.data not in ('Personal', 'Commercial'):
+            raise ValidationError('Choose whether the car is taxed as personal or commercial.')
 
 
 class EditEventForm(FlaskForm):
@@ -98,8 +110,14 @@ class EditEventForm(FlaskForm):
     remove_nct_cert = BooleanField('Remove existing certificate')
     nct_next_due = DateField('Next NCT Due (optional override)', validators=[Optional()])
     expiry_date = DateField('Valid until', validators=[Optional()])
+    # Tax only: decides whether the car takes the NCT or the CVRT
+    tax_class = SelectField('Tax class', choices=TAX_CLASSES, validate_choice=False)  # checked in validate_tax_class
     schedule_items = SelectMultipleField('Maintenance schedule items done', coerce=int, validators=[Optional()])
     submit = SubmitField('Update Event')
+
+    def validate_tax_class(self, field):
+        if self.event_type.data == 'Tax' and field.data not in ('Personal', 'Commercial'):
+            raise ValidationError('Choose whether the car is taxed as personal or commercial.')
 
 
 class AddLineItemForm(FlaskForm):

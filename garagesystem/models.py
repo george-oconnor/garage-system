@@ -108,6 +108,16 @@ class Car(db.Model):
         return round(sum(f.total_cost or 0 for f in self.fuel_logs), 2)
 
     @property
+    def test_type(self):
+        """The roadworthiness test the car takes: 'CVRT' when its latest motor
+        tax was paid at the commercial rate, otherwise 'NCT'. Test events are
+        stored with event_type 'NCT' either way."""
+        taxed = [e for e in self.service_events if e.event_type == 'Tax' and e.tax_class]
+        if taxed and max(taxed, key=lambda e: e.date).tax_class == 'Commercial':
+            return 'CVRT'
+        return 'NCT'
+
+    @property
     def service_item(self):
         """The car's "Service" maintenance schedule item, which sets the service
         interval and drives Next Service Due (see MaintenanceSchedule.is_service)."""
@@ -169,7 +179,8 @@ class ServiceEvent(db.Model):
     # Third-party only: uploaded invoice PDF and manually-entered total cost
     invoice_filename = db.Column(db.String(200), nullable=True)
     total_cost_override = db.Column(db.Float, nullable=True)
-    # NCT-specific fields (only meaningful when event_type == 'NCT')
+    # NCT / CVRT test fields (only meaningful when event_type == 'NCT'; the
+    # car's test_type decides which name is shown)
     nct_result = db.Column(db.String(10), nullable=True)          # 'Pass' or 'Fail'
     nct_cert_filename = db.Column(db.String(200), nullable=True)  # uploaded PDF filename
     # Manual override for the next NCT due date (Pass results only) — takes
@@ -178,6 +189,9 @@ class ServiceEvent(db.Model):
     # Tax / Insurance only: the date the motor tax disc or insurance policy
     # paid for by this event runs out. Drives the renewal reminders.
     expiry_date = db.Column(db.Date, nullable=True)
+    # Tax only: 'Personal' or 'Commercial'. The latest one decides whether the
+    # car takes the NCT or the CVRT (see Car.test_type).
+    tax_class = db.Column(db.String(20), nullable=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     date_modified = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -191,6 +205,12 @@ class ServiceEvent(db.Model):
         'MaintenanceSchedule', secondary='event_schedule_link',
         backref=db.backref('events', lazy=True), lazy=True,
     )
+
+    @property
+    def type_label(self):
+        """The event type as shown: test events are named after the car's test
+        (NCT or CVRT)."""
+        return self.car.test_type if self.event_type == 'NCT' else self.event_type
 
     @property
     def total_cost(self):

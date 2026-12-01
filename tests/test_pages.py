@@ -91,9 +91,24 @@ def test_tax_event_saves_expiry(client, db):
     client.post(f'/cars/{car.id}/events/new', data={
         'title': 'Motor tax', 'event_type': 'Tax', 'provider_type': 'Self',
         'date': TODAY.isoformat(), 'mileage_at_event_unit': 'km',
-        'expiry_date': (TODAY + timedelta(days=365)).isoformat(),
+        'expiry_date': (TODAY + timedelta(days=365)).isoformat(), 'tax_class': 'Commercial',
     })
     assert car.service_events[0].expiry_date == TODAY + timedelta(days=365)
+    assert car.service_events[0].tax_class == 'Commercial'
+    assert car.test_type == 'CVRT'
+    page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Next CVRT Due' in page and 'Next NCT Due' not in page
+
+
+def test_tax_event_needs_a_tax_class(client, db):
+    car = make_car()
+    db.session.commit()
+    resp = client.post(f'/cars/{car.id}/events/new', data={
+        'title': 'Motor tax', 'event_type': 'Tax', 'provider_type': 'Self',
+        'date': TODAY.isoformat(), 'mileage_at_event_unit': 'km',
+    })
+    assert resp.status_code == 200 and 'personal or commercial' in resp.get_data(as_text=True)
+    assert car.service_events == []
 
 
 def test_history_pdf_appends_nct_cert(client, db, app, tmp_path, monkeypatch):

@@ -25,7 +25,7 @@ def _attachments(car, include_certs, include_invoices):
             path = os.path.join(static, 'nct_certs', e.nct_cert_filename)
             if os.path.isfile(path):
                 result = f' ({e.nct_result})' if e.nct_result else ''
-                found.append((e, f"NCT certificate {e.date.strftime('%d/%m/%Y')}{result}", path))
+                found.append((e, f"{e.type_label} certificate {e.date.strftime('%d/%m/%Y')}{result}", path))
         if include_invoices and e.invoice_filename:
             path = os.path.join(static, 'invoices', e.invoice_filename)
             if os.path.isfile(path):

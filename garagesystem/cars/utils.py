@@ -316,16 +316,23 @@ def compute_car_insights(car, today=None):
             insights['next_service'] = {'due_date': booked_date, 'due_mileage': None, 'overdue': False, 'booked': True}
         insights['next_service']['booked_date'] = booked_date
 
-    # --- NCT due estimate, using standard Irish NCT rules (4yo first test, then
-    # biennial until 10yo, then annual). No registration-date data available, so
-    # anything derived without a real NCT event on file is flagged as an estimate. ---
-    # Only tests that have actually happened count towards the due date — a
-    # future-dated NCT event is a booked appointment, surfaced separately. ---
+    # --- Next NCT / CVRT due. A test counts once it has happened and has a
+    # result: a Pass sets the next due date (the date typed on the event if
+    # there is one, otherwise an estimate from the Irish rules), a Fail means a
+    # retest. A test event after that with no result yet, future-dated or not,
+    # is a booking: it's shown alongside the due date but doesn't move it. ---
+    # Estimates: first test at 4 years old; then the NCT is every 2 years until
+    # the car is 10 and every year after, and the CVRT is every year. With no
+    # registration date on file, the car's year (taken as 1 July) is used. ---
+    is_cvrt = car.test_type == 'CVRT'
     nct_events = sorted((e for e in car.service_events if e.event_type == 'NCT'), key=lambda e: e.date)
-    past_ncts = [e for e in nct_events if e.date <= today]
-    upcoming_ncts = [e for e in nct_events if e.date > today]
-    if past_ncts:
-        last_nct = past_ncts[-1]
+    completed_ncts = [e for e in nct_events if e.date <= today and e.nct_result]
+    last_nct = completed_ncts[-1] if completed_ncts else None
+    booked_ncts = [
+        e for e in nct_events
+        if e not in completed_ncts and (last_nct is None or e.date >= last_nct.date)
+    ]
+    if last_nct:
         if last_nct.nct_result == 'Fail':
             insights['nct'] = {'status': 'retest_required', 'basis_date': last_nct.date}
         elif last_nct.nct_next_due:
@@ -338,8 +345,8 @@ def compute_car_insights(car, today=None):
             }
         else:
             age_at_test = (last_nct.date - _date(car.year, 7, 1)).days / 365.25 if car.year else None
-            interval_years = 1 if (age_at_test is not None and age_at_test >= 10) else 2
-            next_due_date = add_months(last_nct.date, interval_years * 12)
+            annual = is_cvrt or (age_at_test is not None and age_at_test >= 10)
+            next_due_date = add_months(last_nct.date, 12 if annual else 24)
             insights['nct'] = {
                 'status': 'scheduled',
                 'due_date': next_due_date,
@@ -354,11 +361,13 @@ def compute_car_insights(car, today=None):
         else:
             insights['nct'] = {'status': 'overdue_unknown', 'estimated': True}
 
-    if upcoming_ncts:
-        booked_date = upcoming_ncts[0].date
+    if booked_ncts:
+        booked_date = booked_ncts[0].date
         if insights['nct'] is None:
             insights['nct'] = {'status': 'booked', 'due_date': booked_date, 'overdue': False}
         insights['nct']['booked_date'] = booked_date
+        # The test has been done but its result hasn't been entered yet.
+        insights['nct']['awaiting_result'] = booked_date <= today
 
     # --- Running costs ---
     total_spend = car.total_service_spend

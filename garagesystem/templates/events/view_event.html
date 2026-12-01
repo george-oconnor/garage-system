@@ -24,12 +24,12 @@
     <div>
         <h2 class="mb-1">{{ event.title }}</h2>
         <span class="badge bg-{{ event_type_badges.get(event.event_type, 'secondary') }} fs-6">
-            {{ event.event_type }}
+            {{ event.type_label }}
         </span>
         {% if event.event_type == 'NCT' and event.nct_result %}
             <span class="badge fs-6 bg-{{ 'success' if event.nct_result == 'Pass' else 'danger' }}">
                 <i class="bi bi-{{ 'check-circle' if event.nct_result == 'Pass' else 'x-circle' }} me-1"></i>
-                NCT {{ event.nct_result }}
+                {{ event.type_label }} {{ event.nct_result }}
             </span>
         {% endif %}
     </div>
@@ -38,7 +38,7 @@
             <i class="bi bi-pencil me-1"></i>Edit
         </a>
         <a href="{{ url_for('events.download_pdf', event_id=event.id) }}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-file-pdf me-1"></i>{% if event.event_type == 'NCT' and event.nct_cert_filename %}NCT Cert{% elif event.uses_invoice %}Invoice{% else %}PDF{% endif %}
+            <i class="bi bi-file-pdf me-1"></i>{% if event.event_type == 'NCT' and event.nct_cert_filename %}{{ event.type_label }} Cert{% elif event.uses_invoice %}Invoice{% else %}PDF{% endif %}
         </a>
         <form method="POST" action="{{ url_for('events.delete_event', event_id=event.id) }}" class="d-inline"
               onsubmit="return confirm('Delete this event and all its line items? This cannot be undone.')">
@@ -114,7 +114,7 @@
                         {% endif %}
                         {% if event.event_type == 'NCT' %}
                         <tr>
-                            <th class="ps-3 text-muted">NCT Result</th>
+                            <th class="ps-3 text-muted">{{ event.type_label }} Result</th>
                             <td>
                                 {% if event.nct_result %}
                                     <span class="badge bg-{{ 'success' if event.nct_result == 'Pass' else 'danger' }}">
@@ -140,7 +140,7 @@
                         </tr>
                         {% if event.nct_result == 'Pass' %}
                         <tr>
-                            <th class="ps-3 text-muted">Next NCT Due</th>
+                            <th class="ps-3 text-muted">Next {{ event.type_label }} Due</th>
                             <td>
                                 {% if event.nct_next_due %}
                                     {{ event.nct_next_due.strftime('%d/%m/%Y') }}
@@ -155,6 +155,12 @@
                         <tr>
                             <th class="ps-3 text-muted">Valid until</th>
                             <td>{{ event.expiry_date.strftime('%d/%m/%Y') }}</td>
+                        </tr>
+                        {% endif %}
+                        {% if event.tax_class %}
+                        <tr>
+                            <th class="ps-3 text-muted">Tax class</th>
+                            <td>{{ event.tax_class }}</td>
                         </tr>
                         {% endif %}
                         {% if event.schedule_items %}
@@ -432,10 +438,10 @@
         {% endif %}
 
         {% if event.event_type == 'NCT' %}
-        <!-- NCT certificate (shown instead of Work Done / Parts Used) -->
+        <!-- Test certificate (shown instead of Work Done / Parts Used) -->
         <div class="card{{ '' if event.uses_invoice else ' mb-3' }}">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <h6 class="mb-0"><i class="bi bi-clipboard-check me-2"></i>NCT Certificate</h6>
+                <h6 class="mb-0"><i class="bi bi-clipboard-check me-2"></i>{{ event.type_label }} Certificate</h6>
                 {% if event.nct_cert_filename %}
                 <a href="{{ url_for('static', filename='nct_certs/' + event.nct_cert_filename) }}"
                    target="_blank" rel="noopener" class="btn btn-outline-danger btn-sm">

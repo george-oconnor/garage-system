@@ -2,7 +2,7 @@
 {% block content %}
 
 {% set source_labels = {
-    'service': 'Service reminder', 'schedule': 'Maintenance schedule reminder', 'nct': 'NCT reminder',
+    'service': 'Service reminder', 'schedule': 'Maintenance schedule reminder', 'nct': (task.car.test_type if task.car else 'NCT') ~ ' reminder',
     'tax': 'Motor tax reminder', 'insurance': 'Insurance reminder', 'stock': 'Low stock reminder'
 } %}
 {% set part_badges = {'needed': 'secondary', 'ordered': 'warning text-dark', 'arrived': 'success'} %}

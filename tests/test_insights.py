@@ -160,3 +160,36 @@ def test_no_service_item_means_no_estimate(db):
     car = make_car()
     make_event(car, date(2026, 3, 1), 'Service')
     assert compute_car_insights(car, TODAY)['next_service'] is None
+
+
+def test_test_without_result_does_not_replace_typed_due_date(db):
+    # Passed in May with the next due date typed in; a test on the day with no
+    # result entered yet is a booking, not a new basis for an estimate.
+    car = make_car(year=2007)
+    make_event(car, date(2026, 5, 19), 'NCT', nct_result='Pass', nct_next_due=date(2026, 11, 15))
+    make_event(car, date(2026, 11, 30), 'NCT')
+    nct = compute_car_insights(car, today=date(2026, 11, 30))['nct']
+    assert nct['due_date'] == date(2026, 11, 15)
+    assert nct['manual'] and nct['overdue']
+    assert nct['booked_date'] == date(2026, 11, 30) and nct['awaiting_result']
+
+
+def test_result_entered_moves_due_date(db):
+    car = make_car(year=2007)
+    make_event(car, date(2026, 5, 19), 'NCT', nct_result='Pass', nct_next_due=date(2026, 11, 15))
+    make_event(car, date(2026, 11, 30), 'NCT', nct_result='Pass', nct_next_due=date(2027, 11, 15))
+    nct = compute_car_insights(car, today=date(2026, 11, 30))['nct']
+    assert nct['due_date'] == date(2027, 11, 15) and 'booked_date' not in nct
+
+
+def test_commercial_tax_means_cvrt_every_year(db):
+    car = make_car(year=2020)
+    make_event(car, date(2024, 6, 1), 'NCT', nct_result='Pass')
+    assert car.test_type == 'NCT'
+    assert compute_car_insights(car, today=TODAY)['nct']['due_date'] == date(2026, 6, 1)
+
+    make_event(car, date(2025, 1, 1), 'Tax', tax_class='Personal', expiry_date=date(2025, 12, 31))
+    make_event(car, date(2026, 1, 1), 'Tax', tax_class='Commercial', expiry_date=date(2026, 12, 31))
+    db.session.expire(car)
+    assert car.test_type == 'CVRT'
+    assert compute_car_insights(car, today=TODAY)['nct']['due_date'] == date(2025, 6, 1)

@@ -72,7 +72,7 @@
                     <strong>Last event:</strong>
                     {{ car.ordered_events[0].date.strftime('%d/%m/%Y') }} —
                     <span class="badge bg-{{ event_type_badges.get(car.ordered_events[0].event_type, 'secondary') }}">
-                        {{ car.ordered_events[0].event_type }}
+                        {{ car.ordered_events[0].type_label }}
                     </span>
                     {{ car.ordered_events[0].title }}
                 </div>

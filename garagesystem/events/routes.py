@@ -115,6 +115,15 @@ def _sync_mileage_log(car, event):
 RENEWAL_TYPES = ('Tax', 'Insurance')
 
 
+def _name_test_fields(form, car):
+    """Label the test event type and its fields NCT or CVRT to suit the car."""
+    test = car.test_type
+    form.event_type.choices = [(v, test if v == 'NCT' else l) for v, l in form.event_type.choices]
+    form.nct_result.label.text = f'{test} Result'
+    form.nct_cert.label.text = form.nct_cert.label.text.replace('NCT', test)
+    form.nct_next_due.label.text = f'Next {test} Due (optional override)'
+
+
 def _schedule_choices(car):
     # The Service item comes first; Service events count towards it anyway.
     items = sorted(car.schedule_items, key=lambda i: (not i.is_service, i.name))
@@ -186,6 +195,7 @@ def add_event(car_id):
     car = Car.query.get_or_404(car_id)
     form = AddEventForm()
     form.schedule_items.choices = _schedule_choices(car)
+    _name_test_fields(form, car)
 
     # Logging a finished whiteboard card: prefill from the card.
     task = None
@@ -222,6 +232,7 @@ def add_event(car_id):
             nct_result=(form.nct_result.data or None) if form.event_type.data == 'NCT' else None,
             nct_next_due=(form.nct_next_due.data if form.nct_result.data == 'Pass' else None) if form.event_type.data == 'NCT' else None,
             expiry_date=form.expiry_date.data if form.event_type.data in RENEWAL_TYPES else None,
+            tax_class=form.tax_class.data if form.event_type.data == 'Tax' else None,
         )
         _set_schedule_items(event, car, form.schedule_items.data)
         db.session.add(event)
@@ -280,6 +291,7 @@ def edit_event(event_id):
     event = ServiceEvent.query.get_or_404(event_id)
     form = EditEventForm(obj=event)
     form.schedule_items.choices = _schedule_choices(event.car)
+    _name_test_fields(form, event.car)
     if request.method == 'GET':
         form.schedule_items.data = [i.id for i in event.schedule_items]
     if form.validate_on_submit():
@@ -348,6 +360,7 @@ def edit_event(event_id):
             event.nct_next_due = None
 
         event.expiry_date = form.expiry_date.data if event.event_type in RENEWAL_TYPES else None
+        event.tax_class = form.tax_class.data if event.event_type == 'Tax' else None
         _set_schedule_items(event, event.car, form.schedule_items.data)
 
         if event.mileage_at_event:
@@ -394,7 +407,7 @@ def add_line_item(event_id):
     event = ServiceEvent.query.get_or_404(event_id)
     # NCT events are always third-party — no line items, use the certificate instead.
     if event.event_type == 'NCT':
-        flash('NCT events are handled by a third-party test centre — line items cannot be added.', 'warning')
+        flash(f'{event.car.test_type} tests are handled by a third-party test centre — line items cannot be added.', 'warning')
         return redirect(url_for('events.view_event', event_id=event_id))
     # Block line items when the event's cost is captured via an uploaded invoice.
     if event.uses_invoice:
@@ -457,7 +470,7 @@ def download_pdf(event_id):
         cert_path = os.path.join(_nct_cert_dir(), event.nct_cert_filename)
         if os.path.exists(cert_path):
             safe_title = ''.join(c if c.isalnum() or c in '-_' else '_' for c in event.title)[:30]
-            filename = f'{car.registration}_{event.date.strftime("%Y%m%d")}_NCT_{safe_title}.pdf'
+            filename = f'{car.registration}_{event.date.strftime("%Y%m%d")}_{car.test_type}_{safe_title}.pdf'
             return send_file(cert_path, mimetype='application/pdf',
                              as_attachment=True, download_name=filename)
         current_app.logger.warning(f'NCT cert missing on disk for event {event.id}: {cert_path}')

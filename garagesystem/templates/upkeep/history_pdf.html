@@ -106,7 +106,7 @@
             <td>
                 {% if services %}{{ services[0].date.strftime('%d/%m/%Y') }}{% if services[0].mileage_at_event %} at {{ '{:,}'.format(services[0].mileage_at_event) }} km{% endif %}{% else %}—{% endif %}
             </td>
-            <td class="label">NCT</td>
+            <td class="label">{{ car.test_type }}</td>
             <td>
                 {% if nct_events %}
                     Last test {{ nct_events[0].date.strftime('%d/%m/%Y') }}
@@ -155,7 +155,7 @@
             <tr>
                 <td>{{ e.date.strftime('%d/%m/%Y') }}</td>
                 <td class="text-right">{% if e.mileage_at_event %}{{ '{:,}'.format(e.mileage_at_event) }} km{% else %}<span class="muted">—</span>{% endif %}</td>
-                <td>{{ e.event_type }}{% if e.event_type == 'NCT' and e.nct_result %}: <span class="{{ 'pass' if e.nct_result == 'Pass' else 'fail' }}">{{ e.nct_result }}</span>{% endif %}</td>
+                <td>{{ e.type_label }}{% if e.event_type == 'NCT' and e.nct_result %}: <span class="{{ 'pass' if e.nct_result == 'Pass' else 'fail' }}">{{ e.nct_result }}</span>{% endif %}</td>
                 <td>
                     <strong>{{ e.title }}</strong>
                     {% if e.line_items %}
@@ -188,10 +188,10 @@
     {% endif %}
 </div>
 
-<!-- NCT record -->
+<!-- NCT / CVRT record -->
 {% if nct_events %}
 <div class="section">
-    <div class="section-title">NCT Record</div>
+    <div class="section-title">{{ car.test_type }} Record</div>
     <table class="list-table">
         <thead>
             <tr><th width="15%">Date</th><th width="12%">Result</th><th width="15%" class="text-right">Mileage</th><th>Test centre</th><th width="20%">Certificate</th></tr>
