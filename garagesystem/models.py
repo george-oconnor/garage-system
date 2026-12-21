@@ -398,6 +398,8 @@ class TaskPart(db.Model):
     part_number = db.Column(db.String(100), nullable=True)
     quantity = db.Column(db.Float, nullable=False, default=1.0)
     unit_cost = db.Column(db.Float, nullable=True)
+    # Delivery charge for this part (or the whole order it came in).
+    shipping_cost = db.Column(db.Float, nullable=True)
     status = db.Column(db.String(20), nullable=False, default='needed', server_default='needed')
     # Take it from the shelf instead of buying it.
     stock_item_id = db.Column(
@@ -405,6 +407,10 @@ class TaskPart(db.Model):
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     stock_item = db.relationship('StockItem', lazy=True)
+
+    @property
+    def estimated_total(self):
+        return round((self.unit_cost or 0) * self.quantity + (self.shipping_cost or 0), 2)
 
     def __repr__(self):
         return f'TaskPart({self.description})'

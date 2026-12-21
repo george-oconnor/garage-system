@@ -5,6 +5,7 @@ from wtforms.validators import DataRequired, Optional, Length, NumberRange
 PRIORITIES = [('normal', 'Normal'), ('high', 'High'), ('low', 'Low')]
 STATUSES = [('todo', 'To do'), ('parts', 'Waiting on parts'), ('doing', 'In progress'), ('done', 'Done')]
 MILEAGE_UNITS = [('km', 'km'), ('mi', 'mi')]
+PART_STATUS_CHOICES = [('needed', 'Needed'), ('ordered', 'Ordered'), ('arrived', 'Arrived')]
 
 
 class TaskForm(FlaskForm):
@@ -24,6 +25,8 @@ class TaskPartForm(FlaskForm):
     part_number = StringField('Part No.', validators=[Optional(), Length(max=100)])
     quantity = FloatField('Qty', default=1, validators=[DataRequired(), NumberRange(min=0.001)])
     unit_cost = FloatField('Est. cost each (€)', validators=[Optional(), NumberRange(min=0)])
+    shipping_cost = FloatField('Shipping (€)', validators=[Optional(), NumberRange(min=0)])
+    status = SelectField('Status', choices=PART_STATUS_CHOICES, default='needed')
     stock_item_id = SelectField('From the shelf', coerce=int, default=0)
     submit = SubmitField('Add Part')
 
@@ -34,3 +37,13 @@ class TaskPartForm(FlaskForm):
             self.description.errors.append('Describe the part, or pick one from the shelf.')
             return False
         return True
+
+
+class TaskPartEditForm(FlaskForm):
+    """Change a part already on a job. Which shelf item it comes from stays as it was."""
+    description = StringField('Part', validators=[DataRequired(), Length(max=300)])
+    part_number = StringField('Part No.', validators=[Optional(), Length(max=100)])
+    quantity = FloatField('Qty', validators=[DataRequired(), NumberRange(min=0.001)])
+    unit_cost = FloatField('Est. cost each (€)', validators=[Optional(), NumberRange(min=0)])
+    shipping_cost = FloatField('Shipping (€)', validators=[Optional(), NumberRange(min=0)])
+    status = SelectField('Status', choices=PART_STATUS_CHOICES)

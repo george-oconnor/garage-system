@@ -190,3 +190,73 @@ def test_service_item_cannot_be_removed(client, db):
     db.session.commit()
     client.post(f'/cars/{car.id}/schedule/{item.id}/delete')
     assert db.session.get(MaintenanceSchedule, item.id) is not None
+
+
+def test_add_part_with_status_and_shipping(client, db):
+    task = Task(title='Paint scratch', status='todo')
+    db.session.add(task)
+    db.session.commit()
+
+    r = client.post(f'/board/tasks/{task.id}/parts', data={
+        'part-description': 'Touch-up pen', 'part-quantity': 1, 'part-unit_cost': 12.99,
+        'part-shipping_cost': 6.5, 'part-status': 'ordered', 'part-stock_item_id': 0,
+    })
+    assert r.status_code == 302
+    db.session.refresh(task)
+    [part] = task.parts
+    assert part.status == 'ordered' and part.shipping_cost == 6.5
+    assert part.estimated_total == 19.49
+    assert task.status == 'parts'  # ordering a part parks the card
+
+    page = client.get(f'/board/tasks/{task.id}').get_data(as_text=True)
+    assert '€6.50 shipping' in page and 'about €19.49' in page
+
+
+def test_edit_part(client, db):
+    task = Task(title='Paint scratch', status='parts')
+    db.session.add(task)
+    db.session.flush()
+    part = TaskPart(task_id=task.id, description='Touch-up pen', quantity=1, unit_cost=12.99, status='ordered')
+    db.session.add(part)
+    db.session.commit()
+
+    r = client.post(f'/board/parts/{part.id}/edit', data={
+        'description': 'Touch-up pen RAH', 'part_number': 'RAH-12', 'quantity': 2,
+        'unit_cost': 11, 'shipping_cost': 4.95, 'status': 'arrived',
+    })
+    assert r.status_code == 302
+    db.session.refresh(part)
+    db.session.refresh(task)
+    assert (part.description, part.part_number, part.quantity, part.unit_cost, part.shipping_cost, part.status) == \
+        ('Touch-up pen RAH', 'RAH-12', 2, 11, 4.95, 'arrived')
+    assert task.status == 'todo'  # all parts in
+
+    # Clearing the optional fields
+    client.post(f'/board/parts/{part.id}/edit', data={
+        'description': 'Touch-up pen RAH', 'quantity': 2, 'status': 'arrived',
+    })
+    db.session.refresh(part)
+    assert part.part_number is None and part.unit_cost is None and part.shipping_cost is None
+
+    # A blank name is refused
+    client.post(f'/board/parts/{part.id}/edit', data={'description': ' ', 'quantity': 1, 'status': 'arrived'})
+    db.session.refresh(part)
+    assert part.description == 'Touch-up pen RAH'
+
+
+def test_logged_part_keeps_its_shipping(client, db):
+    car = make_car()
+    task = Task(title='Paint scratch', car_id=car.id, status='done')
+    db.session.add(task)
+    db.session.flush()
+    db.session.add(TaskPart(task_id=task.id, description='Touch-up pen', quantity=1, unit_cost=12.99,
+                            shipping_cost=6.5, status='arrived'))
+    db.session.commit()
+
+    client.post(f'/cars/{car.id}/events/new?task={task.id}', data={
+        'title': 'Paint scratch', 'event_type': 'Maintenance', 'provider_type': 'Self',
+        'date': TODAY.isoformat(), 'mileage_at_event_unit': 'km',
+    })
+    db.session.refresh(task)
+    [item] = EventLineItem.query.filter_by(event_id=task.event_id).all()
+    assert item.shipping_cost == 6.5 and item.total == 19.49
