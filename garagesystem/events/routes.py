@@ -166,6 +166,7 @@ def _complete_task_with_event(task, event):
             part_number=part.part_number,
             quantity=part.quantity,
             unit_cost=part.unit_cost or 0,
+            shipping_cost=part.shipping_cost or 0,
         )
         stock = part.stock_item
         if stock:

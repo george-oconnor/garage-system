@@ -5,7 +5,7 @@ from flask_login import login_required
 
 from garagesystem import db
 from garagesystem.models import Car, Task, TaskPart, StockItem, TASK_STATUSES, PART_STATUSES
-from garagesystem.board.forms import TaskForm, TaskPartForm
+from garagesystem.board.forms import TaskForm, TaskPartForm, TaskPartEditForm
 from garagesystem.board.utils import sync_auto_tasks, task_urgency, sort_open_tasks, _next_position
 from garagesystem.cars.utils import convert_mileage_to_km
 
@@ -210,11 +210,13 @@ def add_part(task_id):
             part_number=(form.part_number.data or '').strip() or (stock.part_number if stock else None),
             quantity=form.quantity.data,
             unit_cost=form.unit_cost.data if form.unit_cost.data is not None else (stock.unit_cost if stock else None),
-            # A part taken from the shelf is already in hand.
-            status='arrived' if stock else 'needed',
+            shipping_cost=form.shipping_cost.data or None,
+            status='needed',
             stock_item_id=stock.id if stock else None,
         )
         db.session.add(part)
+        task.parts.append(part)
+        _change_part_status(part, form.status.data)
         db.session.commit()
         if stock and stock.quantity < part.quantity:
             flash(f'Only {stock.quantity:g} {stock.unit} of {stock.name} on the shelf.', 'warning')
@@ -227,23 +229,49 @@ def add_part(task_id):
     return redirect(url_for('board.view_task', task_id=task.id))
 
 
+def _change_part_status(part, status):
+    """Set a part's status and move its card to match: ordering a part for a
+    card in To do parks it in Waiting on parts, and once every part has
+    arrived a parked card goes back to To do."""
+    if status not in PART_STATUSES or status == part.status:
+        return
+    part.status = status
+    task = part.task
+    if status == 'arrived' and task.status == 'parts' and all(p.status == 'arrived' for p in task.parts):
+        _set_status(task, 'todo')
+        flash('All parts are in, so the card has moved back to To do.', 'info')
+    elif status == 'ordered' and task.status == 'todo':
+        _set_status(task, 'parts')
+        flash('Card moved to Waiting on parts.', 'info')
+
+
 @board.route('/board/parts/<int:part_id>/status', methods=['POST'])
 @login_required
 def set_part_status(part_id):
     part = TaskPart.query.get_or_404(part_id)
-    status = request.form.get('status')
-    if status in PART_STATUSES:
-        part.status = status
-        task = part.task
-        # All parts in: a card parked in "Waiting on parts" is ready to go.
-        if status == 'arrived' and task.status == 'parts' and all(p.status == 'arrived' for p in task.parts):
-            _set_status(task, 'todo')
-            flash('All parts are in, so the card has moved back to To do.', 'info')
-        # Ordering a part for a card in To do parks it until the part arrives.
-        elif status == 'ordered' and task.status == 'todo':
-            _set_status(task, 'parts')
-            flash('Card moved to Waiting on parts.', 'info')
+    _change_part_status(part, request.form.get('status'))
+    db.session.commit()
+    return redirect(url_for('board.view_task', task_id=part.task_id))
+
+
+@board.route('/board/parts/<int:part_id>/edit', methods=['POST'])
+@login_required
+def edit_part(part_id):
+    part = TaskPart.query.get_or_404(part_id)
+    form = TaskPartEditForm()
+    if form.validate_on_submit():
+        part.description = form.description.data.strip()
+        part.part_number = (form.part_number.data or '').strip() or None
+        part.quantity = form.quantity.data
+        part.unit_cost = form.unit_cost.data
+        part.shipping_cost = form.shipping_cost.data or None
+        _change_part_status(part, form.status.data)
         db.session.commit()
+        flash('Part updated.', 'success')
+    else:
+        for errors in form.errors.values():
+            for e in errors:
+                flash(e, 'danger')
     return redirect(url_for('board.view_task', task_id=part.task_id))
 
 
