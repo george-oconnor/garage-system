@@ -1,13 +1,14 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, session
-from flask_login import login_required
+from flask import Blueprint, render_template, redirect, url_for, flash, session
+from flask_login import login_required, current_user
 from datetime import datetime, date
 
 from garagesystem import db, uploads
 from garagesystem.models import Car, MileageLog, MaintenanceSchedule
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
+from garagesystem.cars.lookup import lookup_vehicle, lookups_remaining, monthly_allowance, provider_configured
 from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, AddMileageForm
 from garagesystem.cars.utils import (
-    parse_irish_plate, lookup_vehicle_api, normalize_fuel_type, normalize_transmission,
+    parse_irish_plate, normalize_fuel_type, normalize_transmission,
     fetch_car_image, convert_mileage_to_km, estimate_mileage_at_date, compute_car_insights,
     schedule_item_status,
 )
@@ -73,7 +74,8 @@ def add_car_step1():
         reg = form.registration.data.upper().strip()
 
         parsed = parse_irish_plate(reg)
-        api_data, api_error, api_raw = lookup_vehicle_api(reg)
+        result = lookup_vehicle(reg, current_user, garage_id())
+        api_data, api_error, api_raw = result.data, result.error, result.raw
 
         # Normalise year to int or None
         year_raw = (api_data or {}).get('year') or parsed.get('year')
@@ -111,7 +113,9 @@ def add_car_step1():
         session['new_car_prefill'] = prefill
         return redirect(url_for('cars.add_car_details'))
 
-    return render_template('cars/add_car_step1.html', title='Add Car', form=form)
+    return render_template('cars/add_car_step1.html', title='Add Car', form=form,
+                           lookup_available=provider_configured(),
+                           lookups_left=lookups_remaining(current_user), lookup_allowance=monthly_allowance())
 
 
 @cars.route('/cars/new/details', methods=['GET', 'POST'])
@@ -311,19 +315,3 @@ def delete_mileage(car_id, log_id):
     db.session.commit()
     flash('Mileage log entry deleted.', 'success')
     return redirect(url_for('cars.view_car', car_id=car_id))
-
-
-@cars.route('/cars/lookup')
-@login_required
-def lookup_plate():
-    """AJAX endpoint: parse an Irish plate and optionally call an external API."""
-    reg = request.args.get('plate', '').strip()
-    if not reg:
-        return jsonify({'success': False, 'message': 'No plate provided.'})
-
-    parsed = parse_irish_plate(reg)
-    api_data = lookup_vehicle_api(reg)
-    if api_data:
-        parsed['api_data'] = api_data
-
-    return jsonify({'success': True, 'data': parsed})

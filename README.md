@@ -30,6 +30,8 @@ database at `instance/garage.db` and a development secret key.
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | Error reporting (optional) |
 | `REDIS_URL` | Redis for the RQ task queue (optional) |
 | `VEHICLE_LOOKUP_PROVIDER` | `regcheck` or `vehicledataglobal` |
+| `VEHICLE_LOOKUPS_PER_MONTH` | Paid lookups each account may make in any 30 days (default 3; administrators aren't limited) |
+| `VEHICLE_LOOKUP_CACHE_DAYS` | How long a lookup result is reused for the same registration (default 180) |
 | `VEHICLE_LOOKUP_USERNAME` | regcheck.org.uk username (optional) |
 | `VEHICLEDATAGLOBAL_API_KEY`, `_ENDPOINT`, `_PACKAGE` | VehicleDataGlobal lookup (optional) |
 | `REGISTRATION_OPEN` | `true` to let the public sign up. Off by default; see **Accounts and sign-up** |
@@ -95,6 +97,16 @@ site the first account can always be created: it is the administrator.
   visitor is identified by Cloudflare's `CF-Connecting-IP` header, which is
   trustworthy because nginx only accepts connections from Cloudflare.
 - All email goes through `garagesystem/mail.py`, so changing provider is a config change.
+
+## Registration lookups
+
+The lookup providers charge per call, so each account gets
+`VEHICLE_LOOKUPS_PER_MONTH` of them in any 30 days; after that the add-car form is
+filled in by hand, with year and county still worked out from the plate.
+Every call is recorded in `vehicle_lookup`, and a registration already looked up
+in the last `VEHICLE_LOOKUP_CACHE_DAYS` is answered from that record at no cost.
+A call the provider didn't answer (timeout, outage) isn't taken off the allowance.
+See `garagesystem/cars/lookup.py`.
 
 ## Uploads
 

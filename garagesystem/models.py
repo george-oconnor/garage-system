@@ -419,6 +419,28 @@ class StockItem(db.Model):
         return f'StockItem({self.name} x{self.quantity})'
 
 
+class VehicleLookup(db.Model):
+    """One call to the paid registration lookup provider. Counts towards the
+    account's monthly allowance, and answers later lookups of the same
+    registration without another call (see garagesystem/cars/lookup.py)."""
+    __table_args__ = (db.Index('ix_vehicle_lookup_user_id_date_added', 'user_id', 'date_added'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id', ondelete='SET NULL'), nullable=True)
+    registration = db.Column(db.String(20), nullable=False, index=True)   # no dashes or spaces
+    provider = db.Column(db.String(30), nullable=False)
+    success = db.Column(db.Boolean, nullable=False, default=False)
+    # The provider answered, so the call is taken off the allowance.
+    charged = db.Column(db.Boolean, nullable=False, default=True)
+    data_json = db.Column(db.Text, nullable=True)       # the normalised details, on success
+    raw_response = db.Column(db.Text, nullable=True)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return f'VehicleLookup({self.registration}, success={self.success})'
+
+
 TASK_STATUSES = ('todo', 'parts', 'doing', 'done')
 
 

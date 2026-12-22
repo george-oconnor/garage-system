@@ -56,6 +56,11 @@ class Config:
     )
     VEHICLEDATAGLOBAL_PACKAGE = _config.get('VEHICLEDATAGLOBAL_PACKAGE') or 'ROIVehicleDetails'
 
+    # Paid lookups each account may make in any 30 days (administrators aren't
+    # limited), and how long a result is reused for the same registration.
+    VEHICLE_LOOKUPS_PER_MONTH = int(_config.get('VEHICLE_LOOKUPS_PER_MONTH', 3))
+    VEHICLE_LOOKUP_CACHE_DAYS = int(_config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180))
+
     # Which provider to use: 'regcheck' or 'vehicledataglobal'
     VEHICLE_LOOKUP_PROVIDER = _config.get('VEHICLE_LOOKUP_PROVIDER') or 'regcheck'
 

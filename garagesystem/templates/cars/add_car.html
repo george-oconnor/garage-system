@@ -36,11 +36,7 @@
     <div>
         <strong>{{ prefill.registration }}</strong> &mdash; {{ prefill.parsed_year_display }} registration{% if prefill.parsed_county %}, {{ prefill.parsed_county }}{% endif %}
         <div class="text-muted small mt-1">
-            Full vehicle details weren't retrieved
-            {%- if prefill.lookup_error %}: {{ prefill.lookup_error }}
-            {%- else %} (vehicle not found in lookup database)
-            {%- endif %}.
-            Please fill in the form below.
+            {% if prefill.lookup_error %}{{ prefill.lookup_error }}{% else %}Please fill in the details below.{% endif %}
         </div>
     </div>
 </div>
