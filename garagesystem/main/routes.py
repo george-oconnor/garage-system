@@ -10,6 +10,14 @@ main = Blueprint('main', __name__)
 
 
 @main.route('/')
+def index():
+    """The front door: the dashboard if you're logged in, the public page if not."""
+    if current_user.is_authenticated:
+        return home()
+    from garagesystem.users.utils import registration_open
+    return render_template('landing.html', registration_open=registration_open())
+
+
 @main.route('/home')
 @login_required
 def home():

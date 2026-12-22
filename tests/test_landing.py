@@ -1,0 +1,42 @@
+"""The public front page and the name."""
+from garagesystem import mail
+from garagesystem.models import User
+from garagesystem.users.utils import send_password_reset_email
+from tests.factories import make_car
+
+
+def test_front_page_is_public_and_leaks_nothing(app, client):
+    make_car(registration='201D12345')
+    anon = app.test_client()
+    r = anon.get('/')
+    assert r.status_code == 200
+    page = r.get_data(as_text=True)
+    assert 'Too Many Cars' in page and 'Garage System' not in page
+    assert '/login' in page and '/privacy' in page
+    assert '201D12345' not in page and 'tester' not in page       # nothing of anyone's
+    assert '/register' not in page and 'opening soon' in page     # sign-up is closed
+
+
+def test_front_page_offers_signup_once_open(app):
+    app.config['REGISTRATION_OPEN'] = True
+    page = app.test_client().get('/').get_data(as_text=True)
+    assert 'Create a free account' in page and '/register' in page and 'opening soon' not in page
+
+
+def test_logged_in_front_page_is_the_dashboard(client):
+    make_car(registration='201D12345')
+    for url in ('/', '/home'):
+        page = client.get(url).get_data(as_text=True)
+        assert 'Dashboard' in page and 'Add Car' in page and 'Create a free account' not in page
+
+
+def test_new_account_is_welcomed(client):
+    page = client.get('/').get_data(as_text=True)
+    assert 'Welcome to Too Many Cars' in page and 'Add Your First Car' in page
+
+
+def test_name_is_used_in_email_and_can_be_overridden(app, client):
+    send_password_reset_email(User.query.first(), 'https://example.com/reset')
+    assert mail.outbox[-1]['subject'].startswith('Too Many Cars:')
+    app.config['APP_NAME'] = 'Something Else'
+    assert 'Something Else' in app.test_client().get('/login').get_data(as_text=True)

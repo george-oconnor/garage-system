@@ -127,7 +127,8 @@ def create_app():
         from flask_wtf.csrf import generate_csrf
         return {
             'now': datetime.utcnow(),
-            'app_name': app.config.get('APP_NAME', 'Garage System'),
+            'app_name': app.config.get('APP_NAME', 'Too Many Cars'),
+            'app_tagline': app.config.get('APP_TAGLINE', ''),
             'csrf_token': generate_csrf,
         }
 

@@ -198,8 +198,9 @@
 {% else %}
 <div class="text-center py-5 text-muted">
     <i class="bi bi-car-front fs-1 d-block mb-3 opacity-25"></i>
-    <h5>No cars yet</h5>
-    <p>Add your first car to get started.</p>
+    <h5 class="text-body">Welcome to {{ app_name }}</h5>
+    <p class="mx-auto" style="max-width: 30rem;">Start by adding a car. Type its registration and we'll work out
+        what we can; then add when its NCT, tax and insurance run out, and this page will show what's due next.</p>
     <a href="{{ url_for('cars.add_car_step1') }}" class="btn btn-primary">
         <i class="bi bi-plus-circle me-1"></i>Add Your First Car
     </a>
