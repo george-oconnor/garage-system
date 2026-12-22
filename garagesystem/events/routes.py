@@ -7,6 +7,9 @@ from garagesystem import db
 from garagesystem.models import (
     Car, ServiceEvent, EventLineItem, MileageLog, MaintenanceSchedule, StockItem, Task,
 )
+from garagesystem.tenancy import (
+    get_car_or_404, get_event_or_404, get_line_item_or_404, get_stock, get_task, stock_query, tasks_query,
+)
 from garagesystem.events.forms import AddEventForm, EditEventForm, AddLineItemForm
 from garagesystem.events.utils import generate_event_pdf
 from garagesystem.cars.utils import convert_mileage_to_km
@@ -127,7 +130,7 @@ def _set_schedule_items(event, car, ids):
 
 
 def _stock_choices():
-    items = StockItem.query.order_by(StockItem.category, StockItem.name).all()
+    items = stock_query().order_by(StockItem.category, StockItem.name).all()
     return [(0, '— Not from the shelf —')] + [
         (s.id, f'{s.name} · {s.quantity:g} {s.unit} left') for s in items
     ]
@@ -144,7 +147,7 @@ def _take_from_stock(stock, quantity):
 def _return_stock(item):
     """Put a removed line item's quantity back on the shelf."""
     if item.stock_item_id:
-        stock = db.session.get(StockItem, item.stock_item_id)
+        stock = get_stock(item.stock_item_id)
         if stock:
             stock.quantity = round(stock.quantity + item.quantity, 3)
 
@@ -184,7 +187,7 @@ def _complete_task_with_event(task, event):
 @login_required
 def add_event(car_id):
     from garagesystem.board.utils import SOURCE_EVENT_TYPES
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     form = AddEventForm()
     form.schedule_items.choices = _schedule_choices(car)
 
@@ -192,7 +195,7 @@ def add_event(car_id):
     task = None
     task_id = request.args.get('task', type=int)
     if task_id:
-        task = db.session.get(Task, task_id)
+        task = get_task(task_id)
         if task is None or task.car_id != car.id:
             task = None
     if task and request.method == 'GET':
@@ -258,12 +261,12 @@ def add_event(car_id):
 @events.route('/events/<int:event_id>')
 @login_required
 def view_event(event_id):
-    event = ServiceEvent.query.get_or_404(event_id)
+    event = get_event_or_404(event_id)
     form = AddLineItemForm()
     form.stock_item_id.choices = _stock_choices()
     stock_data = {s.id: {'name': s.name, 'part_number': s.part_number or '', 'unit_cost': s.unit_cost,
                          'category': s.category, 'unit': s.unit, 'quantity': s.quantity}
-                  for s in StockItem.query.all()}
+                  for s in stock_query().all()}
     return render_template(
         'events/view_event.html',
         title=event.title,
@@ -271,14 +274,14 @@ def view_event(event_id):
         car=event.car,
         form=form,
         stock_data=stock_data,
-        tasks=Task.query.filter_by(event_id=event.id).all(),
+        tasks=tasks_query().filter_by(event_id=event.id).all(),
     )
 
 
 @events.route('/events/<int:event_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_event(event_id):
-    event = ServiceEvent.query.get_or_404(event_id)
+    event = get_event_or_404(event_id)
     form = EditEventForm(obj=event)
     form.schedule_items.choices = _schedule_choices(event.car)
     if request.method == 'GET':
@@ -367,7 +370,7 @@ def edit_event(event_id):
 @events.route('/events/<int:event_id>/delete', methods=['POST'])
 @login_required
 def delete_event(event_id):
-    event = ServiceEvent.query.get_or_404(event_id)
+    event = get_event_or_404(event_id)
     car_id = event.car_id
     title = event.title
     cert_to_remove = event.nct_cert_filename
@@ -378,7 +381,7 @@ def delete_event(event_id):
         db.session.delete(linked_log)
     for item in event.line_items:
         _return_stock(item)
-    Task.query.filter_by(event_id=event.id).update({'event_id': None})
+    tasks_query().filter_by(event_id=event.id).update({'event_id': None})
     db.session.delete(event)
     db.session.commit()
     if cert_to_remove:
@@ -392,7 +395,7 @@ def delete_event(event_id):
 @events.route('/events/<int:event_id>/items/add', methods=['POST'])
 @login_required
 def add_line_item(event_id):
-    event = ServiceEvent.query.get_or_404(event_id)
+    event = get_event_or_404(event_id)
     # NCT events are always third-party — no line items, use the certificate instead.
     if event.event_type == 'NCT':
         flash('NCT events are handled by a third-party test centre — line items cannot be added.', 'warning')
@@ -404,7 +407,7 @@ def add_line_item(event_id):
     form = AddLineItemForm()
     form.stock_item_id.choices = _stock_choices()
     if form.validate_on_submit():
-        stock = db.session.get(StockItem, form.stock_item_id.data) if form.stock_item_id.data else None
+        stock = get_stock(form.stock_item_id.data)
         item = EventLineItem(
             event_id=event_id,
             description=(form.description.data or '').strip() or (stock.name if stock else ''),
@@ -436,10 +439,7 @@ def add_line_item(event_id):
 @events.route('/events/<int:event_id>/items/<int:item_id>/delete', methods=['POST'])
 @login_required
 def delete_line_item(event_id, item_id):
-    item = EventLineItem.query.get_or_404(item_id)
-    if item.event_id != event_id:
-        flash('Item not found on this event.', 'danger')
-        return redirect(url_for('events.view_event', event_id=event_id))
+    item = get_line_item_or_404(event_id, item_id)
     _return_stock(item)
     db.session.delete(item)
     db.session.commit()
@@ -450,7 +450,7 @@ def delete_line_item(event_id, item_id):
 @events.route('/events/<int:event_id>/pdf')
 @login_required
 def download_pdf(event_id):
-    event = ServiceEvent.query.get_or_404(event_id)
+    event = get_event_or_404(event_id)
     car = event.car
 
     # For NCT events with an uploaded certificate, serve that PDF directly

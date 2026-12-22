@@ -23,9 +23,9 @@ def _populated(db):
     svc.schedule_items.append(item)
     db.session.add(FuelLog(car_id=car.id, date=TODAY - timedelta(days=20), mileage=51000, litres=45, total_cost=80))
     db.session.add(FuelLog(car_id=car.id, date=TODAY, mileage=51700, litres=40, total_cost=72))
-    db.session.add(StockItem(name='Oil filter', quantity=0, min_quantity=1))
-    db.session.add(Task(title='Fix boot rattle', car_id=car.id, status='doing'))
-    db.session.add(Task(title='Buy axle stands', status='todo', colour='orange', priority='high'))
+    db.session.add(StockItem(garage_id=1, name='Oil filter', quantity=0, min_quantity=1))
+    db.session.add(Task(garage_id=1, title='Fix boot rattle', car_id=car.id, status='doing'))
+    db.session.add(Task(garage_id=1, title='Buy axle stands', status='todo', colour='orange', priority='high'))
     db.session.commit()
     return car
 

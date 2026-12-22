@@ -46,6 +46,11 @@ def _spec(subject, cycle, source, title, *, car_id=None, due_date=None, due_mile
     }
 
 
+def _current_garage_id():
+    from garagesystem.tenancy import garage_id
+    return garage_id()
+
+
 def _date_soon(d, today):
     return d is not None and (d - today).days <= DUE_SOON_DAYS
 
@@ -122,9 +127,9 @@ def car_due_specs(car, today=None):
     return specs
 
 
-def stock_due_specs():
+def stock_due_specs(garage_id):
     specs = []
-    for item in StockItem.query.all():
+    for item in StockItem.query.filter_by(garage_id=garage_id).all():
         if not item.is_low:
             continue
         cycle = item.last_restocked.isoformat(timespec='seconds') if item.last_restocked else 'initial'
@@ -136,23 +141,30 @@ def stock_due_specs():
     return specs
 
 
-def _next_position(status):
-    top = db.session.query(db.func.max(Task.position)).filter(Task.status == status).scalar()
+def _next_position(status, garage_id=None):
+    garage_id = garage_id or _current_garage_id()
+    top = db.session.query(db.func.max(Task.position)).filter(
+        Task.garage_id == garage_id, Task.status == status).scalar()
     return (top or 0) + 1
 
 
-def sync_auto_tasks(today=None):
-    """Raise, refresh and resolve automatic cards. Commits if anything changed.
-    Returns the number of new cards."""
+def sync_auto_tasks(today=None, garage_id=None):
+    """Raise, refresh and resolve the current garage's automatic cards. Commits
+    if anything changed.
+    Returns the number of new cards.
+
+    Works on one garage: the logged-in user's, unless garage_id is given (for
+    use outside a request)."""
     today = today or _date.today()
+    garage_id = garage_id or _current_garage_id()
     specs = []
-    for car in Car.query.all():
+    for car in Car.query.filter_by(garage_id=garage_id).all():
         specs.extend(car_due_specs(car, today))
-    specs.extend(stock_due_specs())
+    specs.extend(stock_due_specs(garage_id))
     by_subject = {s['subject']: s for s in specs}
 
     changed = False
-    auto_tasks = Task.query.filter(Task.source != 'manual', Task.source_key.isnot(None)).all()
+    auto_tasks = Task.query.filter(Task.garage_id == garage_id, Task.source != 'manual', Task.source_key.isnot(None)).all()
     existing_keys = {t.source_key for t in auto_tasks}
 
     for task in auto_tasks:
@@ -180,6 +192,7 @@ def sync_auto_tasks(today=None):
         if not spec['due_soon'] or spec['key'] in existing_keys:
             continue
         db.session.add(Task(
+            garage_id=garage_id,
             car_id=spec['car_id'],
             title=spec['title'],
             notes=spec['notes'],
@@ -188,7 +201,7 @@ def sync_auto_tasks(today=None):
             colour=AUTO_COLOURS.get(spec['source'], 'yellow'),
             due_date=spec['due_date'],
             due_mileage=spec['due_mileage'],
-            position=_next_position('todo') + created,
+            position=_next_position('todo', garage_id) + created,
             source=spec['source'],
             source_key=spec['key'],
             schedule_id=spec['schedule_id'],

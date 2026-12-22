@@ -4,6 +4,7 @@ import re
 import pytest
 
 from garagesystem.models import Car, Task
+from tests.conftest import login
 from tests.factories import make_car
 
 HTTPS = 'https://localhost'  # session cookies are Secure-only
@@ -12,9 +13,9 @@ SAME_SITE = {'Referer': f'{HTTPS}/board'}
 
 
 @pytest.fixture
-def csrf_client(app):
+def csrf_client(app, user):
     app.config['WTF_CSRF_ENABLED'] = True
-    return app.test_client()
+    return login(app.test_client(), user)
 
 
 def _token(client, url):
@@ -35,9 +36,10 @@ def test_post_without_token_is_refused(csrf_client, db):
 def test_post_with_token_goes_through(csrf_client, db):
     car = make_car()
     db.session.commit()
-    token = _token(csrf_client, f'/cars/{car.id}')
-    csrf_client.post(f'/cars/{car.id}/delete', data={'csrf_token': token}, base_url=HTTPS, headers=SAME_SITE)
-    assert db.session.get(Car, car.id) is None
+    car_id = car.id
+    token = _token(csrf_client, f'/cars/{car_id}')
+    csrf_client.post(f'/cars/{car_id}/delete', data={'csrf_token': token}, base_url=HTTPS, headers=SAME_SITE)
+    assert db.session.get(Car, car_id) is None
 
 
 def test_offsite_referrer_is_not_followed(csrf_client, db):
@@ -47,7 +49,7 @@ def test_offsite_referrer_is_not_followed(csrf_client, db):
 
 def test_header_token_is_accepted(csrf_client, db):
     """fetch()-style requests can send the token as an X-CSRFToken header."""
-    task = Task(title='A', status='todo')
+    task = Task(garage_id=1, title='A', status='todo')
     db.session.add(task)
     db.session.commit()
 

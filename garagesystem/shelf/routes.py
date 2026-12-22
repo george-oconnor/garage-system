@@ -5,6 +5,7 @@ from flask_login import login_required
 
 from garagesystem import db
 from garagesystem.models import StockItem, Task, TaskPart, EventLineItem
+from garagesystem.tenancy import garage_id, get_stock_or_404, stock_query
 from garagesystem.shelf.forms import StockItemForm, STOCK_CATEGORIES
 
 shelf = Blueprint('shelf', __name__)
@@ -31,7 +32,7 @@ def _apply_form(item, form):
 @shelf.route('/shelf')
 @login_required
 def view_shelf():
-    items = StockItem.query.order_by(StockItem.name).all()
+    items = stock_query().order_by(StockItem.name).all()
     order = [c for c, _ in STOCK_CATEGORIES]
     grouped = {}
     for item in items:
@@ -49,7 +50,7 @@ def view_shelf():
 def add_item():
     form = StockItemForm()
     if form.validate_on_submit():
-        item = StockItem(quantity=None)
+        item = StockItem(garage_id=garage_id(), quantity=None)
         _apply_form(item, form)
         db.session.add(item)
         db.session.commit()
@@ -64,7 +65,7 @@ def add_item():
 @shelf.route('/shelf/<int:item_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_item(item_id):
-    item = StockItem.query.get_or_404(item_id)
+    item = get_stock_or_404(item_id)
     form = StockItemForm(obj=item)
     if form.validate_on_submit():
         _apply_form(item, form)
@@ -80,7 +81,7 @@ def edit_item(item_id):
 @login_required
 def adjust_item(item_id):
     """Quick +/- buttons on the shelf list."""
-    item = StockItem.query.get_or_404(item_id)
+    item = get_stock_or_404(item_id)
     try:
         delta = float(request.form.get('delta', 0))
     except ValueError:
@@ -96,7 +97,7 @@ def adjust_item(item_id):
 @shelf.route('/shelf/<int:item_id>/delete', methods=['POST'])
 @login_required
 def delete_item(item_id):
-    item = StockItem.query.get_or_404(item_id)
+    item = get_stock_or_404(item_id)
     name = item.name
     # SQLite doesn't enforce ON DELETE SET NULL unless foreign keys are on,
     # so unlink anything pointing here explicitly.

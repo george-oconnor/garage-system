@@ -13,10 +13,23 @@ class User(db.Model, UserMixin):
     username = db.Column(db.String(50), unique=True, nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False)
     password = db.Column(db.String(200), nullable=False)
+    # Site administrator: may change site-wide settings (vehicle lookup keys).
+    is_admin = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    memberships = db.relationship(
+        'GarageMember', backref='user', lazy=True,
+        cascade='all, delete-orphan', order_by='GarageMember.id'
+    )
 
     def __repr__(self):
         return f'User({self.username})'
+
+    @property
+    def garage(self):
+        """The garage this user works in. Everyone has exactly one for now;
+        the membership table allows for more later."""
+        return self.memberships[0].garage if self.memberships else None
 
     def get_reset_token(self, expires_sec=1800):
         from flask import current_app
@@ -36,9 +49,53 @@ class User(db.Model, UserMixin):
         return db.session.get(User, user_id)
 
 
-class Car(db.Model):
+class Garage(db.Model):
+    """The unit that owns data: cars, the shelf and the whiteboard all belong
+    to a garage, and users reach them through their membership of it. Anything
+    hanging off a car (events, mileage, fuel, schedule) is owned through the car.
+
+    Every query in a route must go through garagesystem.tenancy so that one
+    garage can never see or change another's data."""
     id = db.Column(db.Integer, primary_key=True)
-    registration = db.Column(db.String(20), unique=True, nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    members = db.relationship(
+        'GarageMember', backref='garage', lazy=True,
+        cascade='all, delete-orphan', order_by='GarageMember.id'
+    )
+    cars = db.relationship('Car', backref='garage', lazy=True, cascade='all, delete-orphan')
+    stock_items = db.relationship('StockItem', backref='garage', lazy=True, cascade='all, delete-orphan')
+    tasks = db.relationship('Task', backref='garage', lazy=True, cascade='all, delete-orphan')
+
+    def __repr__(self):
+        return f'Garage({self.name})'
+
+
+GARAGE_ROLES = ('owner', 'member')
+
+
+class GarageMember(db.Model):
+    __table_args__ = (db.UniqueConstraint('garage_id', 'user_id'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    role = db.Column(db.String(20), nullable=False, default='member', server_default='member')
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return f'GarageMember(garage={self.garage_id}, user={self.user_id}, {self.role})'
+
+
+class Car(db.Model):
+    # Two garages may track the same car (it was sold on), so a registration
+    # is only unique within a garage.
+    __table_args__ = (db.UniqueConstraint('garage_id', 'registration'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id'), nullable=False, index=True)
+    registration = db.Column(db.String(20), nullable=False)
     make = db.Column(db.String(100), nullable=False)
     model = db.Column(db.String(100), nullable=False)
     variant = db.Column(db.String(200), nullable=True)   # full trim/variant description from lookup
@@ -309,6 +366,7 @@ class FuelLog(db.Model):
 class StockItem(db.Model):
     """Something on the garage shelf: oil, filters, bulbs, fluids."""
     id = db.Column(db.Integer, primary_key=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id'), nullable=False, index=True)
     name = db.Column(db.String(200), nullable=False)
     category = db.Column(db.String(50), nullable=False, default='Other')
     part_number = db.Column(db.String(100), nullable=True)
@@ -340,6 +398,8 @@ TASK_STATUSES = ('todo', 'parts', 'doing', 'done')
 class Task(db.Model):
     """A card on the garage whiteboard."""
     id = db.Column(db.Integer, primary_key=True)
+    # Always set, including for a car's cards, so garage-wide jobs are owned too.
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id'), nullable=False, index=True)
     # Blank for garage-wide jobs ("buy axle stands").
     car_id = db.Column(db.Integer, db.ForeignKey('car.id'), nullable=True)
     title = db.Column(db.String(200), nullable=False)

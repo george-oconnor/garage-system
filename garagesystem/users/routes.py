@@ -3,6 +3,7 @@ from flask_login import login_user, logout_user, login_required, current_user
 
 from garagesystem import db, bcrypt
 from garagesystem.models import User
+from garagesystem.tenancy import create_user_with_garage
 from garagesystem.users.forms import LoginForm, RegisterForm, RequestResetForm, ResetPasswordForm
 from garagesystem.users.utils import send_password_reset_email
 
@@ -51,12 +52,8 @@ def register():
     form = RegisterForm()
     if form.validate_on_submit():
         hashed_pw = bcrypt.generate_password_hash(form.password.data).decode('utf-8')
-        user = User(
-            username=form.username.data,
-            email=form.email.data,
-            password=hashed_pw,
-        )
-        db.session.add(user)
+        # Sign-up is closed, so this is the first account: the site's administrator.
+        create_user_with_garage(form.username.data, form.email.data, hashed_pw, is_admin=True)
         db.session.commit()
         flash('Account created. You can now log in.', 'success')
         return redirect(url_for('users.login'))

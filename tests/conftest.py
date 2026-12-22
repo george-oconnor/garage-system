@@ -5,21 +5,43 @@ import tempfile
 os.environ['DATABASE_URL'] = 'sqlite://'
 
 import pytest
+from flask.testing import FlaskClient
 
 from garagesystem import create_app, db as _db
+from garagesystem.models import User
+from garagesystem.tenancy import create_user_with_garage
+
+
+class FreshContextClient(FlaskClient):
+    """Runs each request in its own app context, as in production. The tests
+    themselves sit inside one long-lived app context, and without this every
+    request would share its flask.g: the logged-in user and garage cached by
+    one request would leak into the next, even from a different client."""
+
+    def open(self, *args, **kwargs):
+        with self.application.app_context():
+            response = super().open(*args, **kwargs)
+        # The request used its own database session; make the test's session
+        # re-read anything it had already loaded.
+        _db.session.expire_all()
+        return response
 
 
 @pytest.fixture
 def app():
     app = create_app()
+    app.test_client_class = FreshContextClient
     app.config.update(
         TESTING=True,
         WTF_CSRF_ENABLED=False,
-        LOGIN_DISABLED=True,
+        SESSION_COOKIE_SECURE=False,   # the test client talks plain http
         SESSION_FILE_DIR=tempfile.mkdtemp(),
     )
     with app.app_context():
         _db.create_all()
+        # The garage every test works in (id 1, see factories.GARAGE_ID).
+        create_user_with_garage('tester', 'tester@example.com', 'x', is_admin=True)
+        _db.session.commit()
         yield app
         _db.session.remove()
         _db.drop_all()
@@ -30,6 +52,19 @@ def db(app):
     return _db
 
 
+def login(client, user):
+    """Log the test client in as this user without going through the form."""
+    with client.session_transaction() as sess:
+        sess['_user_id'] = str(user.id)
+        sess['_fresh'] = True
+    return client
+
+
 @pytest.fixture
-def client(app):
-    return app.test_client()
+def user(app):
+    return User.query.filter_by(username='tester').one()
+
+
+@pytest.fixture
+def client(app, user):
+    return login(app.test_client(), user)

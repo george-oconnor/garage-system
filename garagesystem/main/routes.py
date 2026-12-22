@@ -1,9 +1,10 @@
 import json
 from datetime import date
 import os
-from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app
-from flask_login import login_required
-from garagesystem.models import Car, ServiceEvent, Task, StockItem
+from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app, abort
+from flask_login import login_required, current_user
+from garagesystem.models import Car, ServiceEvent, Task
+from garagesystem.tenancy import cars_query, events_query, stock_query, tasks_query
 
 main = Blueprint('main', __name__)
 
@@ -12,9 +13,9 @@ main = Blueprint('main', __name__)
 @main.route('/home')
 @login_required
 def home():
-    cars = Car.query.order_by(Car.date_added.desc()).all()
+    cars = cars_query().order_by(Car.date_added.desc()).all()
     recent_events = (
-        ServiceEvent.query
+        events_query()
         .order_by(ServiceEvent.date.desc())
         .limit(10)
         .all()
@@ -24,7 +25,7 @@ def home():
 
     from garagesystem.board.utils import sync_auto_tasks, task_urgency
     sync_auto_tasks()
-    open_tasks = Task.query.filter(Task.status.in_(('todo', 'parts', 'doing'))).all()
+    open_tasks = tasks_query().filter(Task.status.in_(('todo', 'parts', 'doing'))).all()
     urgency = {t.id: task_urgency(t) for t in open_tasks}
     # Most pressing first: overdue, then due soon, then whatever's in progress.
     rank = {'overdue': 0, 'soon': 1}
@@ -34,7 +35,7 @@ def home():
         'open': len(open_tasks),
         'overdue': sum(1 for u in urgency.values() if u == 'overdue'),
         'parts': sum(1 for t in open_tasks if t.status == 'parts'),
-        'low_stock': sum(1 for s in StockItem.query.all() if s.is_low),
+        'low_stock': sum(1 for s in stock_query().all() if s.is_low),
     }
 
     return render_template(
@@ -53,6 +54,9 @@ def home():
 @main.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
+    # Site-wide configuration (the vehicle lookup API keys), not a garage's own.
+    if not current_user.is_admin:
+        abort(403)
     _instance_dir = os.path.join(os.path.dirname(current_app.root_path), 'instance')
     config_path = os.path.join(current_app.root_path, '..', 'instance', 'config.json')
     config_path = os.path.abspath(config_path)

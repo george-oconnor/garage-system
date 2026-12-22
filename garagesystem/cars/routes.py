@@ -5,6 +5,7 @@ import os, uuid
 
 from garagesystem import db
 from garagesystem.models import Car, MileageLog, MaintenanceSchedule
+from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, AddMileageForm
 from garagesystem.cars.utils import (
     parse_irish_plate, lookup_vehicle_api, normalize_fuel_type, normalize_transmission,
@@ -61,7 +62,7 @@ def _sync_purchase_mileage_log(car):
 @cars.route('/cars')
 @login_required
 def cars_list():
-    all_cars = Car.query.order_by(Car.date_added.desc()).all()
+    all_cars = cars_query().order_by(Car.date_added.desc()).all()
     return render_template('cars/cars_list.html', title='My Cars', cars=all_cars)
 
 
@@ -126,6 +127,7 @@ def add_car_details():
 
     if form.validate_on_submit():
         car = Car(
+            garage_id=garage_id(),
             registration=form.registration.data.upper().strip(),
             make=form.make.data.strip(),
             model=form.model.data.strip(),
@@ -162,7 +164,7 @@ def add_car_details():
 @cars.route('/cars/<int:car_id>')
 @login_required
 def view_car(car_id):
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     mileage_form = AddMileageForm()
 
     # For events with no logged mileage, estimate one for the chart only (never
@@ -203,13 +205,13 @@ def view_car(car_id):
 @cars.route('/cars/<int:car_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_car(car_id):
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     form = EditCarForm(obj=car)
 
     if form.validate_on_submit():
         new_reg = form.registration.data.upper().strip()
         # Check registration uniqueness excluding this car
-        existing = Car.query.filter(
+        existing = cars_query().filter(
             Car.registration == new_reg,
             Car.id != car_id
         ).first()
@@ -260,7 +262,7 @@ def edit_car(car_id):
 @cars.route('/cars/<int:car_id>/delete', methods=['POST'])
 @login_required
 def delete_car(car_id):
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     reg = car.registration
     db.session.delete(car)
     db.session.commit()
@@ -271,7 +273,7 @@ def delete_car(car_id):
 @cars.route('/cars/<int:car_id>/mileage/add', methods=['POST'])
 @login_required
 def add_mileage(car_id):
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     form = AddMileageForm()
     if form.validate_on_submit():
         mileage_km = convert_mileage_to_km(form.mileage.data, form.mileage_unit.data)
@@ -296,10 +298,7 @@ def add_mileage(car_id):
 @cars.route('/cars/<int:car_id>/mileage/<int:log_id>/delete', methods=['POST'])
 @login_required
 def delete_mileage(car_id, log_id):
-    log = MileageLog.query.get_or_404(log_id)
-    if log.car_id != car_id:
-        flash('Not found.', 'danger')
-        return redirect(url_for('cars.view_car', car_id=car_id))
+    log = get_mileage_log_or_404(car_id, log_id)
     db.session.delete(log)
     db.session.commit()
     flash('Mileage log entry deleted.', 'success')

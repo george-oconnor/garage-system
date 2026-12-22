@@ -16,22 +16,22 @@ def test_tax_card_raised_once_and_resolved_on_renewal(db):
     make_event(car, TODAY - timedelta(days=340), 'Tax', expiry_date=TODAY + timedelta(days=10))
     db.session.commit()
 
-    assert sync_auto_tasks() == 1
+    assert sync_auto_tasks(garage_id=1) == 1
     [card] = _auto('tax')
     assert card.status == 'todo' and card.car_id == car.id and card.colour == 'pink'
 
     # Running again doesn't duplicate it
-    assert sync_auto_tasks() == 0
+    assert sync_auto_tasks(garage_id=1) == 0
 
     # Dismissed: stays gone for this cycle
     card.status = 'dismissed'
     db.session.commit()
-    assert sync_auto_tasks() == 0
+    assert sync_auto_tasks(garage_id=1) == 0
 
     # Renewed: new expiry far away, so no new card
     make_event(car, TODAY, 'Tax', expiry_date=TODAY + timedelta(days=365))
     db.session.commit()
-    assert sync_auto_tasks() == 0
+    assert sync_auto_tasks(garage_id=1) == 0
 
 
 def test_open_card_resolves_when_work_logged(db):
@@ -41,7 +41,7 @@ def test_open_card_resolves_when_work_logged(db):
     db.session.add(item)
     db.session.commit()
 
-    sync_auto_tasks()
+    sync_auto_tasks(garage_id=1)
     [card] = _auto('schedule')
     assert card.is_open and card.priority == 'high'  # overdue
     assert card.schedule_id == item.id
@@ -50,25 +50,25 @@ def test_open_card_resolves_when_work_logged(db):
     event.schedule_items.append(item)
     db.session.commit()
 
-    sync_auto_tasks()
+    sync_auto_tasks(garage_id=1)
     db.session.refresh(card)
     assert card.status == 'done'
     assert len(_auto('schedule')) == 1  # and no new one: next due in 2 years
 
 
 def test_low_stock_card(db):
-    stock = StockItem(name='Oil filter', quantity=1, min_quantity=1, unit='pcs')
+    stock = StockItem(garage_id=1, name='Oil filter', quantity=1, min_quantity=1, unit='pcs')
     db.session.add(stock)
     db.session.commit()
-    sync_auto_tasks()
+    sync_auto_tasks(garage_id=1)
     [card] = _auto('stock')
     assert card.car_id is None and card.title == 'Restock Oil filter'
 
 
 def test_tick_off_offers_to_log_and_can_be_undone(client, db):
     car = make_car()
-    job = Task(title='Fix boot rattle', car_id=car.id, status='doing')
-    garage = Task(title='Buy axle stands', status='todo')
+    job = Task(garage_id=1, title='Fix boot rattle', car_id=car.id, status='doing')
+    garage = Task(garage_id=1, title='Buy axle stands', status='todo')
     db.session.add_all([job, garage])
     db.session.commit()
 
@@ -91,9 +91,9 @@ def test_tick_off_offers_to_log_and_can_be_undone(client, db):
 def test_list_puts_overdue_first(client, db):
     car = make_car(year=TODAY.year)
     db.session.add_all([
-        Task(title='Later job', car_id=car.id, due_date=TODAY + timedelta(days=90)),
-        Task(title='Overdue job', car_id=car.id, due_date=TODAY - timedelta(days=1)),
-        Task(title='No date job'),
+        Task(garage_id=1, title='Later job', car_id=car.id, due_date=TODAY + timedelta(days=90)),
+        Task(garage_id=1, title='Overdue job', car_id=car.id, due_date=TODAY - timedelta(days=1)),
+        Task(garage_id=1, title='No date job'),
     ])
     db.session.commit()
     page = client.get('/board').get_data(as_text=True)
@@ -102,10 +102,10 @@ def test_list_puts_overdue_first(client, db):
 
 def test_logging_card_creates_event_with_parts_and_takes_stock(client, db):
     car = make_car()
-    filt = StockItem(name='Oil filter', part_number='W712', quantity=3, unit='pcs', unit_cost=8.5)
+    filt = StockItem(garage_id=1, name='Oil filter', part_number='W712', quantity=3, unit='pcs', unit_cost=8.5)
     db.session.add(filt)
     db.session.flush()
-    task = Task(title='Oil change', car_id=car.id, status='done')
+    task = Task(garage_id=1, title='Oil change', car_id=car.id, status='done')
     db.session.add(task)
     db.session.flush()
     db.session.add_all([
@@ -132,7 +132,7 @@ def test_logging_card_creates_event_with_parts_and_takes_stock(client, db):
 def test_line_item_from_shelf_deducts_and_returns(client, db):
     car = make_car()
     event = make_event(car, TODAY, 'Maintenance')
-    bulb = StockItem(name='H7 bulb', quantity=2, unit='pcs', unit_cost=6)
+    bulb = StockItem(garage_id=1, name='H7 bulb', quantity=2, unit='pcs', unit_cost=6)
     db.session.add(bulb)
     db.session.commit()
 
@@ -154,7 +154,7 @@ def test_line_item_from_shelf_deducts_and_returns(client, db):
 def test_deleting_event_returns_stock(client, db):
     car = make_car()
     event = make_event(car, TODAY, 'Maintenance')
-    oil = StockItem(name='Oil', quantity=5, unit='L')
+    oil = StockItem(garage_id=1, name='Oil', quantity=5, unit='L')
     db.session.add(oil)
     db.session.flush()
     db.session.add(EventLineItem(event_id=event.id, description='Oil', quantity=4, unit_cost=0, stock_item_id=oil.id))
@@ -171,14 +171,14 @@ def test_service_item_raises_one_service_card(db):
     db.session.add(item)
     db.session.commit()
 
-    sync_auto_tasks()
+    sync_auto_tasks(garage_id=1)
     cards = Task.query.filter(Task.car_id == car.id).all()
     assert [(c.source, c.title, c.schedule_id) for c in cards] == [('service', 'Service due', item.id)]
 
     # Logging a Service event moves it on to the next cycle and closes the card
     make_event(car, TODAY, 'Service')
     db.session.commit()
-    sync_auto_tasks()
+    sync_auto_tasks(garage_id=1)
     db.session.refresh(cards[0])
     assert cards[0].status == 'done'
 
@@ -193,7 +193,7 @@ def test_service_item_cannot_be_removed(client, db):
 
 
 def test_add_part_with_status_and_shipping(client, db):
-    task = Task(title='Paint scratch', status='todo')
+    task = Task(garage_id=1, title='Paint scratch', status='todo')
     db.session.add(task)
     db.session.commit()
 
@@ -213,7 +213,7 @@ def test_add_part_with_status_and_shipping(client, db):
 
 
 def test_edit_part(client, db):
-    task = Task(title='Paint scratch', status='parts')
+    task = Task(garage_id=1, title='Paint scratch', status='parts')
     db.session.add(task)
     db.session.flush()
     part = TaskPart(task_id=task.id, description='Touch-up pen', quantity=1, unit_cost=12.99, status='ordered')
@@ -246,7 +246,7 @@ def test_edit_part(client, db):
 
 def test_logged_part_keeps_its_shipping(client, db):
     car = make_car()
-    task = Task(title='Paint scratch', car_id=car.id, status='done')
+    task = Task(garage_id=1, title='Paint scratch', car_id=car.id, status='done')
     db.session.add(task)
     db.session.flush()
     db.session.add(TaskPart(task_id=task.id, description='Touch-up pen', quantity=1, unit_cost=12.99,
