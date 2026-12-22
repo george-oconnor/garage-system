@@ -49,6 +49,18 @@
                             <div class="invalid-feedback">{{ error }}</div>
                         {% endfor %}
                     </div>
+                    {% if not first_account %}
+                    <div class="mb-3 form-check">
+                        {{ form.accept_terms(class="form-check-input" + (" is-invalid" if form.accept_terms.errors else "")) }}
+                        <label class="form-check-label" for="{{ form.accept_terms.id }}">
+                            I agree to the <a href="{{ url_for('main.terms') }}" target="_blank">terms of use</a>
+                            and <a href="{{ url_for('main.privacy') }}" target="_blank">privacy policy</a>
+                        </label>
+                        {% for error in form.accept_terms.errors %}
+                            <div class="invalid-feedback">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
                     {% if turnstile_site_key %}
                     <div class="cf-turnstile mb-3" data-sitekey="{{ turnstile_site_key }}"></div>
                     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>

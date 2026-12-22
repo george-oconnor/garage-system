@@ -19,6 +19,8 @@ class User(db.Model, UserMixin):
     # the account can't log in until it is.
     email_verified_at = db.Column(db.DateTime, nullable=True)
     verification_sent_at = db.Column(db.DateTime, nullable=True)
+    # When they ticked the terms and privacy policy box at sign-up.
+    terms_accepted_at = db.Column(db.DateTime, nullable=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     memberships = db.relationship(

@@ -25,6 +25,8 @@ class RegisterForm(FlaskForm):
         'Confirm Password',
         validators=[DataRequired(), EqualTo('password', message='Passwords must match.')]
     )
+    # Required for public sign-up; checked in the route (first-time setup skips it).
+    accept_terms = BooleanField('I agree to the terms of use and privacy policy')
     submit = SubmitField('Create Account')
 
     # An email that's already registered is deliberately NOT an error here:
@@ -36,6 +38,26 @@ class RegisterForm(FlaskForm):
         taken = User.query.filter(db.func.lower(User.username) == field.data.strip().lower()).first()
         if taken:
             raise ValidationError('Username already taken.')
+
+
+class ChangePasswordForm(FlaskForm):
+    current_password = PasswordField('Current password', validators=[DataRequired()])
+    password = PasswordField('New password', validators=PASSWORD_RULES)
+    confirm_password = PasswordField(
+        'Confirm new password',
+        validators=[DataRequired(), EqualTo('password', message='Passwords must match.')]
+    )
+    submit = SubmitField('Change password')
+
+
+class DeleteAccountForm(FlaskForm):
+    password = PasswordField('Your password', validators=[DataRequired()])
+    confirm = StringField('Type DELETE to confirm', validators=[DataRequired()])
+    submit = SubmitField('Delete my account')
+
+    def validate_confirm(self, field):
+        if field.data.strip() != 'DELETE':
+            raise ValidationError('Type DELETE in capitals to confirm.')
 
 
 class RequestResetForm(FlaskForm):

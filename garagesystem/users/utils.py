@@ -78,6 +78,10 @@ def registration_open():
     if not mail_configured():
         current_app.logger.warning('REGISTRATION_OPEN is set but no email backend is configured; sign-up stays closed.')
         return False
+    if not (cfg.get('LEGAL_OPERATOR') and cfg.get('LEGAL_CONTACT_EMAIL')):
+        current_app.logger.warning('REGISTRATION_OPEN is set but LEGAL_OPERATOR / LEGAL_CONTACT_EMAIL are missing '
+                                   '(the privacy policy must say who runs the site); sign-up stays closed.')
+        return False
     if not turnstile_enabled() and cfg.get('SYSTEM') != 'DEVELOPMENT':
         current_app.logger.warning('REGISTRATION_OPEN is set but Turnstile keys are missing; sign-up stays closed.')
         return False

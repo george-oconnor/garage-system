@@ -107,6 +107,15 @@ class Config:
     RATELIMIT_IN_MEMORY_FALLBACK_ENABLED = True
     RATELIMIT_HEADERS_ENABLED = True
 
+    # ── Who runs the site (shown in the privacy policy and terms) ──
+    # Sign-up stays closed until LEGAL_OPERATOR and LEGAL_CONTACT_EMAIL are set.
+    LEGAL_OPERATOR = _config.get('LEGAL_OPERATOR') or ''            # person or company name
+    LEGAL_CONTACT_EMAIL = _config.get('LEGAL_CONTACT_EMAIL') or ''
+    LEGAL_ADDRESS = _config.get('LEGAL_ADDRESS') or ''              # optional
+    LEGAL_HOSTING = _config.get('LEGAL_HOSTING') or ''              # e.g. "Hetzner (Germany)"
+    LEGAL_EMAIL_PROVIDER = _config.get('LEGAL_EMAIL_PROVIDER') or ''  # e.g. "Postmark"
+    LEGAL_UPDATED = _config.get('LEGAL_UPDATED') or '22 December 2026'
+
     APP_NAME = 'Garage System'
     CURRENCY_SYMBOL = '€'
     MILEAGE_UNIT = 'km'

@@ -1,0 +1,63 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="row justify-content-center mt-4">
+<div class="col-lg-8">
+<div class="card shadow-sm"><div class="card-body p-4 legal">
+
+<h2>Terms of use</h2>
+<p class="text-muted small">Last updated {{ legal.updated }}</p>
+
+<p>{{ app_name }} is run by {{ legal.operator }}. By creating an account you agree to these terms.</p>
+
+<h5>What it is</h5>
+<p>A place to keep records about your vehicles: servicing, NCT, tax, insurance, fuel, costs and jobs
+to do. It is provided free of charge.</p>
+
+<h5>Reminders are a help, not a guarantee</h5>
+<p>Due dates for servicing, NCT, tax and insurance are worked out from what you enter and from general
+rules, and they can be wrong or late. Keeping your vehicle roadworthy, tested, taxed and insured is
+your responsibility. Nothing on the site is mechanical, legal or financial advice.</p>
+
+<h5>Your account</h5>
+<ul>
+    <li>You must be 16 or over.</li>
+    <li>Keep your password to yourself; you're responsible for what happens under your account.</li>
+    <li>Use a real email address you can receive mail at.</li>
+</ul>
+
+<h5>Your content</h5>
+<p>What you enter and upload stays yours. You give us permission to store and process it only so we can
+provide the service to you. Only upload documents you're entitled to keep a copy of.</p>
+
+<h5>Fair use</h5>
+<ul>
+    <li>Don't try to get at other people's data, or to break, overload or probe the site.</li>
+    <li>Don't use automated tools to create accounts or look up registrations.</li>
+    <li>Automatic registration lookups cost us money, so each account has a monthly allowance.</li>
+</ul>
+
+<h5>Availability and changes</h5>
+<p>We try to keep the site running and your data safe, but it is provided as it is, without guarantees
+that it will always be available or free of errors. Features may change. You can download your data
+from the Account page at any time, and we'd recommend keeping your own copies of important documents.</p>
+
+<h5>Ending things</h5>
+<p>You can delete your account whenever you like from the Account page. We may suspend or close an
+account that breaks these terms. If we ever shut the service down we'll give reasonable notice so you
+can download your data.</p>
+
+<h5>Liability</h5>
+<p>To the extent the law allows, we aren't liable for losses that come from relying on the site, from
+missed or incorrect reminders, or from the site being unavailable. Nothing here limits rights you have
+as a consumer that can't legally be limited.</p>
+
+<h5>Law</h5>
+<p>These terms are governed by the laws of Ireland.</p>
+
+<h5>Contact</h5>
+<p><a href="mailto:{{ legal.contact_email }}">{{ legal.contact_email }}</a></p>
+
+</div></div>
+</div>
+</div>
+{% endblock content %}

@@ -1,12 +1,16 @@
 from datetime import datetime
 
-from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash
+from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, send_file
 from flask_login import login_user, logout_user, login_required, current_user
 
 from garagesystem import db, bcrypt, limiter
 from garagesystem.models import User
 from garagesystem.tenancy import create_user_with_garage
-from garagesystem.users.forms import LoginForm, RegisterForm, RequestResetForm, ResetPasswordForm
+from garagesystem.account import delete_account, deletion_blocker, export_zip, purge_stale_data
+from garagesystem.tenancy import current_garage
+from garagesystem.users.forms import (
+    ChangePasswordForm, DeleteAccountForm, LoginForm, RegisterForm, RequestResetForm, ResetPasswordForm,
+)
 from garagesystem.users.utils import (
     registration_open, safe_next, send_already_registered_email, send_password_reset_email,
     send_verification_email, turnstile_enabled, turnstile_passed,
@@ -101,9 +105,13 @@ def register():
     form = RegisterForm()
     use_turnstile = turnstile_enabled() and not first_account
     if form.validate_on_submit():
-        if use_turnstile and not turnstile_passed():
+        if not first_account and not form.accept_terms.data:
+            form.accept_terms.errors.append('Please agree to the terms and privacy policy to create an account.')
+        elif use_turnstile and not turnstile_passed():
             flash('We couldn\'t confirm you\'re not a robot. Please try again.', 'danger')
         else:
+            if not first_account:
+                purge_stale_data()   # housekeeping: unconfirmed accounts, old lookup records
             email = form.email.data.strip().lower()
             existing = User.query.filter(db.func.lower(User.email) == email).first()
             if first_account:
@@ -122,6 +130,7 @@ def register():
             else:
                 hashed_pw = bcrypt.generate_password_hash(form.password.data).decode('utf-8')
                 user = create_user_with_garage(form.username.data.strip(), email, hashed_pw)
+                user.terms_accepted_at = datetime.utcnow()
                 db.session.flush()
                 send_verification_email(user)
                 db.session.commit()
@@ -189,3 +198,71 @@ def reset_token(token):
         return redirect(url_for('users.login'))
 
     return render_template('users/reset_password.html', title='Reset Password', form=form)
+
+
+# ── Your own account ────────────────────────────────────────
+
+def _account_page(password_form=None, delete_form=None, status=200):
+    garage = current_garage()
+    return render_template(
+        'users/account.html', title='Account', garage=garage,
+        password_form=password_form or ChangePasswordForm(prefix='pw'),
+        delete_form=delete_form or DeleteAccountForm(prefix='del'),
+        blocker=deletion_blocker(current_user),
+        sole_member=len(garage.members) == 1, car_count=len(garage.cars),
+    ), status
+
+
+@users.route('/account')
+@login_required
+def account():
+    return _account_page()
+
+
+@users.route('/account/password', methods=['POST'])
+@login_required
+@limiter.limit('10 per hour')
+def change_password():
+    form = ChangePasswordForm(prefix='pw')
+    if form.validate_on_submit():
+        if not _password_matches(current_user, form.current_password.data):
+            form.current_password.errors.append('That isn\'t your current password.')
+        else:
+            current_user.password = bcrypt.generate_password_hash(form.password.data).decode('utf-8')
+            db.session.commit()
+            flash('Password changed.', 'success')
+            return redirect(url_for('users.account'))
+    return _account_page(password_form=form, status=400)
+
+
+@users.route('/account/export', methods=['POST'])
+@login_required
+@limiter.limit('10 per hour')
+def export_account():
+    """Everything held for this person, as a zip."""
+    filename = f'{current_app.config.get("APP_NAME", "garage").lower().replace(" ", "-")}-data-{datetime.utcnow():%Y%m%d}.zip'
+    response = send_file(export_zip(current_user), mimetype='application/zip', as_attachment=True,
+                         download_name=filename, max_age=0)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@users.route('/account/delete', methods=['POST'])
+@login_required
+@limiter.limit('10 per hour')
+def delete_account_route():
+    form = DeleteAccountForm(prefix='del')
+    blocker = deletion_blocker(current_user)
+    if blocker:
+        flash(blocker, 'warning')
+        return redirect(url_for('users.account'))
+    if form.validate_on_submit():
+        if not _password_matches(current_user, form.password.data):
+            form.password.errors.append('That isn\'t your password.')
+        else:
+            user = db.session.get(User, current_user.id)
+            logout_user()
+            delete_account(user)
+            flash('Your account and its data have been deleted.', 'success')
+            return redirect(url_for('users.login'))
+    return _account_page(delete_form=form, status=400)

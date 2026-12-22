@@ -9,7 +9,8 @@ from garagesystem.tenancy import create_user_with_garage
 from garagesystem.users.utils import safe_next
 from tests.conftest import login
 
-FORM = {'username': 'mary', 'email': 'Mary@Example.com', 'password': 'correct horse', 'confirm_password': 'correct horse'}
+FORM = {'username': 'mary', 'email': 'Mary@Example.com', 'password': 'correct horse', 'confirm_password': 'correct horse',
+        'accept_terms': 'y'}
 
 
 @pytest.fixture
@@ -152,6 +153,8 @@ def test_signup_stays_closed_without_its_prerequisites(app, anon, open_signup):
     with app.test_request_context():
         assert not registration_open()                       # no way to send email
         app.config['SMTP_HOST'] = 'smtp.example.com'
+        assert not registration_open()                       # the policy can't say who runs the site
+        app.config.update(LEGAL_OPERATOR='Someone', LEGAL_CONTACT_EMAIL='privacy@example.com')
         assert not registration_open()                       # no Turnstile
         app.config.update(TURNSTILE_SITE_KEY='a', TURNSTILE_SECRET_KEY='b')
         assert registration_open()

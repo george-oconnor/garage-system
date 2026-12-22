@@ -68,6 +68,10 @@
                        href="{{ url_for('shelf.view_shelf') }}"><i class="bi bi-box-seam"></i> Shelf</a>
                 </li>
                 {# On mobile the account links sit in the full-screen menu #}
+                <li class="nav-item d-lg-none">
+                    <a class="nav-link {% if request.endpoint == 'users.account' %}active{% endif %}"
+                       href="{{ url_for('users.account') }}"><i class="bi bi-person"></i> Account</a>
+                </li>
                 {% if current_user.is_admin %}
                 <li class="nav-item d-lg-none">
                     <a class="nav-link {% if request.endpoint == 'main.settings' %}active{% endif %}"
@@ -84,6 +88,7 @@
                     <span>{{ current_user.username }}</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                    <li><a class="dropdown-item {% if request.endpoint == 'users.account' %}active{% endif %}" href="{{ url_for('users.account') }}"><i class="bi bi-person me-2"></i>Account</a></li>
                     {% if current_user.is_admin %}
                     <li><a class="dropdown-item {% if request.endpoint == 'main.settings' %}active{% endif %}" href="{{ url_for('main.settings') }}"><i class="bi bi-gear me-2"></i>Settings</a></li>
                     <li><hr class="dropdown-divider"></li>
@@ -113,7 +118,9 @@
 
 <footer class="footer gs-footer py-3 mt-5">
     <div class="container text-center">
-        <small><i class="bi bi-wrench-adjustable me-1"></i>{{ app_name }} &copy; {{ now.year }}</small>
+        <small><i class="bi bi-wrench-adjustable me-1"></i>{{ app_name }} &copy; {{ now.year }}
+            <span class="mx-1">&middot;</span><a href="{{ url_for('main.privacy') }}">Privacy</a>
+            <span class="mx-1">&middot;</span><a href="{{ url_for('main.terms') }}">Terms</a></small>
     </div>
 </footer>
 
