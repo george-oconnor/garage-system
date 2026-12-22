@@ -76,6 +76,11 @@ PY
         echo "==> Database up to date ($head)"
     fi
 
+    # Invoices, NCT certs and car photos used to be saved under static/, where
+    # nginx served them to anyone. Move any still there into the private upload
+    # folder. Does nothing once they've all moved.
+    venv/bin/flask move-uploads
+
     echo "==> Restarting $SUPERVISOR_PROGRAM"
     sudo -n /usr/bin/supervisorctl restart "$SUPERVISOR_PROGRAM"
 

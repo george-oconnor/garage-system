@@ -25,6 +25,7 @@ database at `instance/garage.db` and a development secret key.
 | --- | --- |
 | `SECRET_KEY` | Flask session/cookie signing. **Must** be set outside development: the fallback is public, so the app refuses to start with it unless `SYSTEM` is `DEVELOPMENT` |
 | `SQLALCHEMY_DATABASE_URI` | Database URL (env: `DATABASE_URL`); defaults to SQLite |
+| `UPLOAD_DIR` | Where uploaded files are kept (env: `UPLOAD_DIR`); defaults to `instance/uploads/` |
 | `SYSTEM` | Environment name, defaults to `DEVELOPMENT`; e.g. `PRODUCTION` (also the Sentry environment) |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | Error reporting (optional) |
 | `REDIS_URL` | Redis for the RQ task queue (optional) |
@@ -70,6 +71,19 @@ data, so a new route that takes an id is checked automatically.
 
 Sign-up is still closed: the first account created is the site administrator
 (the only one who can open **Settings**), and gets its own garage.
+
+## Uploads
+
+Invoices, NCT certificates and car photos are stored under `UPLOAD_DIR`
+(default `instance/uploads/`), in `<garage id>/<kind>/`. They are deliberately
+not under `static/`: the only way to read one is a route that has checked the
+garage (`/cars/<id>/photo`, `/events/<id>/invoice`, `/events/<id>/nct-cert`).
+`garagesystem/uploads.py` does the saving, serving and deleting, and checks an
+upload by its content rather than its name. Requests over 5 MB are refused
+(`MAX_CONTENT_LENGTH`, matching nginx).
+
+`flask move-uploads` moves files saved under `static/` before this change. The
+deploy runs it. Back up `instance/uploads/` along with the database.
 
 ## Tests
 

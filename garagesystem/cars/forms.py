@@ -1,5 +1,6 @@
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileAllowed
+from garagesystem.uploads import ImageContent
 from wtforms import (
     StringField, IntegerField, FloatField, SelectField,
     TextAreaField, DateField, SubmitField
@@ -82,7 +83,7 @@ class EditCarForm(FlaskForm):
     purchase_mileage = IntegerField('Mileage at Purchase', validators=[Optional()])
     purchase_mileage_unit = SelectField('Unit', choices=MILEAGE_UNITS, default='km', validators=[Optional()])
     notes = TextAreaField('Notes', validators=[Optional()])
-    image = FileField('Photo', validators=[Optional(), FileAllowed(['jpg', 'jpeg', 'png', 'webp'], 'Images only')])
+    image = FileField('Photo', validators=[Optional(), FileAllowed(['jpg', 'jpeg', 'png', 'webp'], 'Images only'), ImageContent()])
     submit = SubmitField('Update Car')
 
 

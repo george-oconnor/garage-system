@@ -1,9 +1,11 @@
 """Every new page renders, and the main flows work end to end."""
+import os
 from datetime import date, timedelta
 from io import BytesIO
 
 from pypdf import PdfReader, PdfWriter
 
+from garagesystem import uploads
 from garagesystem.models import FuelLog, MaintenanceSchedule, MileageLog, StockItem, Task
 from tests.factories import make_car, make_event, log_mileage
 
@@ -96,24 +98,19 @@ def test_tax_event_saves_expiry(client, db):
     assert car.service_events[0].expiry_date == TODAY + timedelta(days=365)
 
 
-def test_history_pdf_appends_nct_cert(client, db, app, tmp_path, monkeypatch):
-    import os
+def test_history_pdf_appends_nct_cert(client, db, app):
     car = _populated(db)
     nct = next(e for e in car.service_events if e.event_type == 'NCT')
 
-    # A one-page "certificate" in a temporary static folder
-    static = tmp_path / 'static'
-    (static / 'nct_certs').mkdir(parents=True)
+    # A one-page "certificate" in the garage's upload folder
+    path = uploads.upload_path(car.garage_id, uploads.NCT_CERTS, 'cert.pdf')
+    os.makedirs(os.path.dirname(path))
     w = PdfWriter()
     w.add_blank_page(width=200, height=200)
-    with open(static / 'nct_certs' / 'cert.pdf', 'wb') as f:
+    with open(path, 'wb') as f:
         w.write(f)
     nct.nct_cert_filename = 'cert.pdf'
     db.session.commit()
-    # Point the app's static folder lookup at the temporary one
-    real_join = os.path.join
-    monkeypatch.setattr('garagesystem.upkeep.history.os.path.join',
-                        lambda *p: real_join(str(tmp_path), *p[1:]) if p[1:2] == ('static',) else real_join(*p))
 
     r = client.get(f'/cars/{car.id}/history.pdf')
     assert r.status_code == 200 and r.mimetype == 'application/pdf'

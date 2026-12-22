@@ -124,7 +124,7 @@
 <div class="row g-4">
     <!-- Left column: Car details + purchase info -->
     <div class="col-md-4">
-        {% set display_img = url_for('static', filename='car_images/' + car.image_custom) if car.image_custom else car.image_url %}
+        {% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.image_url %}
         {% if display_img %}
         <div class="card mb-3 overflow-hidden">
             <img src="{{ display_img }}" alt="{{ car.make }} {{ car.model }}"

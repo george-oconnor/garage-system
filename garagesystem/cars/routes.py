@@ -1,9 +1,8 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, session, current_app
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, session
 from flask_login import login_required
 from datetime import datetime, date
-import os, uuid
 
-from garagesystem import db
+from garagesystem import db, uploads
 from garagesystem.models import Car, MileageLog, MaintenanceSchedule
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, AddMileageForm
@@ -202,6 +201,14 @@ def view_car(car_id):
     )
 
 
+@cars.route('/cars/<int:car_id>/photo')
+@login_required
+def car_photo(car_id):
+    """The car's uploaded photo."""
+    car = get_car_or_404(car_id)
+    return uploads.send_upload(car.garage_id, uploads.CAR_IMAGES, car.image_custom)
+
+
 @cars.route('/cars/<int:car_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_car(car_id):
@@ -237,17 +244,12 @@ def edit_car(car_id):
             # Handle custom image upload
             upload = form.image.data
             if upload and upload.filename:
-                ext = os.path.splitext(upload.filename)[1].lower()
-                filename = f'car_{car.id}_{uuid.uuid4().hex[:8]}{ext}'
-                upload_dir = os.path.join(current_app.root_path, 'static', 'car_images')
-                os.makedirs(upload_dir, exist_ok=True)
-                # Remove old custom image if present
-                if car.image_custom:
-                    old = os.path.join(upload_dir, car.image_custom)
-                    if os.path.exists(old):
-                        os.remove(old)
-                upload.save(os.path.join(upload_dir, filename))
-                car.image_custom = filename
+                # The form has checked it's an image; the extension comes
+                # from the file's content, not the name it was sent with.
+                old = car.image_custom
+                car.image_custom = uploads.save_upload(
+                    upload, car.garage_id, uploads.CAR_IMAGES, f'car_{car.id}', uploads.image_extension(upload))
+                uploads.delete_upload(car.garage_id, uploads.CAR_IMAGES, old)
             # Refresh auto image if make/model changed (only used as fallback)
             if car.make != form.make.data.strip() or car.model != form.model.data.strip() or not car.image_url:
                 car.image_url = fetch_car_image(form.make.data.strip(), form.model.data.strip(), form.year.data)
@@ -264,8 +266,14 @@ def edit_car(car_id):
 def delete_car(car_id):
     car = get_car_or_404(car_id)
     reg = car.registration
+    owner = car.garage_id
+    files = [(uploads.CAR_IMAGES, car.image_custom)]
+    for event in car.service_events:
+        files += [(uploads.INVOICES, event.invoice_filename), (uploads.NCT_CERTS, event.nct_cert_filename)]
     db.session.delete(car)
     db.session.commit()
+    for kind, filename in files:
+        uploads.delete_upload(owner, kind, filename)
     flash(f'{reg} deleted.', 'success')
     return redirect(url_for('cars.cars_list'))
 

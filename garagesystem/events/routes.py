@@ -1,14 +1,14 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, send_file, current_app
 from flask_login import login_required
 from datetime import datetime
-import os, uuid
 
 from garagesystem import db
 from garagesystem.models import (
     Car, ServiceEvent, EventLineItem, MileageLog, MaintenanceSchedule, StockItem, Task,
 )
+from garagesystem import uploads
 from garagesystem.tenancy import (
-    get_car_or_404, get_event_or_404, get_line_item_or_404, get_stock, get_task, stock_query, tasks_query,
+    garage_id, get_car_or_404, get_event_or_404, get_line_item_or_404, get_stock, get_task, stock_query, tasks_query,
 )
 from garagesystem.events.forms import AddEventForm, EditEventForm, AddLineItemForm
 from garagesystem.events.utils import generate_event_pdf
@@ -17,54 +17,22 @@ from garagesystem.cars.utils import convert_mileage_to_km
 events = Blueprint('events', __name__)
 
 
-NCT_CERT_SUBDIR = 'nct_certs'
-INVOICE_SUBDIR = 'invoices'
-
-
-def _nct_cert_dir():
-    return os.path.join(current_app.root_path, 'static', NCT_CERT_SUBDIR)
-
-
-def _invoice_dir():
-    return os.path.join(current_app.root_path, 'static', INVOICE_SUBDIR)
-
-
 def _save_nct_cert(upload, event_id):
     """Save an uploaded NCT cert PDF and return the stored filename."""
-    os.makedirs(_nct_cert_dir(), exist_ok=True)
-    filename = f'nct_{event_id}_{uuid.uuid4().hex[:8]}.pdf'
-    upload.save(os.path.join(_nct_cert_dir(), filename))
-    return filename
+    return uploads.save_upload(upload, garage_id(), uploads.NCT_CERTS, f'nct_{event_id}', '.pdf')
 
 
 def _delete_nct_cert(filename):
-    if not filename:
-        return
-    path = os.path.join(_nct_cert_dir(), filename)
-    if os.path.exists(path):
-        try:
-            os.remove(path)
-        except OSError as exc:
-            current_app.logger.warning(f'Could not remove NCT cert {path}: {exc}')
+    uploads.delete_upload(garage_id(), uploads.NCT_CERTS, filename)
 
 
 def _save_invoice(upload, event_id):
     """Save an uploaded invoice PDF and return the stored filename."""
-    os.makedirs(_invoice_dir(), exist_ok=True)
-    filename = f'invoice_{event_id}_{uuid.uuid4().hex[:8]}.pdf'
-    upload.save(os.path.join(_invoice_dir(), filename))
-    return filename
+    return uploads.save_upload(upload, garage_id(), uploads.INVOICES, f'invoice_{event_id}', '.pdf')
 
 
 def _delete_invoice(filename):
-    if not filename:
-        return
-    path = os.path.join(_invoice_dir(), filename)
-    if os.path.exists(path):
-        try:
-            os.remove(path)
-        except OSError as exc:
-            current_app.logger.warning(f'Could not remove invoice {path}: {exc}')
+    uploads.delete_upload(garage_id(), uploads.INVOICES, filename)
 
 
 def _sync_mileage_log(car, event):
@@ -447,6 +415,22 @@ def delete_line_item(event_id, item_id):
     return redirect(url_for('events.view_event', event_id=event_id))
 
 
+@events.route('/events/<int:event_id>/invoice')
+@login_required
+def view_invoice(event_id):
+    """The uploaded invoice, shown in the browser."""
+    event = get_event_or_404(event_id)
+    return uploads.send_upload(garage_id(), uploads.INVOICES, event.invoice_filename)
+
+
+@events.route('/events/<int:event_id>/nct-cert')
+@login_required
+def view_nct_cert(event_id):
+    """The uploaded NCT certificate, shown in the browser."""
+    event = get_event_or_404(event_id)
+    return uploads.send_upload(garage_id(), uploads.NCT_CERTS, event.nct_cert_filename)
+
+
 @events.route('/events/<int:event_id>/pdf')
 @login_required
 def download_pdf(event_id):
@@ -455,23 +439,23 @@ def download_pdf(event_id):
 
     # For NCT events with an uploaded certificate, serve that PDF directly
     if event.event_type == 'NCT' and event.nct_cert_filename:
-        cert_path = os.path.join(_nct_cert_dir(), event.nct_cert_filename)
-        if os.path.exists(cert_path):
+        cert_path = uploads.existing_path(garage_id(), uploads.NCT_CERTS, event.nct_cert_filename)
+        if cert_path:
             safe_title = ''.join(c if c.isalnum() or c in '-_' else '_' for c in event.title)[:30]
             filename = f'{car.registration}_{event.date.strftime("%Y%m%d")}_NCT_{safe_title}.pdf'
             return send_file(cert_path, mimetype='application/pdf',
                              as_attachment=True, download_name=filename)
-        current_app.logger.warning(f'NCT cert missing on disk for event {event.id}: {cert_path}')
+        current_app.logger.warning(f'NCT cert missing on disk for event {event.id}')
 
     # For third-party events with an uploaded invoice, serve that PDF directly
     if event.uses_invoice:
-        invoice_path = os.path.join(_invoice_dir(), event.invoice_filename)
-        if os.path.exists(invoice_path):
+        invoice_path = uploads.existing_path(garage_id(), uploads.INVOICES, event.invoice_filename)
+        if invoice_path:
             safe_title = ''.join(c if c.isalnum() or c in '-_' else '_' for c in event.title)[:30]
             filename = f'{car.registration}_{event.date.strftime("%Y%m%d")}_Invoice_{safe_title}.pdf'
             return send_file(invoice_path, mimetype='application/pdf',
                              as_attachment=True, download_name=filename)
-        current_app.logger.warning(f'Invoice missing on disk for event {event.id}: {invoice_path}')
+        current_app.logger.warning(f'Invoice missing on disk for event {event.id}')
 
     pdf_buffer = generate_event_pdf(event, car)
     if pdf_buffer is None:

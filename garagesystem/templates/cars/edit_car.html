@@ -152,7 +152,7 @@
                         {{ form.image.label(class="form-label") }}
                         <div class="mb-2" id="imagePreviewWrap" {% if not car.image_custom %}style="display:none;"{% endif %}>
                             <img id="imagePreview"
-                                 src="{% if car.image_custom %}{{ url_for('static', filename='car_images/' + car.image_custom) }}{% endif %}"
+                                 src="{% if car.image_custom %}{{ url_for('cars.car_photo', car_id=car.id, v=car.image_custom) }}{% endif %}"
                                  style="max-height:120px;border-radius:6px;" alt="Photo preview">
                             <div class="text-muted small mt-1" id="imagePreviewCaption">
                                 {% if car.image_custom %}Current photo &mdash; upload a new one to replace it.{% endif %}

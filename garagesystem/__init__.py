@@ -138,4 +138,16 @@ def create_app():
     app.register_blueprint(shelf)
     app.register_blueprint(upkeep)
 
+    @app.cli.command('move-uploads')
+    def move_uploads():
+        """Move uploads saved under static/ into the private upload folder.
+        Run by deploy.sh; does nothing once they've all moved."""
+        from garagesystem.uploads import move_legacy_uploads
+        moved, missing, orphans = move_legacy_uploads()
+        print(f'==> Uploads: moved {moved} file(s) to {app.config["UPLOAD_DIR"]}')
+        for name in missing:
+            print(f'!! On record but not on disk: {name}')
+        for name in orphans:
+            print(f'!! Still public under static/, and not used by anything: {name}')
+
     return app
