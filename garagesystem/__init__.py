@@ -6,6 +6,7 @@ from flask_bcrypt import Bcrypt
 from flask_login import LoginManager
 from flask_session import Session
 from flask_wtf.csrf import CSRFProtect
+from flask_limiter import Limiter
 from sqlalchemy import MetaData
 from werkzeug.middleware.proxy_fix import ProxyFix
 import sentry_sdk
@@ -26,6 +27,15 @@ db = SQLAlchemy(metadata=metadata)
 migrate = Migrate()
 bcrypt = Bcrypt()
 login_manager = LoginManager()
+
+
+def _rate_limit_key():
+    from garagesystem.users.utils import client_ip
+    return client_ip()
+
+
+# No limits by default; the account routes set their own (users/routes.py).
+limiter = Limiter(key_func=_rate_limit_key)
 login_manager.login_view = 'users.login'
 login_manager.login_message = 'Please log in to access this page.'
 login_manager.login_message_category = 'info'
@@ -74,6 +84,7 @@ def create_app():
     login_manager.init_app(app)
     flask_session.init_app(app)
     csrf.init_app(app)
+    limiter.init_app(app)
 
     @app.template_filter('format_reg')
     def format_reg(reg):

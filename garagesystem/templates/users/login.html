@@ -39,6 +39,9 @@
         </div>
         <p class="text-center text-muted small mt-3">
             <a href="{{ url_for('users.reset_request') }}">Forgot your password?</a>
+            {% if registration_open %}
+            <br>New here? <a href="{{ url_for('users.register') }}">Create an account</a>
+            {% endif %}
         </p>
     </div>
 </div>

@@ -32,7 +32,12 @@ database at `instance/garage.db` and a development secret key.
 | `VEHICLE_LOOKUP_PROVIDER` | `regcheck` or `vehicledataglobal` |
 | `VEHICLE_LOOKUP_USERNAME` | regcheck.org.uk username (optional) |
 | `VEHICLEDATAGLOBAL_API_KEY`, `_ENDPOINT`, `_PACKAGE` | VehicleDataGlobal lookup (optional) |
-| `MSGRAPH_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `MSGRAPH_SENDER` | Password-reset emails via Microsoft Graph (optional) |
+| `REGISTRATION_OPEN` | `true` to let the public sign up. Off by default; see **Accounts and sign-up** |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile bot check on the sign-up form |
+| `MAIL_BACKEND` | `smtp`, `graph` or `console`. Unset: SMTP if `SMTP_HOST` is set, else Graph if `MSGRAPH_SENDER` is set, else logged only |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | Any transactional email provider's SMTP details |
+| `MSGRAPH_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `MSGRAPH_SENDER` | Send email from a Microsoft 365 mailbox via Graph |
+| `RATELIMIT_STORAGE_URI` | Where rate-limit counters live. Defaults to `REDIS_URL` outside development |
 
 ## Features beyond the basics
 
@@ -71,6 +76,25 @@ data, so a new route that takes an id is checked automatically.
 
 Sign-up is still closed: the first account created is the site administrator
 (the only one who can open **Settings**), and gets its own garage.
+
+## Accounts and sign-up
+
+Sign-up is **closed** unless `REGISTRATION_OPEN` is `true` in `instance/config.json`.
+Even then it only opens when email can actually be sent and, outside development,
+the Turnstile keys are set; otherwise it stays closed and logs why. On an empty
+site the first account can always be created: it is the administrator.
+
+- A new account gets its own garage and must confirm its email (link valid 2 days)
+  before it can log in. Logging in unconfirmed sends the link again.
+- Signing up with an address that already has an account shows the same page as a
+  new sign-up, and emails the owner instead, so the form can't be used to find out
+  who has an account.
+- Log in with username or email.
+- Rate limits (`garagesystem/users/routes.py`): login 10 a minute per visitor and
+  10 per 15 minutes per account, sign-up 5 an hour, password reset 5 an hour. The
+  visitor is identified by Cloudflare's `CF-Connecting-IP` header, which is
+  trustworthy because nginx only accepts connections from Cloudflare.
+- All email goes through `garagesystem/mail.py`, so changing provider is a config change.
 
 ## Uploads
 

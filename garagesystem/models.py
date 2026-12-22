@@ -15,6 +15,10 @@ class User(db.Model, UserMixin):
     password = db.Column(db.String(200), nullable=False)
     # Site administrator: may change site-wide settings (vehicle lookup keys).
     is_admin = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    # When the address was confirmed by its emailed link. Blank = not yet, and
+    # the account can't log in until it is.
+    email_verified_at = db.Column(db.DateTime, nullable=True)
+    verification_sent_at = db.Column(db.DateTime, nullable=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     memberships = db.relationship(
@@ -30,6 +34,29 @@ class User(db.Model, UserMixin):
         """The garage this user works in. Everyone has exactly one for now;
         the membership table allows for more later."""
         return self.memberships[0].garage if self.memberships else None
+
+    @property
+    def is_verified(self):
+        return self.email_verified_at is not None
+
+    def get_verification_token(self):
+        from flask import current_app
+        from itsdangerous import URLSafeTimedSerializer
+        s = URLSafeTimedSerializer(current_app.config['SECRET_KEY'])
+        # Tied to the address, so changing email invalidates old links.
+        return s.dumps([self.id, self.email], salt='email-verify')
+
+    @staticmethod
+    def verify_verification_token(token, expires_sec=2 * 24 * 3600):
+        from flask import current_app
+        from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+        s = URLSafeTimedSerializer(current_app.config['SECRET_KEY'])
+        try:
+            user_id, email = s.loads(token, salt='email-verify', max_age=expires_sec)
+        except (BadSignature, SignatureExpired, ValueError, TypeError):
+            return None
+        user = db.session.get(User, user_id)
+        return user if user and user.email == email else None
 
     def get_reset_token(self, expires_sec=1800):
         from flask import current_app

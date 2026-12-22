@@ -7,7 +7,7 @@ os.environ['DATABASE_URL'] = 'sqlite://'
 import pytest
 from flask.testing import FlaskClient
 
-from garagesystem import create_app, db as _db
+from garagesystem import create_app, db as _db, limiter, mail
 from garagesystem.models import User
 from garagesystem.tenancy import create_user_with_garage
 
@@ -38,10 +38,12 @@ def app():
         SESSION_FILE_DIR=tempfile.mkdtemp(),
         UPLOAD_DIR=tempfile.mkdtemp(),     # never the real instance/uploads
     )
+    limiter.enabled = False            # switched on by the tests that are about limits
+    mail.outbox.clear()
     with app.app_context():
         _db.create_all()
         # The garage every test works in (id 1, see factories.GARAGE_ID).
-        create_user_with_garage('tester', 'tester@example.com', 'x', is_admin=True)
+        create_user_with_garage('tester', 'tester@example.com', 'x', is_admin=True, verified=True)
         _db.session.commit()
         yield app
         _db.session.remove()

@@ -1,0 +1,221 @@
+"""Public sign-up: closed by default, email verification, no account leaks, limits."""
+import re
+
+import pytest
+
+from garagesystem import bcrypt, db as _db, limiter, mail
+from garagesystem.models import Garage, User
+from garagesystem.tenancy import create_user_with_garage
+from garagesystem.users.utils import safe_next
+from tests.conftest import login
+
+FORM = {'username': 'mary', 'email': 'Mary@Example.com', 'password': 'correct horse', 'confirm_password': 'correct horse'}
+
+
+@pytest.fixture
+def anon(app):
+    return app.test_client()
+
+
+@pytest.fixture
+def open_signup(app):
+    app.config['REGISTRATION_OPEN'] = True
+
+
+def _link(path_start):
+    """The link from the last email sent, as a path."""
+    return re.search(r'https?://[^/]+(%s\S+)' % path_start, mail.outbox[-1]['body']).group(1)
+
+
+def _log_in(client, username='mary', password='correct horse', **kw):
+    return client.post('/login', data={'username': username, 'password': password}, **kw)
+
+
+def test_signup_is_closed_by_default(anon):
+    assert 'Create an account' not in anon.get('/login').get_data(as_text=True)
+    r = anon.post('/register', data=FORM)
+    assert r.status_code == 302 and r.headers['Location'].endswith('/login')
+    assert User.query.count() == 1 and mail.outbox == []
+
+
+def test_signup_verify_login(anon, open_signup):
+    assert 'Create an account' in anon.get('/login').get_data(as_text=True)
+    r = anon.post('/register', data=FORM)
+    assert r.status_code == 200 and 'Check your email' in r.get_data(as_text=True)
+
+    user = User.query.filter_by(username='mary').one()
+    assert user.email == 'mary@example.com' and not user.is_verified and not user.is_admin
+    assert user.garage is not None and user.garage.id != 1          # their own garage
+    assert user.memberships[0].role == 'owner'
+    assert mail.outbox[-1]['to'] == 'mary@example.com'
+
+    # Can't log in until the address is confirmed
+    r = _log_in(anon, follow_redirects=True)
+    assert 'confirm your email address first' in r.get_data(as_text=True)
+    assert anon.get('/cars').status_code == 302
+
+    r = anon.get(_link('/verify/'), follow_redirects=True)
+    assert 'Email confirmed' in r.get_data(as_text=True)
+    assert _db.session.get(User, user.id).is_verified
+
+    # By username or by email, any case
+    assert _log_in(anon).headers['Location'].endswith('/home')
+    assert anon.get('/cars').status_code == 200
+    again = anon.application.test_client()
+    assert _log_in(again, username='MARY@example.com').headers['Location'].endswith('/home')
+    # A new account sees an empty garage, not the first user's
+    assert anon.get('/').status_code == 200 and anon.get('/settings').status_code == 403
+
+
+def test_unverified_login_resends_link_but_not_repeatedly(anon, open_signup):
+    anon.post('/register', data=FORM)
+    assert len(mail.outbox) == 1
+    _log_in(anon)                       # too soon after the first: no second email
+    assert len(mail.outbox) == 1
+    user = User.query.filter_by(username='mary').one()
+    user.verification_sent_at = None
+    _db.session.commit()
+    _log_in(anon)
+    assert len(mail.outbox) == 2
+    # A wrong password never sends anything
+    _log_in(anon, password='wrong wrong')
+    assert len(mail.outbox) == 2
+
+
+def test_signup_does_not_reveal_existing_emails(anon, open_signup):
+    """Signing up with a registered address looks exactly like a new sign-up."""
+    r = anon.post('/register', data={**FORM, 'username': 'someoneelse', 'email': 'TESTER@example.com'})
+    assert r.status_code == 200 and 'Check your email' in r.get_data(as_text=True)
+    assert User.query.count() == 1 and Garage.query.count() == 1
+    assert mail.outbox[-1]['to'] == 'tester@example.com' and 'already has one' in mail.outbox[-1]['body']
+    # The existing account's password is untouched
+    assert User.query.one().password == 'x'
+
+
+def test_signup_validation(anon, open_signup):
+    for change in ({'username': 'tester'}, {'username': 'TESTER'}, {'username': 'a b'}, {'email': 'nope'},
+                   {'password': 'short', 'confirm_password': 'short'}, {'confirm_password': 'different one'},
+                   {'password': 'x' * 73, 'confirm_password': 'x' * 73}):
+        r = anon.post('/register', data={**FORM, **change})
+        assert 'Check your email' not in r.get_data(as_text=True), change
+    assert User.query.count() == 1 and mail.outbox == []
+
+
+def test_bad_or_reused_verification_links(anon, open_signup):
+    anon.post('/register', data=FORM)
+    link = _link('/verify/')
+    assert 'invalid or has expired' in anon.get('/verify/not-a-token', follow_redirects=True).get_data(as_text=True)
+    assert 'invalid or has expired' in anon.get(link[:-3] + 'abc', follow_redirects=True).get_data(as_text=True)
+    assert not User.query.filter_by(username='mary').one().is_verified
+    anon.get(link)
+    assert 'Email confirmed' in anon.get(link, follow_redirects=True).get_data(as_text=True)   # harmless twice
+    # A password-reset token is not a verification token, or the other way round
+    user = User.query.filter_by(username='mary').one()
+    assert User.verify_verification_token(user.get_reset_token()) is None
+    assert User.verify_reset_token(user.get_verification_token()) is None
+
+
+def test_password_reset_confirms_the_address(anon, open_signup):
+    anon.post('/register', data=FORM)
+    anon.post('/reset_password', data={'email': 'mary@example.com'})
+    anon.post(_link('/reset_password/'), data={'password': 'brand new pass', 'confirm_password': 'brand new pass'})
+    assert User.query.filter_by(username='mary').one().is_verified
+    assert _log_in(anon, password='brand new pass').headers['Location'].endswith('/home')
+
+
+def test_turnstile_is_required_when_configured(app, anon, open_signup, monkeypatch):
+    app.config.update(TURNSTILE_SITE_KEY='site', TURNSTILE_SECRET_KEY='secret')
+    assert 'cf-turnstile' in anon.get('/register').get_data(as_text=True)
+
+    calls = []
+
+    class Reply:
+        def __init__(self, ok): self.ok = ok
+        def json(self): return {'success': self.ok}
+
+    def fake_post(url, data=None, timeout=None):
+        calls.append(data)
+        return Reply(data['response'] == 'good')
+
+    monkeypatch.setattr('garagesystem.users.utils.requests.post', fake_post)
+    anon.post('/register', data=FORM)                                         # no token: not even asked
+    anon.post('/register', data={**FORM, 'cf-turnstile-response': 'bad'})
+    assert User.query.count() == 1 and len(calls) == 1
+    anon.post('/register', data={**FORM, 'cf-turnstile-response': 'good'})
+    assert User.query.count() == 2 and calls[-1]['secret'] == 'secret'
+
+
+def test_signup_stays_closed_without_its_prerequisites(app, anon, open_signup):
+    """Outside tests, REGISTRATION_OPEN alone isn't enough."""
+    from garagesystem.users.utils import registration_open
+    app.config.update(TESTING=False, SYSTEM='PRODUCTION', MSGRAPH_SENDER='', SMTP_HOST='', MAIL_BACKEND='')
+    with app.test_request_context():
+        assert not registration_open()                       # no way to send email
+        app.config['SMTP_HOST'] = 'smtp.example.com'
+        assert not registration_open()                       # no Turnstile
+        app.config.update(TURNSTILE_SITE_KEY='a', TURNSTILE_SECRET_KEY='b')
+        assert registration_open()
+    app.config['TESTING'] = True
+
+
+def test_first_account_is_admin_and_verified(app, anon):
+    """First-time setup on an empty site still works with sign-up closed."""
+    for user in User.query.all():
+        _db.session.delete(user)
+    _db.session.commit()
+    assert anon.get('/login').headers['Location'].endswith('/register')
+    r = anon.post('/register', data=FORM)
+    assert r.status_code == 302
+    user = User.query.one()
+    assert user.is_admin and user.is_verified and mail.outbox == []
+
+
+def test_redirect_after_login_stays_on_site(app, anon):
+    user = User.query.one()
+    user.password = bcrypt.generate_password_hash('correct horse').decode()
+    _db.session.commit()
+    r = anon.post('/login?next=https://evil.example/x', data={'username': 'tester', 'password': 'correct horse'})
+    assert r.headers['Location'].endswith('/home') and 'evil' not in r.headers['Location']
+    anon.get('/logout')
+    r = anon.post('/login?next=/board', data={'username': 'tester', 'password': 'correct horse'})
+    assert r.headers['Location'].endswith('/board')
+    for bad in ('//evil.example', '/\\evil.example', 'https://evil.example', 'javascript:alert(1)', 'board'):
+        assert safe_next(bad, '/home') == '/home', bad
+    assert safe_next('/cars/3?tab=fuel', '/home') == '/cars/3?tab=fuel'
+
+
+def test_board_next_field_stays_on_site(client):
+    r = client.post('/board/tasks/new', data={'title': 'x', 'car_id': 0, 'status': 'todo', 'priority': 'normal',
+                                              'due_mileage_unit': 'km', 'next': 'https://evil.example/'})
+    assert r.headers['Location'].endswith('/board')
+
+
+def test_login_is_rate_limited(app, anon):
+    limiter.enabled = True
+    limiter.reset()
+    try:
+        codes = [_log_in(anon, username='tester', password='wrong').status_code for _ in range(12)]
+        assert codes[:10] == [200] * 10 and codes[10:] == [429, 429]
+        # Per account as well as per address: a different visitor is locked out of that account too
+        assert _log_in(anon, username='tester', password='wrong',
+                       headers={'CF-Connecting-IP': '203.0.113.9'}).status_code == 429
+        # ...but can still try their own
+        assert _log_in(anon, username='someone', password='wrong',
+                       headers={'CF-Connecting-IP': '203.0.113.9'}).status_code == 200
+        assert 'Too many attempts' in _log_in(anon, username='tester').get_data(as_text=True)
+    finally:
+        limiter.enabled = False
+        limiter.reset()
+
+
+def test_signup_is_rate_limited(app, anon, open_signup):
+    limiter.enabled = True
+    limiter.reset()
+    try:
+        codes = [anon.post('/register', data={**FORM, 'username': f'user{i}', 'email': f'u{i}@example.com'}).status_code
+                 for i in range(6)]
+        assert codes == [200] * 5 + [429]
+        assert User.query.count() == 6
+    finally:
+        limiter.enabled = False
+        limiter.reset()
