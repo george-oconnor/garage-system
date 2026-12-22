@@ -76,6 +76,32 @@ class Config:
     # Largest request accepted. Matches client_max_body_size in nginx.conf.
     MAX_CONTENT_LENGTH = 5 * 1024 * 1024
 
+    # ── Accounts ──
+    # Public sign-up. Off unless switched on; even then it only opens when
+    # email can be sent and (outside development) Turnstile is configured.
+    REGISTRATION_OPEN = bool(_config.get('REGISTRATION_OPEN', False))
+    # Cloudflare Turnstile, the bot check on the sign-up form.
+    TURNSTILE_SITE_KEY = _config.get('TURNSTILE_SITE_KEY') or os.environ.get('TURNSTILE_SITE_KEY') or ''
+    TURNSTILE_SECRET_KEY = _config.get('TURNSTILE_SECRET_KEY') or os.environ.get('TURNSTILE_SECRET_KEY') or ''
+
+    # ── Email (see garagesystem/mail.py) ──
+    MAIL_BACKEND = _config.get('MAIL_BACKEND') or os.environ.get('MAIL_BACKEND') or ''
+    MAIL_FROM = _config.get('MAIL_FROM') or os.environ.get('MAIL_FROM') or ''
+    SMTP_HOST = _config.get('SMTP_HOST') or os.environ.get('SMTP_HOST') or ''
+    SMTP_PORT = _config.get('SMTP_PORT') or os.environ.get('SMTP_PORT') or 587
+    SMTP_USERNAME = _config.get('SMTP_USERNAME') or os.environ.get('SMTP_USERNAME') or ''
+    SMTP_PASSWORD = _config.get('SMTP_PASSWORD') or os.environ.get('SMTP_PASSWORD') or ''
+
+    # ── Rate limits (Flask-Limiter) ──
+    # Counted in Redis so the gunicorn workers share them; in memory for
+    # development and if Redis can't be reached.
+    RATELIMIT_STORAGE_URI = (
+        _config.get('RATELIMIT_STORAGE_URI')
+        or (REDIS_URL if SYSTEM != 'DEVELOPMENT' else 'memory://')
+    )
+    RATELIMIT_IN_MEMORY_FALLBACK_ENABLED = True
+    RATELIMIT_HEADERS_ENABLED = True
+
     APP_NAME = 'Garage System'
     CURRENCY_SYMBOL = '€'
     MILEAGE_UNIT = 'km'

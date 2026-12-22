@@ -31,6 +31,12 @@ def _back_or_home():
     return redirect(url_for('main.home'))
 
 
+@errors.app_errorhandler(429)
+def too_many_requests(error):
+    """A rate limit was hit (login, sign-up, password reset)."""
+    return render_template('errors/429.html', title='Too Many Attempts'), 429
+
+
 @errors.app_errorhandler(413)
 def too_large(error):
     """An upload over MAX_CONTENT_LENGTH."""

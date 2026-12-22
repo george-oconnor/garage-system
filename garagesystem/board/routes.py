@@ -11,6 +11,7 @@ from garagesystem.tenancy import (
 )
 from garagesystem.board.utils import sync_auto_tasks, task_urgency, sort_open_tasks, _next_position
 from garagesystem.cars.utils import convert_mileage_to_km
+from garagesystem.users.utils import safe_next
 
 board = Blueprint('board', __name__)
 
@@ -89,7 +90,7 @@ def add_task():
         for errors in form.errors.values():
             for e in errors:
                 flash(e, 'danger')
-    return redirect(request.form.get('next') or url_for('board.view_board'))
+    return redirect(safe_next(request.form.get('next'), url_for('board.view_board')))
 
 
 @board.route('/board/tasks/<int:task_id>', methods=['GET', 'POST'])
@@ -139,7 +140,7 @@ def complete_task(task_id):
     db.session.commit()
     flash(f'"{task.title}" ticked off.', 'success')
     if request.form.get('next'):
-        return redirect(request.form['next'])
+        return redirect(safe_next(request.form['next'], url_for('board.view_board')))
     # Back to the board, which offers to log a car job as a service event.
     return redirect(url_for('board.view_board', done=task.id))
 

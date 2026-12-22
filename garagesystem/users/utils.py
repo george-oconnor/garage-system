@@ -1,72 +1,126 @@
+from datetime import datetime, timedelta
+from urllib.parse import urlparse
+
 import requests
-from flask import current_app
+from flask import current_app, request, url_for
+
+from garagesystem.mail import mail_configured, send_email
+
+# Don't send the same person another verification link sooner than this.
+VERIFICATION_RESEND_AFTER = timedelta(minutes=5)
+
+TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
 
 
-def _get_graph_token():
-    """Acquire an application-only access token via the client credentials grant."""
-    tenant_id = current_app.config.get('MSGRAPH_TENANT_ID', '')
-    client_id = current_app.config.get('MSGRAPH_CLIENT_ID', '')
-    client_secret = current_app.config.get('MSGRAPH_CLIENT_SECRET', '')
-    if not (tenant_id and client_id and client_secret):
-        return None
-
-    url = f'https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token'
-    data = {
-        'client_id': client_id,
-        'client_secret': client_secret,
-        'scope': 'https://graph.microsoft.com/.default',
-        'grant_type': 'client_credentials',
-    }
-    response = requests.post(url, data=data, timeout=10)
-    response.raise_for_status()
-    return response.json()['access_token']
+def _app_name():
+    return current_app.config.get('APP_NAME', 'Garage System')
 
 
 def send_password_reset_email(user, reset_url):
-    """Send the password reset link to the user via Microsoft Graph's sendMail API.
+    return send_email(user.email, f'{_app_name()}: reset your password', (
+        f'Hi {user.username},\n\n'
+        f'To reset your password, open the link below:\n{reset_url}\n\n'
+        'This link expires in 30 minutes. If you did not ask for it, you can '
+        'safely ignore this email.\n'
+    ))
 
-    Returns True on success, False if Graph is unconfigured or the send fails
-    (the caller should log/flash accordingly rather than raise).
-    """
-    sender = current_app.config.get('MSGRAPH_SENDER', '')
-    if not sender:
-        current_app.logger.warning('Password reset email not sent: MSGRAPH_SENDER not configured.')
+
+def send_verification_email(user):
+    """Send the link that confirms the account's email address, unless one
+    went out in the last few minutes. Sets user.verification_sent_at; the
+    caller commits."""
+    now = datetime.utcnow()
+    if user.verification_sent_at and now - user.verification_sent_at < VERIFICATION_RESEND_AFTER:
         return False
+    link = url_for('users.verify_email', token=user.get_verification_token(), _external=True)
+    sent = send_email(user.email, f'{_app_name()}: confirm your email address', (
+        f'Hi {user.username},\n\n'
+        f'To finish creating your {_app_name()} account, confirm your email address '
+        f'by opening the link below:\n{link}\n\n'
+        'This link expires in 2 days. If you did not create an account, you can '
+        'safely ignore this email.\n'
+    ))
+    if sent:
+        user.verification_sent_at = now
+    return sent
 
-    try:
-        token = _get_graph_token()
-        if not token:
-            current_app.logger.warning('Password reset email not sent: Microsoft Graph is not configured.')
-            return False
 
-        message = {
-            'message': {
-                'subject': f'{current_app.config.get("APP_NAME", "Garage System")} — Password Reset',
-                'body': {
-                    'contentType': 'Text',
-                    'content': (
-                        f'Hi {user.username},\n\n'
-                        f'To reset your password, click the link below:\n{reset_url}\n\n'
-                        'This link expires in 30 minutes. If you did not request this, you can '
-                        'safely ignore this email.\n'
-                    ),
-                },
-                'toRecipients': [{'emailAddress': {'address': user.email}}],
-            },
-            'saveToSentItems': 'false',
-        }
-        response = requests.post(
-            f'https://graph.microsoft.com/v1.0/users/{sender}/sendMail',
-            json=message,
-            headers={'Authorization': f'Bearer {token}'},
-            timeout=10,
-        )
-        if response.status_code >= 300:
-            current_app.logger.warning(
-                f'Microsoft Graph sendMail failed: HTTP {response.status_code} {response.text[:500]}'
-            )
-            return False
+def send_already_registered_email(user):
+    """Someone tried to sign up with an address that already has an account.
+    The sign-up page says the same thing either way, so it can't be used to
+    find out who has an account; the owner of the address is told here."""
+    return send_email(user.email, f'{_app_name()}: you already have an account', (
+        f'Hi {user.username},\n\n'
+        f'Someone (probably you) tried to create a {_app_name()} account with this email '
+        'address, but it already has one.\n\n'
+        f'Log in here: {url_for("users.login", _external=True)}\n'
+        f'Forgotten your password? {url_for("users.reset_request", _external=True)}\n\n'
+        'If this was not you, there is nothing you need to do.\n'
+    ))
+
+
+# ── Sign-up availability and bot check ──────────────────────
+
+def turnstile_enabled():
+    cfg = current_app.config
+    return bool(cfg.get('TURNSTILE_SITE_KEY') and cfg.get('TURNSTILE_SECRET_KEY'))
+
+
+def registration_open():
+    """Public sign-up is on only when REGISTRATION_OPEN is set AND the things
+    it depends on are in place: a way to send the verification email, and
+    (outside development) the Turnstile bot check."""
+    cfg = current_app.config
+    if not cfg.get('REGISTRATION_OPEN'):
+        return False
+    if current_app.testing:
         return True
-    except requests.exceptions.RequestException as exc:
-        current_app.logger.warning(f'Microsoft Graph sendMail request failed: {exc}')
+    if not mail_configured():
+        current_app.logger.warning('REGISTRATION_OPEN is set but no email backend is configured; sign-up stays closed.')
         return False
+    if not turnstile_enabled() and cfg.get('SYSTEM') != 'DEVELOPMENT':
+        current_app.logger.warning('REGISTRATION_OPEN is set but Turnstile keys are missing; sign-up stays closed.')
+        return False
+    return True
+
+
+def turnstile_passed():
+    """Check the Cloudflare Turnstile response posted with the form. True when
+    Turnstile isn't configured (development); False if Cloudflare says no or
+    can't be reached."""
+    if not turnstile_enabled():
+        return True
+    token = request.form.get('cf-turnstile-response', '')
+    if not token:
+        return False
+    try:
+        response = requests.post(TURNSTILE_VERIFY_URL, data={
+            'secret': current_app.config['TURNSTILE_SECRET_KEY'],
+            'response': token,
+            'remoteip': client_ip(),
+        }, timeout=10)
+        return bool(response.json().get('success'))
+    except (requests.exceptions.RequestException, ValueError) as exc:
+        current_app.logger.warning(f'Turnstile check failed: {exc}')
+        return False
+
+
+# ── Requests ────────────────────────────────────────────────
+
+def client_ip():
+    """The visitor's address. In production every request comes through
+    Cloudflare (nginx only accepts Cloudflare's client certificate), so
+    remote_addr is a Cloudflare server and CF-Connecting-IP is the visitor."""
+    return request.headers.get('CF-Connecting-IP') or request.remote_addr or 'unknown'
+
+
+def safe_next(target, default):
+    """A redirect target taken from the request, if it's a path on this site;
+    otherwise the default. Stops ?next=https://evil.example sending someone
+    off-site after they log in."""
+    if not target:
+        return default
+    parsed = urlparse(target)
+    if parsed.scheme or parsed.netloc or not target.startswith('/') or target.startswith(('//', '/\\')):
+        return default
+    return target

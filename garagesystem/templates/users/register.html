@@ -6,7 +6,11 @@
         <div class="text-center mb-4">
             <i class="bi bi-wrench-adjustable-circle-fill text-warning" style="font-size: 3rem;"></i>
             <h3 class="mt-2">{{ app_name }}</h3>
-            <p class="text-muted small">First-time setup — create your account</p>
+            {% if first_account %}
+            <p class="text-muted small">First-time setup: create your account</p>
+            {% else %}
+            <p class="text-muted small">Keep track of your cars: servicing, NCT, tax, insurance and costs.</p>
+            {% endif %}
         </div>
         <div class="card shadow-sm">
             <div class="card-header text-center">
@@ -36,7 +40,7 @@
                         {% for error in form.password.errors %}
                             <div class="invalid-feedback">{{ error }}</div>
                         {% endfor %}
-                        <div class="form-text">Minimum 8 characters.</div>
+                        <div class="form-text">At least 8 characters.</div>
                     </div>
                     <div class="mb-3">
                         {{ form.confirm_password.label(class="form-label") }}
@@ -45,7 +49,14 @@
                             <div class="invalid-feedback">{{ error }}</div>
                         {% endfor %}
                     </div>
+                    {% if turnstile_site_key %}
+                    <div class="cf-turnstile mb-3" data-sitekey="{{ turnstile_site_key }}"></div>
+                    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+                    {% endif %}
                     {{ form.submit(class="btn btn-primary w-100") }}
+                    {% if not first_account %}
+                    <p class="text-muted small mt-3 mb-0">We'll email you a link to confirm your address.</p>
+                    {% endif %}
                 </form>
             </div>
         </div>
