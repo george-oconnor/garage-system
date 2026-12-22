@@ -19,7 +19,7 @@
             </div>
             <div class="card-body">
                 <p class="text-muted small mb-4">
-                    Enter the Irish registration plate. We'll look up the vehicle details and pre-fill the form for you.
+                    Enter the Irish registration plate.
                 </p>
                 <form method="POST" action="{{ url_for('cars.add_car_step1') }}">
                     {{ form.hidden_tag() }}
@@ -39,11 +39,17 @@
                         <div class="form-text mt-2">
                             <i class="bi bi-info-circle me-1"></i>
                             Dashes and spaces are optional — e.g. <code>231D12345</code> or <code>231-D-12345</code>.
-                            {% if config.get('VEHICLE_LOOKUP_USERNAME') %}
-                            Full vehicle details will be retrieved from <strong>regcheck.org.uk</strong>.
+                            {% if not lookup_available %}
+                            Year and county will be worked out from the plate; you fill in the rest.
+                            {% elif lookups_left is none %}
+                            We'll look up the vehicle's details for you.
+                            {% elif lookups_left > 0 %}
+                            We'll look up the vehicle's details for you. You have
+                            <strong>{{ lookups_left }} of {{ lookup_allowance }}</strong> automatic
+                            lookup{{ '' if lookup_allowance == 1 else 's' }} left this month.
                             {% else %}
-                            Year and county will be parsed from the plate. To enable full vehicle lookup, set
-                            <code>VEHICLE_LOOKUP_USERNAME</code> in <code>config.json</code>.
+                            You've used your {{ lookup_allowance }} automatic lookups for this month, so
+                            you'll fill in the details yourself. Year and county still come from the plate.
                             {% endif %}
                         </div>
                     </div>
