@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Too Many Cars">
+  <rect width="64" height="64" rx="14" fill="#002041"/>
+  <defs>
+    <g id="car">
+      <path d="M1 12.5q0-3.2 3.4-3.7l3.3-4.6Q9 2.5 11 2.5h8.6q2 0 3.4 1.3l4.6 4.6q5 .4 5.4 3.9v2.2h-3.2a3.4 3.4 0 0 0-6.8 0H11.6a3.4 3.4 0 0 0-6.8 0H1z"/>
+      <circle cx="8.2" cy="14.6" r="2.4"/><circle cx="26.4" cy="14.6" r="2.4"/>
+    </g>
+  </defs>
+  <use href="#car" transform="translate(21 9) scale(.78)" fill="#1c91d4" opacity=".55"/>
+  <use href="#car" transform="translate(14 21) scale(.94)" fill="#1c91d4"/>
+  <use href="#car" transform="translate(6 36) scale(1.2)" fill="#fff"/>
+</svg>

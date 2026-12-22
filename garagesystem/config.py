@@ -116,6 +116,7 @@ class Config:
     LEGAL_EMAIL_PROVIDER = _config.get('LEGAL_EMAIL_PROVIDER') or ''  # e.g. "Postmark"
     LEGAL_UPDATED = _config.get('LEGAL_UPDATED') or '22 December 2026'
 
-    APP_NAME = 'Garage System'
+    APP_NAME = _config.get('APP_NAME') or 'Too Many Cars'
+    APP_TAGLINE = _config.get('APP_TAGLINE') or 'Every car you own, in one place'
     CURRENCY_SYMBOL = '€'
     MILEAGE_UNIT = 'km'

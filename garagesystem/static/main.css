@@ -1,5 +1,5 @@
 /* =========================================================
-   Garage System — main.css
+   Too Many Cars — main.css
    ========================================================= */
 
 /* ── georgeoc colour system ──────────────────────────────
@@ -71,15 +71,10 @@
     gap: 0.6rem;
 }
 .gs-brand-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     width: 34px;
     height: 34px;
     border-radius: 8px;
-    background: #fff;
-    color: var(--gs-navy);
-    font-size: 1.15rem;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 .gs-navbar .nav-link {
     color: rgba(255, 255, 255, 0.78);
@@ -406,3 +401,31 @@ footer {
 .gs-footer a:hover { color: #fff; text-decoration: underline; }
 .legal h5 { margin-top: 1.75rem; }
 .legal li { margin-bottom: 0.35rem; }
+
+/* ── Public landing page ───────────────────────────────── */
+.tmc-on-dark { --bs-btn-hover-color: var(--gs-navy); }
+.tmc-hero {
+    background: linear-gradient(160deg, var(--gs-navy) 0%, var(--gs-navy-2) 100%);
+    color: #fff;
+    padding: 4.5rem 0 5rem;
+}
+.tmc-hero-title { font-size: clamp(2rem, 4.6vw, 3.25rem); font-weight: 800; line-height: 1.12; letter-spacing: -0.5px; }
+.tmc-hero-title span { color: #6cc0ee; }
+.tmc-hero-lead { font-size: 1.2rem; color: rgba(255, 255, 255, 0.82); max-width: 34rem; margin: 1.25rem 0 2rem; }
+.tmc-soon { color: rgba(255, 255, 255, 0.7); }
+.tmc-due { background: #fff; color: #1f2d3d; border-radius: 16px; padding: 1.25rem 1.4rem; box-shadow: 0 24px 60px rgba(0, 10, 30, 0.45); transform: rotate(1.5deg); }
+.tmc-due-head { font-size: 0.75rem; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #6b7785; margin-bottom: 0.4rem; }
+.tmc-due-row { display: flex; align-items: center; gap: 0.85rem; padding: 0.7rem 0; border-top: 1px solid #edf0f4; }
+.tmc-due-row div { flex: 1; line-height: 1.25; }
+.tmc-due-row small { display: block; color: #6b7785; }
+.tmc-due-row em { font-style: normal; font-weight: 600; font-size: 0.9rem; color: #44505e; }
+.tmc-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.tmc-dot.red { background: #dc3545; } .tmc-dot.amber { background: #f0a020; } .tmc-dot.green { background: #2e9e5b; }
+.tmc-section { padding: 2.75rem 0 1rem; }
+.tmc-h2 { font-size: 1.6rem; font-weight: 700; color: var(--gs-navy); margin-bottom: 1.5rem; }
+.tmc-feature, .tmc-step { background: #fff; border: 1px solid #e3e8ee; border-radius: 14px; padding: 1.4rem; }
+.tmc-feature h3, .tmc-step h3, .tmc-plain h3 { font-size: 1.1rem; font-weight: 700; color: var(--gs-navy); }
+.tmc-feature p, .tmc-step p, .tmc-plain p { color: #55616f; margin-bottom: 0; }
+.tmc-feature-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: var(--bs-primary-bg-subtle); color: var(--gs-sky-dark); font-size: 1.3rem; margin-bottom: 0.9rem; }
+.tmc-step span { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--gs-navy); color: #fff; font-weight: 700; margin-bottom: 0.8rem; }
+.tmc-plain { background: #e9f1f8; border-radius: 16px; padding: 1.75rem; }

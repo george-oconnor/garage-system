@@ -214,6 +214,6 @@ def test_account_without_a_garage_is_refused(app):
 
 def test_anonymous_is_sent_to_login(app, mine):
     c = app.test_client()
-    for url in ('/', '/cars', f'/cars/{mine["car"]}', '/board', '/shelf', '/settings'):
+    for url in ('/home', '/cars', f'/cars/{mine["car"]}', '/board', '/shelf', '/settings'):
         r = c.get(url)
         assert r.status_code == 302 and '/login' in r.headers['Location'], url

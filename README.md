@@ -1,4 +1,7 @@
-# Garage System
+# Too Many Cars
+
+Runs toomanycars.ie. It began as a single-owner app called Garage System, which is
+why the package, repository and server paths still use that name.
 
 A Flask app for tracking cars, service history, mileage, NCT tests and running
 costs. Live at <https://garage-system.georgeoc.com>.
@@ -30,6 +33,8 @@ database at `instance/garage.db` and a development secret key.
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | Error reporting (optional) |
 | `REDIS_URL` | Redis for the RQ task queue (optional) |
 | `VEHICLE_LOOKUP_PROVIDER` | `regcheck` or `vehicledataglobal` |
+| `APP_NAME` | Name shown in the header, page titles and emails (default `Too Many Cars`) |
+| `APP_TAGLINE` | Short line used in the front page's link preview |
 | `LEGAL_OPERATOR` | Person or company that runs the site, named in the privacy policy and terms |
 | `LEGAL_CONTACT_EMAIL` | Contact address for privacy requests |
 | `LEGAL_ADDRESS` | Optional postal address shown in the policy |
@@ -103,6 +108,13 @@ site the first account can always be created: it is the administrator.
   visitor is identified by Cloudflare's `CF-Connecting-IP` header, which is
   trustworthy because nginx only accepts connections from Cloudflare.
 - All email goes through `garagesystem/mail.py`, so changing provider is a config change.
+
+## Front page and name
+
+`/` shows the dashboard to someone logged in and a public page
+(`templates/landing.html`) to everyone else. Its sign-up button only appears once
+sign-up is open. The name comes from `APP_NAME`, and the logo and browser-tab
+icon are `static/logo.svg`.
 
 ## Privacy
 

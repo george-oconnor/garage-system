@@ -13,7 +13,7 @@ TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverif
 
 
 def _app_name():
-    return current_app.config.get('APP_NAME', 'Garage System')
+    return current_app.config.get('APP_NAME', 'Too Many Cars')
 
 
 def send_password_reset_email(user, reset_url):

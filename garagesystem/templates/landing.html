@@ -1,0 +1,101 @@
+{% extends "layout.html" %}
+{% block head %}
+<meta name="description" content="{{ app_name }} keeps the service history, NCT, tax, insurance, fuel and costs for every car you own in one place, and tells you what's due next.">
+<meta property="og:title" content="{{ app_name }}: {{ app_tagline }}">
+<meta property="og:description" content="Service history, NCT, tax, insurance, fuel and costs for every car you own, in one place.">
+<meta property="og:type" content="website">
+{% endblock head %}
+
+{% macro cta(extra='') %}
+<div class="d-flex flex-wrap gap-2 {{ extra }}">
+    {% if registration_open %}
+    <a href="{{ url_for('users.register') }}" class="btn btn-primary btn-lg px-4">Create a free account</a>
+    <a href="{{ url_for('users.login') }}" class="btn btn-outline-light btn-lg px-4 tmc-on-dark">Log in</a>
+    {% else %}
+    <a href="{{ url_for('users.login') }}" class="btn btn-primary btn-lg px-4">Log in</a>
+    <span class="tmc-soon align-self-center">New accounts are opening soon.</span>
+    {% endif %}
+</div>
+{% endmacro %}
+
+{% block hero %}
+<section class="tmc-hero">
+    <div class="container-lg px-3">
+        <div class="row align-items-center g-5">
+            <div class="col-lg-7">
+                <h1 class="tmc-hero-title">One car is a lot to keep track of.<br><span>You have more than one.</span></h1>
+                <p class="tmc-hero-lead">{{ app_name }} keeps the service history, NCT, tax, insurance, fuel and
+                    costs for every car you own in one place, and tells you what's due next.</p>
+                {{ cta() }}
+            </div>
+            <div class="col-lg-5 d-none d-lg-block" aria-hidden="true">
+                <div class="tmc-due">
+                    <div class="tmc-due-head">Due soon</div>
+                    <div class="tmc-due-row"><span class="tmc-dot red"></span><div><strong>NCT</strong><small>The daily driver</small></div><em>in 9 days</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot amber"></span><div><strong>Motor tax</strong><small>The project car</small></div><em>in 3 weeks</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot amber"></span><div><strong>Service</strong><small>The daily driver</small></div><em>in 1,200 km</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot green"></span><div><strong>Insurance</strong><small>The weekend one</small></div><em>in 4 months</em></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock hero %}
+
+{% block content %}
+<section class="tmc-section">
+    <h2 class="tmc-h2">Everything about each car, in one place</h2>
+    <div class="row g-4">
+        {% for icon, title, text in [
+            ('bell', "Know what's due", "NCT, motor tax, insurance and servicing dates for every car, sorted by what needs doing first."),
+            ('journal-text', 'Full service history', "Log every service, repair and part with its cost and mileage. Attach the invoice and the NCT cert."),
+            ('file-earmark-pdf', 'A history you can hand over', "Download a car's whole history as a PDF, invoices included, when it's time to sell."),
+            ('fuel-pump', 'Fuel and running costs', "Record fill-ups and see consumption and what each car really costs you."),
+            ('arrow-repeat', 'Your own schedule', "Timing belt every 100,000 km, brake fluid every two years: set the intervals and it keeps count."),
+            ('easel', 'Jobs and parts', "A whiteboard for jobs to do, and a shelf that tracks the oil, filters and parts you have in stock."),
+        ] %}
+        <div class="col-md-6 col-lg-4">
+            <div class="tmc-feature h-100">
+                <span class="tmc-feature-icon"><i class="bi bi-{{ icon }}"></i></span>
+                <h3>{{ title }}</h3>
+                <p>{{ text }}</p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="tmc-section">
+    <h2 class="tmc-h2">Up and running in a minute</h2>
+    <div class="row g-4">
+        <div class="col-md-4"><div class="tmc-step"><span>1</span><h3>Add a car</h3>
+            <p>Type the registration. The year and county come from the plate, and we can look up the make and model for you.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step"><span>2</span><h3>Enter what you know</h3>
+            <p>When the NCT, tax and insurance run out, the current mileage, and the last service.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step"><span>3</span><h3>See what's next</h3>
+            <p>Your dashboard shows what's due across all your cars. Add to the history as you go.</p></div></div>
+    </div>
+</section>
+
+<section class="tmc-section">
+    <div class="tmc-plain">
+        <div class="row g-4">
+            <div class="col-md-4"><h3><i class="bi bi-gift me-2"></i>Free</h3><p>No charge and no adverts.</p></div>
+            <div class="col-md-4"><h3><i class="bi bi-lock me-2"></i>Private</h3><p>Only you see your cars and documents. No tracking.
+                <a href="{{ url_for('main.privacy') }}">Privacy policy</a></p></div>
+            <div class="col-md-4"><h3><i class="bi bi-box-arrow-down me-2"></i>Yours</h3><p>Download everything, or delete your account, whenever you like.</p></div>
+        </div>
+    </div>
+</section>
+
+<section class="tmc-section text-center">
+    <h2 class="tmc-h2 mb-3">Made in Ireland, for people with too many cars</h2>
+    <div class="d-inline-flex flex-wrap gap-2 justify-content-center">
+        {% if registration_open %}
+        <a href="{{ url_for('users.register') }}" class="btn btn-primary btn-lg px-4">Create a free account</a>
+        {% else %}
+        <a href="{{ url_for('users.login') }}" class="btn btn-primary btn-lg px-4">Log in</a>
+        {% endif %}
+    </div>
+</section>
+{% endblock content %}
