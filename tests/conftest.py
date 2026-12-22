@@ -36,6 +36,7 @@ def app():
         WTF_CSRF_ENABLED=False,
         SESSION_COOKIE_SECURE=False,   # the test client talks plain http
         SESSION_FILE_DIR=tempfile.mkdtemp(),
+        UPLOAD_DIR=tempfile.mkdtemp(),     # never the real instance/uploads
     )
     with app.app_context():
         _db.create_all()

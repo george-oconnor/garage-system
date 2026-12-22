@@ -67,6 +67,15 @@ class Config:
     # Mailbox the reset email is sent from (must be a real mailbox the app registration can send as).
     MSGRAPH_SENDER = _config.get('MSGRAPH_SENDER') or os.environ.get('MSGRAPH_SENDER') or ''
 
+    # Uploaded invoices, NCT certificates and car photos. Outside the static
+    # folder on purpose: they're only served through garage-checked routes.
+    UPLOAD_DIR = (
+        _config.get('UPLOAD_DIR') or os.environ.get('UPLOAD_DIR')
+        or os.path.abspath(os.path.join(_instance_dir, 'uploads'))
+    )
+    # Largest request accepted. Matches client_max_body_size in nginx.conf.
+    MAX_CONTENT_LENGTH = 5 * 1024 * 1024
+
     APP_NAME = 'Garage System'
     CURRENCY_SYMBOL = '€'
     MILEAGE_UNIT = 'km'

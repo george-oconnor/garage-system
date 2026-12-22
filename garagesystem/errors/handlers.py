@@ -1,6 +1,6 @@
 from urllib.parse import urlparse
 
-from flask import Blueprint, render_template, request, redirect, flash, jsonify, url_for
+from flask import Blueprint, current_app, render_template, request, redirect, flash, jsonify, url_for
 from flask_wtf.csrf import CSRFError
 from sentry_sdk import last_event_id
 
@@ -23,6 +23,22 @@ def error_500(error):
     return render_template('errors/500.html', title='Server Error', event_id=event_id), 500
 
 
+def _back_or_home():
+    back = request.referrer
+    # Only bounce back to a page on this site.
+    if back and urlparse(back).netloc == request.host:
+        return redirect(back)
+    return redirect(url_for('main.home'))
+
+
+@errors.app_errorhandler(413)
+def too_large(error):
+    """An upload over MAX_CONTENT_LENGTH."""
+    limit_mb = current_app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
+    flash(f'That file is too big, so nothing was saved. The limit is {limit_mb} MB.', 'danger')
+    return _back_or_home()
+
+
 @errors.app_errorhandler(CSRFError)
 def csrf_error(error):
     """A POST without a valid CSRF token: usually a form left open across a
@@ -31,8 +47,4 @@ def csrf_error(error):
     if request.is_json or request.accept_mimetypes.best == 'application/json':
         return jsonify({'ok': False, 'error': 'Your session expired. Reload the page and try again.'}), 400
     flash('That form had expired, so nothing was saved. Please try again.', 'warning')
-    back = request.referrer
-    # Only bounce back to a page on this site.
-    if back and urlparse(back).netloc == request.host:
-        return redirect(back)
-    return redirect(url_for('main.home'))
+    return _back_or_home()

@@ -1,5 +1,6 @@
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileAllowed
+from garagesystem.uploads import PdfContent
 from wtforms import (
     StringField, IntegerField, FloatField, SelectField,
     TextAreaField, DateField, SubmitField, BooleanField, SelectMultipleField
@@ -58,13 +59,13 @@ class AddEventForm(FlaskForm):
     notes = TextAreaField('Notes', validators=[Optional()])
     # Third-party only: upload invoice PDF and its total cost (instead of manual line items)
     invoice_pdf = FileField('Invoice PDF',
-                            validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.')])
+                            validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.'), PdfContent()])
     total_cost_override = FloatField('Total Cost (€)',
                                      validators=[Optional(), NumberRange(min=0)])
     # NCT-specific
     nct_result = SelectField('NCT Result', choices=NCT_RESULTS, validators=[Optional()])
     nct_cert = FileField('NCT Certificate (PDF)',
-                         validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.')])
+                         validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.'), PdfContent()])
     nct_next_due = DateField('Next NCT Due (optional override)', validators=[Optional()])
     # Tax / Insurance
     expiry_date = DateField('Valid until', validators=[Optional()])
@@ -87,14 +88,14 @@ class EditEventForm(FlaskForm):
     notes = TextAreaField('Notes', validators=[Optional()])
     # Third-party only
     invoice_pdf = FileField('Replace Invoice PDF',
-                            validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.')])
+                            validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.'), PdfContent()])
     remove_invoice = BooleanField('Remove existing invoice PDF')
     total_cost_override = FloatField('Total Cost (€)',
                                      validators=[Optional(), NumberRange(min=0)])
     # NCT-specific
     nct_result = SelectField('NCT Result', choices=NCT_RESULTS, validators=[Optional()])
     nct_cert = FileField('Replace NCT Certificate (PDF)',
-                         validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.')])
+                         validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.'), PdfContent()])
     remove_nct_cert = BooleanField('Remove existing certificate')
     nct_next_due = DateField('Next NCT Due (optional override)', validators=[Optional()])
     expiry_date = DateField('Valid until', validators=[Optional()])

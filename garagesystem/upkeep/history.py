@@ -4,7 +4,6 @@ The report itself is rendered with xhtml2pdf, like the single-event PDF.
 Uploaded NCT certificates (and optionally garage invoices) are then appended
 after it as their original pages, with a bookmark for each.
 """
-import os
 from datetime import date as _date
 from io import BytesIO
 
@@ -12,23 +11,23 @@ from flask import render_template, current_app
 from pypdf import PdfWriter
 from xhtml2pdf import pisa
 
+from garagesystem import uploads
 from garagesystem.cars.utils import compute_car_insights, schedule_item_status
 from garagesystem.events.utils import _link_callback
 
 
 def _attachments(car, include_certs, include_invoices):
     """(event, label, path) for each attached PDF that exists on disk, oldest first."""
-    static = os.path.join(current_app.root_path, 'static')
     found = []
     for e in sorted(car.service_events, key=lambda e: e.date):
         if include_certs and e.event_type == 'NCT' and e.nct_cert_filename:
-            path = os.path.join(static, 'nct_certs', e.nct_cert_filename)
-            if os.path.isfile(path):
+            path = uploads.existing_path(car.garage_id, uploads.NCT_CERTS, e.nct_cert_filename)
+            if path:
                 result = f' ({e.nct_result})' if e.nct_result else ''
                 found.append((e, f"NCT certificate {e.date.strftime('%d/%m/%Y')}{result}", path))
         if include_invoices and e.invoice_filename:
-            path = os.path.join(static, 'invoices', e.invoice_filename)
-            if os.path.isfile(path):
+            path = uploads.existing_path(car.garage_id, uploads.INVOICES, e.invoice_filename)
+            if path:
                 found.append((e, f"Invoice: {e.title} {e.date.strftime('%d/%m/%Y')}", path))
     return found
 

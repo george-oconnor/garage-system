@@ -18,7 +18,7 @@
     {% for car in cars %}
     <div class="col-md-6 col-lg-4">
         <div class="card car-card h-100">
-            {% set display_img = url_for('static', filename='car_images/' + car.image_custom) if car.image_custom else car.image_url %}
+            {% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.image_url %}
             {% if display_img %}
             <img src="{{ display_img }}" alt="{{ car.make }} {{ car.model }}"
                  style="height:140px;object-fit:cover;object-position:center;" class="card-img-top">
