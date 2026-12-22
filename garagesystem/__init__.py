@@ -1,5 +1,5 @@
 import re
-from flask import Flask
+from flask import Flask, redirect, request
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_bcrypt import Bcrypt
@@ -41,6 +41,31 @@ login_manager.login_message = 'Please log in to access this page.'
 login_manager.login_message_category = 'info'
 
 
+# Names the app answers to directly on the server (deploy check, cron, tests).
+LOCAL_HOSTS = {'localhost', '127.0.0.1', '::1', '[::1]'}
+
+
+def _tune_sqlite():
+    """Let several gunicorn workers share the SQLite file: readers don't block
+    the writer (WAL), and a busy writer is waited for rather than failing."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    if getattr(_tune_sqlite, 'done', False):
+        return
+    _tune_sqlite.done = True
+
+    @event.listens_for(Engine, 'connect')
+    def _pragmas(dbapi_connection, _record):
+        if type(dbapi_connection).__module__.split('.')[0] != 'sqlite3':
+            return
+        cursor = dbapi_connection.cursor()
+        cursor.execute('PRAGMA journal_mode=WAL')
+        cursor.execute('PRAGMA synchronous=NORMAL')
+        cursor.execute('PRAGMA busy_timeout=5000')
+        cursor.close()
+
+
 def create_app():
     from garagesystem.config import Config, DEV_SECRET_KEY
 
@@ -64,10 +89,28 @@ def create_app():
     if app.config.get('SENTRY_DSN'):
         sentry_sdk.init(
             dsn=app.config['SENTRY_DSN'],
-            traces_sample_rate=1.0,
-            profiles_sample_rate=1.0,
+            traces_sample_rate=app.config['SENTRY_TRACES_SAMPLE_RATE'],
+            profiles_sample_rate=app.config['SENTRY_PROFILES_SAMPLE_RATE'],
             environment=app.config.get('SENTRY_ENVIRONMENT', 'production'),
         )
+
+    if app.config['SESSION_TYPE'] == 'redis':
+        from redis import Redis as _Redis
+        app.config['SESSION_REDIS'] = _Redis.from_url(app.config['REDIS_URL'])
+
+    if app.config['SQLALCHEMY_DATABASE_URI'].startswith('sqlite'):
+        _tune_sqlite()
+
+    @app.before_request
+    def _canonical_host():
+        """Send www and the old address to the one real hostname."""
+        wanted = app.config.get('CANONICAL_HOST')
+        if not wanted or request.method not in ('GET', 'HEAD'):
+            return None
+        host = request.host.split(':')[0].lower()
+        if host == wanted or host in LOCAL_HOSTS:
+            return None
+        return redirect(f'https://{wanted}{request.full_path.rstrip("?")}', code=301)
 
     try:
         from redis import Redis
@@ -161,6 +204,28 @@ def create_app():
             print(f'!! On record but not on disk: {name}')
         for name in orphans:
             print(f'!! Still public under static/, and not used by anything: {name}')
+
+    @app.cli.command('nightly')
+    def nightly():
+        """The daily housekeeping, for cron: remove what the privacy policy
+        says is removed, and refresh every garage's whiteboard so what's due
+        is up to date even if nobody opened the site."""
+        from garagesystem.account import purge_stale_data
+        from garagesystem.board.utils import sync_auto_tasks
+        from garagesystem.models import Garage
+        accounts, lookups = purge_stale_data()
+        print(f'==> Removed {accounts} unconfirmed account(s) and {lookups} old lookup record(s)')
+        raised = failed = 0
+        for (gid,) in db.session.query(Garage.id).all():
+            try:
+                raised += sync_auto_tasks(garage_id=gid) or 0
+            except Exception:
+                db.session.rollback()
+                failed += 1
+                app.logger.exception('nightly: whiteboard refresh failed for garage %s', gid)
+        print(f'==> Whiteboards refreshed: {raised} new card(s), {failed} garage(s) failed')
+        if failed:
+            raise SystemExit(1)
 
     @app.cli.command('purge-stale')
     def purge_stale():
