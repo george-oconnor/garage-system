@@ -40,3 +40,11 @@ def test_name_is_used_in_email_and_can_be_overridden(app, client):
     assert mail.outbox[-1]['subject'].startswith('Too Many Cars:')
     app.config['APP_NAME'] = 'Something Else'
     assert 'Something Else' in app.test_client().get('/login').get_data(as_text=True)
+
+
+def test_footer_credits_georgeoc_with_utm_tags(app, client):
+    link = ('https://georgeoc.com/?utm_source=toomanycars.ie&amp;utm_medium=referral'
+            '&amp;utm_campaign=powered-by&amp;utm_content=footer')
+    for c, url in ((app.test_client(), '/'), (app.test_client(), '/login'), (client, '/cars')):
+        page = c.get(url).get_data(as_text=True)
+        assert 'Powered by' in page and link in page, url
