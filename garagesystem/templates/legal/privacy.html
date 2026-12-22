@@ -1,0 +1,105 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="row justify-content-center mt-4">
+<div class="col-lg-8">
+<div class="card shadow-sm"><div class="card-body p-4 legal">
+
+<h2>Privacy policy</h2>
+<p class="text-muted small">Last updated {{ legal.updated }}</p>
+
+<p>This page says what {{ app_name }} knows about you, why, who else is involved, and what you
+can do about it. It is written to be read.</p>
+
+<h5>Who is responsible</h5>
+<p>{{ app_name }} is run by {{ legal.operator }}{% if legal.address %}, {{ legal.address }}{% endif %},
+who is the data controller. For anything about your data, email
+<a href="mailto:{{ legal.contact_email }}">{{ legal.contact_email }}</a>.</p>
+
+<h5>What we hold</h5>
+<ul>
+    <li><strong>Your account:</strong> username, email address, a scrambled (hashed) version of your
+        password, when you signed up, when you confirmed your email and when you accepted the terms.</li>
+    <li><strong>What you put in:</strong> your cars (registration, make, model, VIN, mileage, purchase
+        details, notes and photos), service history, NCT, tax and insurance records, fuel fill-ups,
+        maintenance schedule, shelf stock and whiteboard jobs, and any invoices or certificates you upload.
+        Uploaded documents can contain whatever is printed on them, such as your name and address.</li>
+    <li><strong>Registration lookups:</strong> when you ask us to look a registration up, we record the
+        registration, when, and the vehicle details that came back.</li>
+    <li><strong>Technical records:</strong> your IP address and browser details appear in our server logs
+        and are used to limit repeated login and sign-up attempts.</li>
+</ul>
+<p>We don't ask for your name, address, phone number or payment details, and we don't use advertising or
+analytics trackers.</p>
+
+<h5>Why we hold it</h5>
+<ul>
+    <li>To provide the service you signed up for: keeping your records and reminding you what's due.
+        (Legal basis: our contract with you.)</li>
+    <li>To keep the service secure and working: limiting login attempts, stopping automated sign-ups,
+        finding and fixing errors. (Legal basis: our legitimate interest in running a safe service.)</li>
+    <li>To send you emails you need: confirming your address and resetting your password. We don't send
+        marketing.</li>
+</ul>
+
+<h5>Who else is involved</h5>
+<p>We don't sell your data or share it for advertising. These companies handle some of it so the service
+can work:</p>
+<ul>
+    <li><strong>Cloudflare</strong> sits in front of the site, so every request passes through it, and
+        runs the "are you human" check (Turnstile) on the sign-up page.</li>
+    {% if legal.hosting %}<li><strong>{{ legal.hosting }}</strong> hosts the server the site and its database run on.</li>{% endif %}
+    <li><strong>{{ legal.lookup_provider }}</strong> receives a registration number when you use the
+        automatic lookup. It isn't told who you are.</li>
+    <li><strong>{{ legal.email_provider }}</strong> delivers our emails, so it sees your email address
+        and the message.</li>
+    {% if legal.sentry %}<li><strong>Sentry</strong> receives error reports when something breaks. A report can
+        include the page address and your IP address.</li>{% endif %}
+    <li><strong>jsDelivr</strong> and <strong>Google</strong> serve some of the styling, icons, scripts
+        and fonts the pages use, and <strong>Wikimedia</strong> serves the stock picture shown for a car
+        without a photo of its own. Your browser fetches these directly, so they see your IP address,
+        but nothing about your account or cars.</li>
+</ul>
+<p>Some of these companies are based outside the European Economic Area, mainly in the United States
+and the United Kingdom. Where data goes outside the EEA it is covered by the safeguards those providers
+offer under EU data protection law, such as adequacy decisions or standard contractual clauses.</p>
+
+<h5>How long we keep it</h5>
+<ul>
+    <li>Your account and everything in your garage: until you delete it. Deleting your account from the
+        <strong>Account</strong> page removes it, your cars and their history, and your uploaded files
+        straight away.</li>
+    <li>An account whose email address is never confirmed: removed after about {{ legal.unverified_days }} days.</li>
+    <li>Registration lookup records: {{ legal.lookup_days }} days, so the same registration isn't paid
+        for twice. When you delete your account the record is kept for that time but no longer linked to you.</li>
+    <li>Backups: deleted data can remain in our backups until they are replaced by newer ones.</li>
+    <li>Server logs and error reports: kept for a limited time for security and fault-finding.</li>
+</ul>
+
+<h5>Cookies</h5>
+<p>We only use cookies the site can't work without: one that keeps you logged in, one for the
+"remember me" option if you tick it (up to a year), and Cloudflare's own security cookies. There are no
+advertising or analytics cookies, which is why there is no cookie banner.</p>
+
+<h5>Your rights</h5>
+<p>Under data protection law you can ask to see your data, have it corrected or deleted, take it
+elsewhere, or object to or restrict how we use it. Most of this you can do yourself:</p>
+<ul>
+    <li><strong>See and take your data:</strong> the Account page gives you a download of everything,
+        including your uploaded files.</li>
+    <li><strong>Correct it:</strong> edit it in the site.</li>
+    <li><strong>Delete it:</strong> delete your account from the Account page.</li>
+</ul>
+<p>For anything else, email <a href="mailto:{{ legal.contact_email }}">{{ legal.contact_email }}</a>.
+If you're not happy with how we've handled your data you can complain to the
+<a href="https://www.dataprotection.ie" rel="noopener">Data Protection Commission</a>.</p>
+
+<h5>Children</h5>
+<p>{{ app_name }} is for people aged 16 and over.</p>
+
+<h5>Changes</h5>
+<p>If this policy changes in a way that matters, we'll say so on the site or by email before it takes effect.</p>
+
+</div></div>
+</div>
+</div>
+{% endblock content %}

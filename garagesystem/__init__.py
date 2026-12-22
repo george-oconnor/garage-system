@@ -161,4 +161,13 @@ def create_app():
         for name in orphans:
             print(f'!! Still public under static/, and not used by anything: {name}')
 
+    @app.cli.command('purge-stale')
+    def purge_stale():
+        """Remove accounts that never confirmed their email and lookup records
+        past their keep-by date, as the privacy policy promises. Also runs
+        whenever someone signs up; schedule it daily as well."""
+        from garagesystem.account import purge_stale_data
+        accounts, lookups = purge_stale_data()
+        print(f'==> Removed {accounts} unconfirmed account(s) and {lookups} old lookup record(s)')
+
     return app

@@ -30,6 +30,12 @@ database at `instance/garage.db` and a development secret key.
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | Error reporting (optional) |
 | `REDIS_URL` | Redis for the RQ task queue (optional) |
 | `VEHICLE_LOOKUP_PROVIDER` | `regcheck` or `vehicledataglobal` |
+| `LEGAL_OPERATOR` | Person or company that runs the site, named in the privacy policy and terms |
+| `LEGAL_CONTACT_EMAIL` | Contact address for privacy requests |
+| `LEGAL_ADDRESS` | Optional postal address shown in the policy |
+| `LEGAL_HOSTING` | Hosting company named in the policy, e.g. `Hetzner (Germany)` |
+| `LEGAL_EMAIL_PROVIDER` | Email delivery company named in the policy |
+| `LEGAL_UPDATED` | "Last updated" date shown on both pages |
 | `VEHICLE_LOOKUPS_PER_MONTH` | Paid lookups each account may make in any 30 days (default 3; administrators aren't limited) |
 | `VEHICLE_LOOKUP_CACHE_DAYS` | How long a lookup result is reused for the same registration (default 180) |
 | `VEHICLE_LOOKUP_USERNAME` | regcheck.org.uk username (optional) |
@@ -97,6 +103,24 @@ site the first account can always be created: it is the administrator.
   visitor is identified by Cloudflare's `CF-Connecting-IP` header, which is
   trustworthy because nginx only accepts connections from Cloudflare.
 - All email goes through `garagesystem/mail.py`, so changing provider is a config change.
+
+## Privacy
+
+- `/privacy` and `/terms` are public and linked from every page's footer. They state
+  facts taken from the configuration (who runs the site, lookup provider, how long
+  lookups are kept, whether Sentry is on), so set the `LEGAL_*` values below.
+  Sign-up stays closed until `LEGAL_OPERATOR` and `LEGAL_CONTACT_EMAIL` are set.
+- **Account page** (`/account`): change password, download everything as a zip
+  (`data.json` plus uploaded files), and delete the account.
+- Deleting an account removes its garage, cars, history, shelf, whiteboard and
+  uploaded files, unless the garage has other members, who then keep it. The only
+  administrator can't delete themselves.
+- `flask purge-stale` removes accounts that never confirmed their email (after 7
+  days) and lookup records older than `VEHICLE_LOOKUP_CACHE_DAYS`. It also runs on
+  each sign-up; schedule it daily as well.
+- The text in `templates/legal/` is a plain-language draft, not legal advice.
+  If what is stored or who it is shared with changes, change the policy too.
+  See `garagesystem/account.py`.
 
 ## Registration lookups
 

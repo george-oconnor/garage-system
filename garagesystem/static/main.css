@@ -401,3 +401,8 @@ footer {
     .gs-tabs .nav-link { padding: 0.5rem 0.6rem; font-size: 0.9rem; }
     .gs-tabs .nav-link .badge { display: none; }
 }
+
+.gs-footer a { color: rgba(255, 255, 255, 0.75); text-decoration: none; }
+.gs-footer a:hover { color: #fff; text-decoration: underline; }
+.legal h5 { margin-top: 1.75rem; }
+.legal li { margin-bottom: 0.35rem; }

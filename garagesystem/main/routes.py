@@ -51,6 +51,38 @@ def home():
     )
 
 
+def legal_details():
+    """The facts the privacy policy and terms state, taken from how the site
+    is actually configured so the pages can't drift from it."""
+    from garagesystem.account import UNVERIFIED_ACCOUNT_DAYS
+    from garagesystem.mail import _backend
+    cfg = current_app.config
+    return {
+        'operator': cfg.get('LEGAL_OPERATOR') or f'the operator of {cfg.get("APP_NAME")}',
+        'contact_email': cfg.get('LEGAL_CONTACT_EMAIL') or 'the address given on this site',
+        'address': cfg.get('LEGAL_ADDRESS'),
+        'hosting': cfg.get('LEGAL_HOSTING'),
+        'updated': cfg.get('LEGAL_UPDATED'),
+        'lookup_provider': ('Vehicle Data Global' if cfg.get('VEHICLE_LOOKUP_PROVIDER') == 'vehicledataglobal'
+                            else 'RegCheck (regcheck.org.uk)'),
+        'email_provider': cfg.get('LEGAL_EMAIL_PROVIDER') or (
+            'Microsoft' if _backend() == 'graph' else 'Our email delivery provider'),
+        'sentry': bool(cfg.get('SENTRY_DSN')),
+        'unverified_days': UNVERIFIED_ACCOUNT_DAYS,
+        'lookup_days': max(int(cfg.get('VEHICLE_LOOKUP_CACHE_DAYS', 180)), 30),
+    }
+
+
+@main.route('/privacy')
+def privacy():
+    return render_template('legal/privacy.html', title='Privacy Policy', legal=legal_details())
+
+
+@main.route('/terms')
+def terms():
+    return render_template('legal/terms.html', title='Terms of Use', legal=legal_details())
+
+
 @main.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
