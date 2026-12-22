@@ -55,6 +55,22 @@ database at `instance/garage.db` and a development secret key.
 - **Shelf** (`/shelf`): parts and consumables in stock. Pick one when adding a line
   item and its quantity is taken off the shelf. Removing the line item puts it back.
 
+## Garages (who owns what)
+
+Cars, shelf items and whiteboard cards belong to a **garage** (`garage_id`), and a
+user reaches them through their membership of it. Everything else is owned through
+one of those: an event through its car, a part through its card.
+
+Routes must not use `Car.query`, `StockItem.query`, `Task.query` or
+`db.session.get(...)` for these. Use the helpers in `garagesystem/tenancy.py`
+(`cars_query()`, `get_car_or_404()`, `get_event_or_404()` and so on), which only
+return the logged-in user's garage's rows and report anyone else's as 404.
+`tests/test_tenancy.py` tries every route in the app against another garage's
+data, so a new route that takes an id is checked automatically.
+
+Sign-up is still closed: the first account created is the site administrator
+(the only one who can open **Settings**), and gets its own garage.
+
 ## Tests
 
 ```bash

@@ -4,8 +4,12 @@ from garagesystem import db
 from garagesystem.models import Car, MileageLog, ServiceEvent
 
 
-def make_car(registration='201D12345', year=2020, **kw):
-    car = Car(registration=registration, make='Skoda', model='Octavia', year=year, **kw)
+# The garage conftest creates for the logged-in test user.
+GARAGE_ID = 1
+
+
+def make_car(registration='201D12345', year=2020, garage_id=GARAGE_ID, **kw):
+    car = Car(garage_id=garage_id, registration=registration, make='Skoda', model='Octavia', year=year, **kw)
     db.session.add(car)
     db.session.flush()
     return car

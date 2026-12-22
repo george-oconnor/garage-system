@@ -7,6 +7,7 @@ from flask_login import login_required
 
 from garagesystem import db
 from garagesystem.models import Car, FuelLog, MileageLog, MaintenanceSchedule, Task
+from garagesystem.tenancy import get_car_or_404, get_fuel_log_or_404, get_schedule_item_or_404
 from garagesystem.upkeep.forms import FuelLogForm, ScheduleForm, SCHEDULE_PRESETS
 from garagesystem.cars.utils import (
     convert_mileage_to_km, compute_car_insights, schedule_item_status, schedule_item_events,
@@ -56,7 +57,7 @@ def _sync_fuel_mileage_log(car, fuel):
 @upkeep.route('/cars/<int:car_id>/fuel/add', methods=['POST'])
 @login_required
 def add_fuel(car_id):
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     form = FuelLogForm()
     if form.validate_on_submit():
         mileage = convert_mileage_to_km(form.mileage.data, form.mileage_unit.data)
@@ -85,9 +86,7 @@ def add_fuel(car_id):
 @upkeep.route('/cars/<int:car_id>/fuel/<int:fuel_id>/delete', methods=['POST'])
 @login_required
 def delete_fuel(car_id, fuel_id):
-    fuel = FuelLog.query.get_or_404(fuel_id)
-    if fuel.car_id != car_id:
-        abort(404)
+    fuel = get_fuel_log_or_404(car_id, fuel_id)
     MileageLog.query.filter_by(source_fuel_id=fuel.id).delete()
     db.session.delete(fuel)
     db.session.commit()
@@ -109,7 +108,7 @@ def _apply_schedule_form(item, form):
 @upkeep.route('/cars/<int:car_id>/schedule/add', methods=['POST'])
 @login_required
 def add_schedule(car_id):
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     form = ScheduleForm(prefix='sched')
     if form.validate_on_submit():
         item = MaintenanceSchedule(car_id=car.id)
@@ -125,7 +124,7 @@ def add_schedule(car_id):
 @upkeep.route('/cars/<int:car_id>/schedule/presets', methods=['POST'])
 @login_required
 def add_schedule_presets(car_id):
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     chosen = set(request.form.getlist('preset'))
     have = {i.name.lower() for i in car.schedule_items}
     added = 0
@@ -144,9 +143,7 @@ def add_schedule_presets(car_id):
 @upkeep.route('/cars/<int:car_id>/schedule/<int:item_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_schedule(car_id, item_id):
-    item = MaintenanceSchedule.query.get_or_404(item_id)
-    if item.car_id != car_id:
-        abort(404)
+    item = get_schedule_item_or_404(car_id, item_id)
     car = item.car
     form = ScheduleForm(obj=item)
     if form.validate_on_submit():
@@ -164,9 +161,7 @@ def edit_schedule(car_id, item_id):
 @upkeep.route('/cars/<int:car_id>/schedule/<int:item_id>/delete', methods=['POST'])
 @login_required
 def delete_schedule(car_id, item_id):
-    item = MaintenanceSchedule.query.get_or_404(item_id)
-    if item.car_id != car_id:
-        abort(404)
+    item = get_schedule_item_or_404(car_id, item_id)
     if item.is_service:
         # Next Service Due depends on it; change its interval instead.
         flash('The Service item can\'t be removed, but you can change its interval.', 'warning')
@@ -184,7 +179,7 @@ def delete_schedule(car_id, item_id):
 @upkeep.route('/cars/<int:car_id>/history.pdf')
 @login_required
 def history_pdf(car_id):
-    car = Car.query.get_or_404(car_id)
+    car = get_car_or_404(car_id)
     def flag(name, default):
         # The options form sends a hidden "0" plus the checkbox's "1" when ticked.
         values = request.args.getlist(name)

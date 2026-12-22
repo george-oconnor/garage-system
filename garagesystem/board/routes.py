@@ -6,6 +6,9 @@ from flask_login import login_required
 from garagesystem import db
 from garagesystem.models import Car, Task, TaskPart, StockItem, TASK_STATUSES, PART_STATUSES
 from garagesystem.board.forms import TaskForm, TaskPartForm, TaskPartEditForm
+from garagesystem.tenancy import (
+    cars_query, garage_id, get_part_or_404, get_stock, get_task, get_task_or_404, stock_query, tasks_query,
+)
 from garagesystem.board.utils import sync_auto_tasks, task_urgency, sort_open_tasks, _next_position
 from garagesystem.cars.utils import convert_mileage_to_km
 
@@ -17,12 +20,12 @@ DONE_VISIBLE_DAYS = 14
 
 
 def _car_choices():
-    cars = Car.query.order_by(Car.registration).all()
+    cars = cars_query().order_by(Car.registration).all()
     return [(0, '— Garage (no car) —')] + [(c.id, f'{c.registration} · {c.make} {c.model}') for c in cars]
 
 
 def _stock_choices():
-    items = StockItem.query.order_by(StockItem.category, StockItem.name).all()
+    items = stock_query().order_by(StockItem.category, StockItem.name).all()
     return [(0, '— Buy it —')] + [
         (s.id, f'{s.name} ({s.quantity:g} {s.unit} on shelf)') for s in items
     ]
@@ -33,19 +36,19 @@ def _stock_choices():
 def view_board():
     sync_auto_tasks()
     today = _date.today()
-    open_tasks = Task.query.filter(Task.status.in_(('todo', 'parts', 'doing'))).all()
+    open_tasks = tasks_query().filter(Task.status.in_(('todo', 'parts', 'doing'))).all()
     urgency = {t.id: task_urgency(t, today) for t in open_tasks}
     open_tasks = sort_open_tasks(open_tasks, urgency)
 
     cutoff = datetime.utcnow() - timedelta(days=DONE_VISIBLE_DAYS)
-    done_tasks = (Task.query.filter(Task.status == 'done', Task.completed_at >= cutoff)
+    done_tasks = (tasks_query().filter(Task.status == 'done', Task.completed_at >= cutoff)
                   .order_by(Task.completed_at.desc()).all())
 
     # Just ticked off a car job: offer to log it in the service history.
     just_done = None
     done_id = request.args.get('done', type=int)
     if done_id:
-        t = db.session.get(Task, done_id)
+        t = get_task(done_id)
         if t and t.status == 'done' and t.car_id and not t.event_id:
             just_done = t
 
@@ -53,7 +56,7 @@ def view_board():
     form.car_id.choices = _car_choices()
     if request.args.get('car', type=int):
         form.car_id.data = request.args.get('car', type=int)
-    cars = Car.query.order_by(Car.registration).all()
+    cars = cars_query().order_by(Car.registration).all()
     return render_template('board/board.html', title='Whiteboard', open_tasks=open_tasks,
                            done_tasks=done_tasks, form=form, urgency=urgency, cars=cars, today=today,
                            just_done=just_done,
@@ -67,6 +70,7 @@ def add_task():
     form.car_id.choices = _car_choices()
     if form.validate_on_submit():
         task = Task(
+            garage_id=garage_id(),
             title=form.title.data.strip(),
             car_id=form.car_id.data or None,
             status=form.status.data,
@@ -91,7 +95,7 @@ def add_task():
 @board.route('/board/tasks/<int:task_id>', methods=['GET', 'POST'])
 @login_required
 def view_task(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_task_or_404(task_id)
     form = TaskForm(obj=task)
     form.car_id.choices = _car_choices()
     if request.method == 'GET':
@@ -130,7 +134,7 @@ def _set_status(task, status):
 @board.route('/board/tasks/<int:task_id>/done', methods=['POST'])
 @login_required
 def complete_task(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_task_or_404(task_id)
     _set_status(task, 'done')
     db.session.commit()
     flash(f'"{task.title}" ticked off.', 'success')
@@ -144,7 +148,7 @@ def complete_task(task_id):
 @login_required
 def reopen_task(task_id):
     """Untick a finished job and put it back on the list."""
-    task = Task.query.get_or_404(task_id)
+    task = get_task_or_404(task_id)
     _set_status(task, 'todo')
     db.session.commit()
     flash(f'"{task.title}" is back on the list.', 'info')
@@ -155,7 +159,7 @@ def reopen_task(task_id):
 @login_required
 def log_task(task_id):
     """Turn a finished card into a service event, prefilled from the card."""
-    task = Task.query.get_or_404(task_id)
+    task = get_task_or_404(task_id)
     if not task.car_id:
         flash('Only cards for a car can be logged as a service event.', 'warning')
         return redirect(url_for('board.view_task', task_id=task.id))
@@ -168,7 +172,7 @@ def log_task(task_id):
 @board.route('/board/tasks/<int:task_id>/delete', methods=['POST'])
 @login_required
 def delete_task(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_task_or_404(task_id)
     title = task.title
     if task.is_auto:
         # Keep the row so the same reminder isn't raised again this cycle.
@@ -186,7 +190,7 @@ def delete_task(task_id):
 def wipe_done():
     """The eraser: clear the Done column now rather than waiting for it to age out."""
     count = 0
-    for task in Task.query.filter_by(status='done').all():
+    for task in tasks_query().filter_by(status='done').all():
         task.status = 'archived'
         count += 1
     db.session.commit()
@@ -199,11 +203,11 @@ def wipe_done():
 @board.route('/board/tasks/<int:task_id>/parts', methods=['POST'])
 @login_required
 def add_part(task_id):
-    task = Task.query.get_or_404(task_id)
+    task = get_task_or_404(task_id)
     form = TaskPartForm(prefix='part')
     form.stock_item_id.choices = _stock_choices()
     if form.validate_on_submit():
-        stock = db.session.get(StockItem, form.stock_item_id.data) if form.stock_item_id.data else None
+        stock = get_stock(form.stock_item_id.data)
         part = TaskPart(
             task_id=task.id,
             description=(form.description.data or '').strip() or (stock.name if stock else ''),
@@ -248,7 +252,7 @@ def _change_part_status(part, status):
 @board.route('/board/parts/<int:part_id>/status', methods=['POST'])
 @login_required
 def set_part_status(part_id):
-    part = TaskPart.query.get_or_404(part_id)
+    part = get_part_or_404(part_id)
     _change_part_status(part, request.form.get('status'))
     db.session.commit()
     return redirect(url_for('board.view_task', task_id=part.task_id))
@@ -257,7 +261,7 @@ def set_part_status(part_id):
 @board.route('/board/parts/<int:part_id>/edit', methods=['POST'])
 @login_required
 def edit_part(part_id):
-    part = TaskPart.query.get_or_404(part_id)
+    part = get_part_or_404(part_id)
     form = TaskPartEditForm()
     if form.validate_on_submit():
         part.description = form.description.data.strip()
@@ -278,7 +282,7 @@ def edit_part(part_id):
 @board.route('/board/parts/<int:part_id>/delete', methods=['POST'])
 @login_required
 def delete_part(part_id):
-    part = TaskPart.query.get_or_404(part_id)
+    part = get_part_or_404(part_id)
     task_id = part.task_id
     db.session.delete(part)
     db.session.commit()
