@@ -81,6 +81,16 @@ def legal_details():
     }
 
 
+@main.route('/robots.txt')
+def robots():
+    """Search engines may index the public pages and nothing else."""
+    if current_app.config.get('SYSTEM') == 'DEVELOPMENT':
+        body = 'User-agent: *\nDisallow: /\n'
+    else:
+        body = 'User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /terms\nAllow: /static/\nDisallow: /\n'
+    return current_app.response_class(body, mimetype='text/plain')
+
+
 @main.route('/privacy')
 def privacy():
     return render_template('legal/privacy.html', title='Privacy Policy', legal=legal_details())

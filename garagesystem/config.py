@@ -31,14 +31,34 @@ class Config:
 
     SENTRY_DSN = _config.get('SENTRY_DSN') or os.environ.get('SENTRY_DSN') or ''
     SENTRY_ENVIRONMENT = _config.get('SENTRY_ENVIRONMENT') or SYSTEM
+    # Share of requests Sentry records timings for. Errors are always reported.
+    SENTRY_TRACES_SAMPLE_RATE = float(_config.get('SENTRY_TRACES_SAMPLE_RATE', 0.05))
+    SENTRY_PROFILES_SAMPLE_RATE = float(_config.get('SENTRY_PROFILES_SAMPLE_RATE', 0.0))
+
+    # Nightly backups (scripts/backup.py): where they go on this server, how
+    # many to keep, and optionally a Cloudflare R2 bucket for an off-site copy.
+    BACKUP_DIR = _config.get('BACKUP_DIR') or os.path.expanduser('~/backups/garage-system')
+    BACKUP_KEEP = int(_config.get('BACKUP_KEEP', 14))
+    BACKUP_KEEP_OFFSITE = int(_config.get('BACKUP_KEEP_OFFSITE', 30))
+    R2_ENDPOINT = _config.get('R2_ENDPOINT') or ''
+    R2_BUCKET = _config.get('R2_BUCKET') or ''
+    R2_ACCESS_KEY_ID = _config.get('R2_ACCESS_KEY_ID') or ''
+    R2_SECRET_ACCESS_KEY = _config.get('R2_SECRET_ACCESS_KEY') or ''
+
+    # The one hostname the site should be reached at, e.g. "toomanycars.ie".
+    # Requests for any other name (www, the old address) are redirected to it.
+    CANONICAL_HOST = (_config.get('CANONICAL_HOST') or os.environ.get('CANONICAL_HOST') or '').strip().lower()
 
     # CSRF tokens stay valid for the whole login session rather than the default
     # hour, so a page left open (the whiteboard on a garage tablet) still works.
     # They're still tied to the session, so they can't be reused after it ends.
     WTF_CSRF_TIME_LIMIT = None
 
-    SESSION_TYPE = 'filesystem'
+    # Login sessions: Redis in production (they expire by themselves there),
+    # files on disk in development and tests.
+    SESSION_TYPE = _config.get('SESSION_TYPE') or ('filesystem' if SYSTEM == 'DEVELOPMENT' else 'redis')
     SESSION_FILE_DIR = os.path.join(_pkg_dir, '..', 'flask_session')
+    SESSION_KEY_PREFIX = 'garagesystem:session:'
 
     REDIS_URL = _config.get('REDIS_URL') or os.environ.get('REDIS_URL') or 'redis://localhost:6379'
 

@@ -35,6 +35,11 @@ database at `instance/garage.db` and a development secret key.
 | `VEHICLE_LOOKUP_PROVIDER` | `regcheck` or `vehicledataglobal` |
 | `APP_NAME` | Name shown in the header, page titles and emails (default `Too Many Cars`) |
 | `APP_TAGLINE` | Short line used in the front page's link preview |
+| `CANONICAL_HOST` | The one hostname to serve, e.g. `toomanycars.ie`; any other is redirected to it |
+| `SESSION_TYPE` | `redis` (default outside development) or `filesystem` |
+| `SENTRY_TRACES_SAMPLE_RATE` | Share of requests Sentry times (default 0.05) |
+| `BACKUP_DIR`, `BACKUP_KEEP` | Where `scripts/backup.py` writes and how many it keeps (default `~/backups/garage-system`, 14) |
+| `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Optional off-site copy of each backup |
 | `LEGAL_OPERATOR` | Person or company that runs the site, named in the privacy policy and terms |
 | `LEGAL_CONTACT_EMAIL` | Contact address for privacy requests |
 | `LEGAL_ADDRESS` | Optional postal address shown in the policy |
@@ -108,6 +113,11 @@ site the first account can always be created: it is the administrator.
   visitor is identified by Cloudflare's `CF-Connecting-IP` header, which is
   trustworthy because nginx only accepts connections from Cloudflare.
 - All email goes through `garagesystem/mail.py`, so changing provider is a config change.
+
+## Hosting
+
+See [docs/hosting.md](docs/hosting.md): how the site runs, moving it to
+`toomanycars.ie`, scheduled jobs, backups and restoring.
 
 ## Front page and name
 

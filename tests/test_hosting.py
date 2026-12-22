@@ -1,0 +1,93 @@
+"""Hosting: one hostname, robots, the nightly job and backups."""
+import gzip
+import os
+import sqlite3
+import sys
+import tarfile
+from datetime import date, datetime, timedelta
+
+from garagesystem import db as _db
+from garagesystem.models import Task, User
+from garagesystem.tenancy import create_user_with_garage
+from tests.factories import make_car, make_event
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts'))
+import backup  # noqa: E402
+
+
+def test_other_hostnames_redirect_to_the_canonical_one(app, client):
+    app.config['CANONICAL_HOST'] = 'toomanycars.ie'
+    anon = app.test_client()
+    for host in ('www.toomanycars.ie', 'garage-system.georgeoc.com'):
+        r = anon.get('/privacy?x=1', headers={'Host': host})
+        assert r.status_code == 301 and r.headers['Location'] == 'https://toomanycars.ie/privacy?x=1', host
+    assert anon.get('/', headers={'Host': 'www.toomanycars.ie'}).headers['Location'] == 'https://toomanycars.ie/'
+    assert anon.get('/privacy', headers={'Host': 'toomanycars.ie'}).status_code == 200
+    assert anon.get('/privacy', headers={'Host': 'TooManyCars.ie:443'}).status_code == 200
+    assert anon.get('/privacy').status_code == 200                      # localhost: the deploy check
+    # A form post is never bounced (it would lose the form)
+    assert anon.post('/login', data={}, headers={'Host': 'www.toomanycars.ie'}).status_code != 301
+
+
+def test_no_redirect_unless_configured(app):
+    assert app.test_client().get('/privacy', headers={'Host': 'anything.example'}).status_code == 200
+
+
+def test_robots(app):
+    anon = app.test_client()
+    assert 'Disallow: /' in anon.get('/robots.txt').get_data(as_text=True)
+    app.config['SYSTEM'] = 'PRODUCTION'
+    r = anon.get('/robots.txt')
+    body = r.get_data(as_text=True)
+    assert r.mimetype == 'text/plain' and 'Allow: /$' in body and 'Allow: /privacy' in body and body.rstrip().endswith('Disallow: /')
+
+
+def test_nightly_refreshes_every_garage_and_purges(app, client):
+    other = create_user_with_garage('mary', 'mary@example.com', 'x', verified=True)
+    ghost = create_user_with_garage('ghost', 'ghost@example.com', 'x')
+    _db.session.flush()
+    ghost.date_added = datetime.utcnow() - timedelta(days=30)
+    _db.session.commit()
+    for reg, gid in (('201D1', 1), ('191C2', other.garage.id)):
+        car = make_car(registration=reg, garage_id=gid, year=date.today().year)
+        make_event(car, date.today() - timedelta(days=340), 'Tax', expiry_date=date.today() + timedelta(days=10))
+    _db.session.commit()
+    assert Task.query.count() == 0
+
+    result = app.test_cli_runner().invoke(args=['nightly'])
+    assert result.exit_code == 0, result.output
+    assert 'Removed 1 unconfirmed account' in result.output
+    assert {t.garage_id for t in Task.query} == {1, other.garage.id}      # nobody had to open the site
+    assert User.query.filter_by(username='ghost').count() == 0
+
+
+def test_backup_writes_a_restorable_copy_and_prunes(tmp_path):
+    db_path, uploads, dest = tmp_path / 'live.db', tmp_path / 'uploads', tmp_path / 'backups'
+    con = sqlite3.connect(db_path)
+    con.execute('create table car (reg text)')
+    con.execute("insert into car values ('201D1')")
+    con.commit()
+    con.close()
+    (uploads / '1' / 'invoices').mkdir(parents=True)
+    (uploads / '1' / 'invoices' / 'invoice_1_a.pdf').write_bytes(b'%PDF-1.4')
+
+    for day in range(1, 5):
+        files = backup.run(str(db_path), str(uploads), str(dest), keep=3, now=datetime(2026, 1, day))
+    names = sorted(os.listdir(dest))
+    assert len(names) == 6 and names[0] == 'garage-20260102-000000.db.gz'      # oldest pruned
+    assert oct(os.stat(files[0]).st_mode)[-3:] == '600' and oct(os.stat(dest).st_mode)[-3:] == '700'
+
+    restored = tmp_path / 'restored.db'
+    restored.write_bytes(gzip.open(files[0]).read())
+    assert sqlite3.connect(restored).execute('select reg from car').fetchall() == [('201D1',)]
+    with tarfile.open(files[1]) as tar:
+        assert 'uploads/1/invoices/invoice_1_a.pdf' in tar.getnames()
+
+
+def test_offsite_only_when_fully_configured():
+    class Partial:
+        R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY = 'https://x', 'b', 'k', ''
+    class Full(Partial):
+        R2_SECRET_ACCESS_KEY = 's'
+    assert backup.offsite_settings(Partial) is None
+    assert backup.offsite_settings(Full)['R2_BUCKET'] == 'b'
