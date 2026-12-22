@@ -1,6 +1,6 @@
 # Too Many Cars
 
-Runs toomanycars.ie. It began as a single-owner app called Garage System, which is
+The app behind toomanycars.ie (domain not yet pointed here). It began as a single-owner app called Garage System, which is
 why the package, repository and server paths still use that name.
 
 A Flask app for tracking cars, service history, mileage, NCT tests and running
