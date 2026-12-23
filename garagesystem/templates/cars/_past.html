@@ -4,7 +4,7 @@
 {% macro verdict(bad, good_word, bad_word) %}{% if bad is none %}<span class="cp-meta">Not stated</span>{% elif bad %}<span class="cp-warn">{{ bad_word }}</span>{% else %}<span class="cp-good">{{ good_word }}</span>{% endif %}{% endmacro %}
 {% macro bar(items, ticks) %}
 <div class="pl-bar">
-    {% for i in items %}<span style="left: {{ i.left }}%; width: {{ i.width }}%; background: {{ i.colour }}" data-tip-colour="{{ i.colour }}" data-tip-title="{{ i.label or i.type }}{% if i.you %} · you{% elif i.bought_from %} · bought from {{ i.bought_from }}{% endif %}" data-tip="{{ i.when }} · {{ i.length }}" aria-label="{{ i.label or i.type }}: {{ i.when }} ({{ i.length }})"></span>{% endfor %}
+    {% for i in items %}<span style="left: {{ i.left }}%; width: {{ i.width }}%; background: {{ i.colour }}" data-tip-colour="{{ i.colour }}" data-tip-title="{{ i.label or i.type }}{% if i.inferred %} (going by the next sale){% endif %}{% if i.you %} · you{% elif i.bought_from %} · bought from {{ i.bought_from }}{% endif %}" data-tip="{{ i.when }} · {{ i.length }}" aria-label="{{ i.label or i.type }}: {{ i.when }} ({{ i.length }})"></span>{% endfor %}
 </div>
 <div class="pl-ticks" aria-hidden="true">{% for t in ticks %}<span style="left: {{ t.left }}%">{{ t.year }}</span>{% endfor %}</div>
 {% endmacro %}
@@ -58,7 +58,7 @@
                 <i class="pl-dot" style="background: {{ k.colour }}"></i>
                 <div class="cp-row-main">
                     <p class="cp-title">{{ k.when }}{% if k.you %} <span class="cp-pill cp-pill-blue">You</span>{% endif %}</p>
-                    <p class="cp-meta">{{ k.type }}{% if loop.last %} · first registered{% elif k.bought_from %} · bought from {{ k.bought_from }}{% endif %}{% if k.doubt %} · {% if k.fixed %}sale date corrected{% else %}<span class="cp-warn">Cartell doubts the sale date</span>{% endif %} <button type="button" class="pl-q" data-tip="{{ k.doubt_why }}" aria-label="{{ 'How the sale date was corrected' if k.fixed else 'Why Cartell doubts the sale date' }}">?</button>{% endif %}</p>
+                    <p class="cp-meta">{{ k.type }}{% if k.inferred %} (going by the next sale){% endif %}{% if loop.last %} · first registered{% elif k.bought_from %} · bought from {{ k.bought_from }}{% endif %}{% if k.doubt %} · {% if k.fixed %}sale date corrected{% else %}<span class="cp-warn">Cartell doubts the sale date</span>{% endif %} <button type="button" class="pl-q" data-tip="{{ k.doubt_why }}" aria-label="{{ 'How the sale date was corrected' if k.fixed else 'Why Cartell doubts the sale date' }}">?</button>{% endif %}</p>
                 </div>
             </div>
             <span class="cp-num fw-bold text-nowrap">{{ k.length }}</span>
@@ -96,6 +96,31 @@
         <p class="cp-meta">No test passes on record.</p>
         {% endif %}
     </div>
+
+    {% if past.tax and past.tax.discs %}
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head">
+            <h2>Tax history</h2>
+            <span class="pl-key"><span><i class="pl-x-full"></i>Taxed all year</span><span><i class="pl-x-part"></i>Part of the year</span><span><i class="pl-x-none"></i>None on record</span></span>
+        </div>
+        <div class="pl-years">
+            {% for y in past.tax.years %}<span class="pl-x-{{ y.state }}" data-tip-title="{{ y.year }}" data-tip="{{ 'No tax on record' if not y.months else 'Taxed for ' ~ y.months ~ (' month' if y.months == 1 else ' months') }}"><b>{{ "'%02d" | format(y.year % 100) }}</b></span>{% endfor %}
+        </div>
+        <p class="cp-src mt-2 mb-2">{% if past.tax_now.vehicle_taxation_class %}Taxed as {{ past.tax_now.vehicle_taxation_class | lower }}{% if past.tax_now.annual_tax_euro is number %} at €{{ past.tax_now.annual_tax_euro }} a year{% endif %}. {% endif %}Gaps are counted from the day one disc ran out to the day the next did.</p>
+        {% for t in past.tax.discs %}
+        <div class="cp-row">
+            <div class="d-flex align-items-center gap-3 cp-row-main">
+                <i class="pl-dot pl-x-full"></i>
+                <div class="cp-row-main">
+                    <p class="cp-title">Taxed to {{ day_text(t.expires) }}</p>
+                    {% if t.recorded %}<p class="cp-meta">Recorded {{ day_text(t.recorded) }}</p>{% endif %}
+                </div>
+            </div>
+            {% if t.gap %}<span class="text-nowrap">{% if t.long %}<span class="cp-pill cp-pill-amber">Gap</span> {% endif %}<span class="cp-meta">{{ t.gap | int }} month{{ '' if t.gap | int == 1 else 's' }} after the last</span></span>{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
 
     {% if past_years %}
     <div class="cp-card cp-pad">

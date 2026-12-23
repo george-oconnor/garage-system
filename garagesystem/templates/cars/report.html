@@ -132,48 +132,7 @@
 {# The plain fact cards. Beside the past-life view they fill its side column;
    without it (Cartell's page and the summary both missing) they stand alone. #}
 {% set fact_cards %}
-    {% set ident = d.vehicle_identity or {} %}{% set status = d.vehicle_status or {} %}{% set fin = d.finance_data or {} %}
-    {% set imp = (d.import_export_data or {}).irish_data or {} %}{% set nct = d.nct_details or {} %}{% set tax = d.tax_details or {} %}
-    {% set wo = d.miaftr or {} %}{% set mil = d.mileage or {} %}
-    <div class="cp-card cp-pad"><div class="cp-head"><h2>Identity and owners</h2></div>
-        {{ facts([('First registered', day_text(ident.first_registration_date)), ('Registered in Ireland', day_text(ident.first_registration_ireland_date)),
-                  ('Owners', ident.number_owners), ('Last sold', day_text(ident.last_sold_date)), ('Owner type', (status.owner_type or '') | capitalize),
-                  ('Country of origin', ident.country_of_origin), ('Imported', yes(imp.is_imported)),
-                  ('Imported from', imp.imported_from_country), ('Previous registration', imp.prior_vrm)]) }}
-    </div>
-    <div class="cp-card cp-pad"><div class="cp-head"><h2>Finance and write-off</h2></div>
-        {{ facts([('Finance check', fin.finance_check_result), ('Finance company', fin.finance_company), ('Finance type', fin.finance_type),
-                  ('Finance started', day_text(fin.finance_start_date)), ('Write-off record', wo.miaftr_ireland), ('Damage level', wo.miaftr_damage_level),
-                  ('Recovered category', wo.recovered_category)]) }}
-    </div>
-    <div class="cp-card cp-pad"><div class="cp-head"><h2>Tests and tax</h2></div>
-        {{ facts([('NCT due', day_text(nct.nct_due_date)), ('Test status', (status.roadworthiness_test_status or '') | capitalize),
-                  ('Taxed', yes(status.is_taxed)),
-                  ('Commercial test (CVRT) expires', day_text((d.cvrt_details or {}).cvrt_expiry_date)), ('Tax expires', day_text(tax.tax_expiry_date)),
-                  ('Annual tax', ('€%d' % tax.annual_tax_euro) if tax.annual_tax_euro is number else none),
-                  ('Tax class', (tax.vehicle_taxation_class or status.vehicle_taxation_class_desc or '') | capitalize)]) }}
-    </div>
-    <div class="cp-card cp-pad" style="padding-bottom: 12px"><div class="cp-head"><h2>Mileage readings</h2></div>
-        {% for m in mil.mileage_data_items or [] %}
-        <div class="cp-row">
-            <div class="cp-row-main"><p class="cp-title">{{ '{:,}'.format(m.mileage_observed) if m.mileage_observed is number else '—' }} {{ m.mileage_unit }}</p>
-                <p class="cp-meta">{{ (m.source_of_mileage_observation or '') | capitalize }}</p></div>
-            <span class="cp-meta text-nowrap">{{ day_text(m.date_of_mileage_observation) }}</span>
-        </div>
-        {% else %}<p class="cp-meta">No readings on record.</p>
-        {% endfor %}
-    </div>
-    {% if d.owner_history_items %}
-    <div class="cp-card cp-pad" style="padding-bottom: 12px"><div class="cp-head"><h2>Owner history</h2></div>
-        {% for o in d.owner_history_items %}
-        <div class="cp-row">
-            <div class="cp-row-main"><p class="cp-title">{{ (o.owner_type or 'Owner') | capitalize }}</p>
-                <p class="cp-meta">{{ day_text(o.date_purchased) }} to {{ day_text(o.date_sold) or 'now' }}</p></div>
-            <span class="cp-meta text-nowrap">{% if o.ownership_duration_months is number %}{{ o.ownership_duration_months }} months{% endif %}</span>
-        </div>
-        {% endfor %}
-    </div>
-    {% endif %}
+{% include 'cars/_check_facts.html' %}
 {% endset %}
 {% if past and findings %}
 {% with check = findings, side_extra = fact_cards %}{% include 'cars/_past.html' %}{% endwith %}
@@ -193,17 +152,20 @@
     {% for chapter, tables in everything %}
     <details class="cp-card pl-full"{{ ' open' if chapter in ('Owner History', 'Timeline') }}>
         <summary>{{ chapter }}</summary>
-        <div class="pl-tables">
+        <div class="pl-tables{{ ' pl-one' if tables | length == 1 and tables[0].groups }}">
         {% for t in tables %}
         <div class="table-responsive">
         <table class="table table-sm align-middle">
             {% if t.title %}<caption>{{ t.title }}</caption>{% endif %}
             {% if t.columns %}<thead><tr>{% for c in t.columns %}<th scope="col" class="cp-label">{{ c }}</th>{% endfor %}</tr></thead>{% endif %}
+            {% for g in t.groups or [t] %}
             <tbody>
-            {% for row in t.rows %}{% set r = loop.index0 %}
-            <tr>{% for cell in row %}<td{% if [r, loop.index0] in t.flags %} class="pl-flag" title="Cartell marks this as doubtful"{% endif %}>{{ cell }}</td>{% endfor %}</tr>
+            {% if t.groups %}<tr class="pl-group"><th colspan="{{ t.columns | length }}" scope="rowgroup">{{ g.title }}</th></tr>{% endif %}
+            {% for row in g.rows %}{% set r = loop.index0 %}
+            <tr>{% for cell in row %}<td{% if [r, loop.index0] in g.flags %} class="pl-flag" title="Cartell marks this as doubtful"{% endif %}>{{ cell }}</td>{% endfor %}</tr>
             {% endfor %}
             </tbody>
+            {% endfor %}
         </table>
         </div>
         {% endfor %}

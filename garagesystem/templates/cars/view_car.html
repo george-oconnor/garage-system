@@ -446,6 +446,18 @@
     </div>
     {% endif %}
 
+    {% if equipment %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head">
+            <div><h2>Standard equipment</h2><p class="cp-src">What the model came with. Options fitted to your car are not listed · Last check {{ day(check.report.date_added) }}</p></div>
+        </div>
+        {% for heading, rows in equipment %}
+        <p class="cp-label {{ 'mt-4' if not loop.first }} mb-2">{{ heading }}</p>
+        <div class="cp-facts">{% for label, value in rows %}{{ fact(label, value) }}{% endfor %}</div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
     {% if build %}
     <div class="cp-card cp-pad">
         <div class="cp-head">
@@ -469,6 +481,7 @@
 <div class="tab-pane fade" id="past" role="tabpanel" aria-labelledby="past-tab" tabindex="0">
 <div class="cp-stack">
     {% if check and past %}
+    {% set side_extra %}{% with d = check_details %}{% include 'cars/_check_facts.html' %}{% endwith %}{% endset %}
     {% include 'cars/_past.html' %}
     <p class="cp-src mb-0">From the Cartell history check of {{ day(check.report.date_added) }}.
         <a class="fw-semibold" href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">Open the whole report</a></p>

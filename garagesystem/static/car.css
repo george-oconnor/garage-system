@@ -263,3 +263,11 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
     border: 1px solid #b9c5d2; background: #fff; color: #33475b; font-size: .6875rem; font-weight: 700; line-height: 1; cursor: help; vertical-align: 1px; }
 .pl-q:hover, .pl-q:focus-visible { background: #002041; border-color: #002041; color: #fff; outline: none; }
 .pl-marked li { margin-bottom: 8px; }
+
+/* ---------- Tax history squares, and joined tables in the full report ---------- */
+.pl-years span.pl-x-full, i.pl-x-full { background: #0f766e; color: #fff; }
+.pl-years span.pl-x-part, i.pl-x-part { background: #9bd3cc; color: #0b4f49; }
+i.pl-x-none { background: #dfe5ec; }
+.pl-tables.pl-one { grid-template-columns: minmax(0, 760px); }
+.pl-one td { white-space: nowrap; }
+.pl-full tr.pl-group th { padding: 18px 24px 6px; font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.0625rem; border-bottom-color: #c8d3df; }

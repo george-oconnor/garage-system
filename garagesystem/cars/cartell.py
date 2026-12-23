@@ -162,7 +162,8 @@ def keepers(report, today=None):
     """Everyone the car has passed through, oldest first, from the sale
     history: [{'start', 'end' (None for the current keeper), 'type' (Private,
     Garage, Company or Unknown), 'sale' ('Private to garage'), 'held',
-    'doubt', 'fixed' (the sale date with day and month put right)}]. Garages and companies in the trade are in here, which is why
+    'doubt', 'fixed' (the sale date with day and month put right),
+    'inferred' (the type comes from the next sale's record)}]. Garages and companies in the trade are in here, which is why
     there are more keepers than registered owners."""
     sales = _table(report, 'Owner History', 'Sale History')
     if not sales:
@@ -185,12 +186,17 @@ def keepers(report, today=None):
         kind = sale.rsplit(' to ', 1)[-1].strip().capitalize() if sale else 'Unknown'
         seller = sale.split(' to ', 1)[0].strip().lower() if ' to ' in sale else ''
         found.append({'start': start, 'sold': sold, 'recorded': recorded, 'held': row[1], 'doubt': doubt, 'fixed': fixed,
+                      'seller': seller.capitalize() if seller in ('private', 'garage', 'company') else '',
                       'bought_from': {'private': 'a private owner', 'garage': 'a garage', 'company': 'a company'}.get(seller, ''),
                       'type': kind if kind in ('Private', 'Garage', 'Company') else 'Unknown',
                       'sale': sale.capitalize() if sale and sale.lower() != 'unknown' else ''})
     found.sort(key=lambda k: (k['recorded'] or k['start'], k['start']))
     for keeper, following in zip(found, found[1:] + [None]):
         keeper['end'] = max(following['start'], keeper['start']) if following else None
+        # "Private to garage" on the next sale says who this keeper was, when its own sale did not.
+        keeper['inferred'] = bool(following and keeper['type'] == 'Unknown' and following['seller'])
+        if keeper['inferred']:
+            keeper['type'] = following['seller']
     return found
 
 
