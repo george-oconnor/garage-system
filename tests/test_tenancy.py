@@ -10,7 +10,7 @@ import pytest
 
 from garagesystem import db as _db
 from garagesystem.models import (
-    Car, EventLineItem, FuelLog, MaintenanceSchedule, MileageLog, ServiceEvent,
+    Car, CarReport, EventLineItem, FuelLog, MaintenanceSchedule, MileageLog, ServiceEvent,
     StockItem, Task, TaskPart, User,
 )
 from garagesystem.tenancy import create_user_with_garage
@@ -32,13 +32,14 @@ def _fill_garage(garage_id, registration):
     mileage = MileageLog(car_id=car.id, date=TODAY, mileage=50000)
     fuel = FuelLog(car_id=car.id, date=TODAY, mileage=50000, litres=40, total_cost=70)
     task = Task(garage_id=garage_id, title=f'Secret card {garage_id}', car_id=car.id, status='todo')
-    _db.session.add_all([line, schedule, mileage, fuel, task])
+    report = CarReport(car_id=car.id, kind='schedule', status='ready', raw_response='{"result": {}}')
+    _db.session.add_all([line, schedule, mileage, fuel, task, report])
     _db.session.flush()
     part = TaskPart(task_id=task.id, description='Belt', quantity=1)
     _db.session.add(part)
     _db.session.commit()
     return {'car': car.id, 'event': event.id, 'stock': stock.id, 'line': line.id, 'schedule': schedule.id,
-            'mileage': mileage.id, 'fuel': fuel.id, 'task': task.id, 'part': part.id}
+            'mileage': mileage.id, 'fuel': fuel.id, 'task': task.id, 'part': part.id, 'report': report.id}
 
 
 @pytest.fixture
@@ -69,7 +70,7 @@ def _snapshot():
 # Which row a URL argument names, per route, when "item_id" is ambiguous.
 ITEM_ID_KIND = {'shelf.': 'stock', 'upkeep.': 'schedule', 'events.': 'line'}
 ARG_KIND = {'car_id': 'car', 'event_id': 'event', 'task_id': 'task', 'part_id': 'part',
-            'log_id': 'mileage', 'fuel_id': 'fuel'}
+            'log_id': 'mileage', 'fuel_id': 'fuel', 'report_id': 'report'}
 
 
 def _kind(rule, arg):
@@ -80,7 +81,7 @@ def _kind(rule, arg):
 
 def _rules_with_ids(app):
     for rule in app.url_map.iter_rules():
-        args = rule.arguments - {'filename', 'token'}
+        args = rule.arguments - {'filename', 'token', 'kind'}
         if rule.endpoint == 'static' or not args:
             continue
         yield rule, sorted(args)
@@ -100,7 +101,7 @@ def test_every_route_refuses_another_garages_rows(app, client, mine, other):
             parent = 'car_id' if 'car_id' in args else 'event_id'
             combos.append({arg: (mine if arg == parent else other)[kind] for arg, kind in kinds.items()})
         for values in combos:
-            url = rule.rule
+            url = rule.rule.replace('<kind>', 'schedule')   # which report to order: not an id
             for arg, value in values.items():
                 url = url.replace(f'<int:{arg}>', str(value))
             assert '<' not in url, url

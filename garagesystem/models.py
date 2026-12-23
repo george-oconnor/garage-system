@@ -165,6 +165,10 @@ class Car(db.Model):
         'MileageLog', backref='car', lazy=True,
         cascade='all, delete-orphan'
     )
+    reports = db.relationship(
+        'CarReport', backref='car', lazy=True,
+        cascade='all, delete-orphan', order_by='CarReport.date_added.desc()'
+    )
     service_events = db.relationship(
         'ServiceEvent', backref='car', lazy=True,
         cascade='all, delete-orphan'
@@ -224,6 +228,38 @@ class Car(db.Model):
         if self.mileage_logs:
             return max(l.mileage for l in self.mileage_logs)
         return self.current_mileage
+
+
+class CarReport(db.Model):
+    """One paid report bought for a car from the data provider: a valuation,
+    the manufacturer's service schedule, a history check and so on (the kinds
+    are in garagesystem/cars/reports.py). The provider's answer is kept so the
+    report can be read again without paying twice."""
+    id = db.Column(db.Integer, primary_key=True)
+    car_id = db.Column(db.Integer, db.ForeignKey('car.id'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    kind = db.Column(db.String(30), nullable=False)
+    provider = db.Column(db.String(30), nullable=False, default='oneauto')
+    # 'ready', 'pending' (the provider is still preparing it) or 'failed'
+    status = db.Column(db.String(10), nullable=False, default='ready')
+    cost_cents = db.Column(db.Integer, nullable=False, default=0)   # what the provider charged us
+    mileage = db.Column(db.Integer, nullable=True)                  # the car's mileage it was asked with
+    error = db.Column(db.String(300), nullable=True)
+    raw_response = db.Column(db.Text, nullable=True)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+    @property
+    def result(self):
+        """The provider's answer as a dict; {} if there isn't one."""
+        import json
+        try:
+            result = json.loads(self.raw_response or '').get('result')
+        except (ValueError, AttributeError):
+            return {}
+        return result if isinstance(result, dict) else {}
+
+    def __repr__(self):
+        return f'CarReport({self.kind}, car={self.car_id}, {self.status})'
 
 
 class MileageLog(db.Model):

@@ -35,6 +35,9 @@ def test_engine_size_for_cars_before_2008():
     assert (engine_cc('1,998'), engine_cc('1.6 TDI'), engine_cc(''), engine_cc(None), engine_cc('0')) == (
         1998, 1600, None, None, None)
     assert est(year=2007, engine='') is None and est(year=2007, engine=None) is None
+    # The register says engine size, whatever the year
+    assert est({'tax_basis': 'PRIVATE vehicle taxed on C.C.'}, year=2008, engine='1998cc') == 710
+    assert est({'tax_basis': 'Vehicle taxed as GOODS'}, year=2007, engine='3630') is None
 
 
 def test_electric_is_the_flat_rate():

@@ -184,6 +184,43 @@
             </div>
         </div>
 
+        {% set value_report, value = car_value %}
+        {% if report_kinds or value or car.reports %}
+        <div class="card mb-3">
+            <div class="card-header"><h6 class="mb-0"><i class="bi bi-file-earmark-text me-2"></i>Reports</h6></div>
+            {% if value %}
+            <div class="card-body border-bottom py-2">
+                <div class="small text-muted">Worth about</div>
+                <div class="fs-5 fw-bold">€{{ '{:,}'.format(value.retail_average) }}</div>
+                <div class="small text-muted">trade-in about €{{ '{:,}'.format(value.trade_average) }} ·
+                    <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=value_report.id) }}">valued {{ value_report.date_added.strftime('%d/%m/%Y') }}</a></div>
+            </div>
+            {% endif %}
+            <ul class="list-group list-group-flush">
+                {% for r in reports_pending %}
+                <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">A report is being prepared. Check on it</a></li>
+                {% endfor %}
+                {% for kind in report_kinds %}
+                {% set last = report_latest[kind.key] %}
+                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <div class="small">
+                        {% if last and kind.key != 'refresh' %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ kind.name }}</a>
+                        {% else %}{{ kind.name }}{% endif %}
+                        {% if last %}<span class="text-muted d-block">{{ last.date_added.strftime('%d/%m/%Y') }}</span>{% endif %}
+                    </div>
+                    <a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">{{ 'Again' if last else 'Get' }} · €{{ '%.2f'|format(kind.cost_cents / 100) }}</a>
+                </li>
+                {% endfor %}
+                {% if not report_kinds %}
+                {% for kind_key, last in report_latest.items() if last and kind_key != 'refresh' %}
+                <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ last.kind | replace('_', ' ') | capitalize }}</a>
+                    <span class="text-muted">{{ last.date_added.strftime('%d/%m/%Y') }}</span></li>
+                {% endfor %}
+                {% endif %}
+            </ul>
+        </div>
+        {% endif %}
+
         {% if car.notes %}
         <div class="card mb-3">
             <div class="card-header"><h6 class="mb-0"><i class="bi bi-sticky me-2"></i>Notes</h6></div>

@@ -1,0 +1,276 @@
+"""Paid reports on a car: who may order, what is spent, and what each report
+does once it's in."""
+import json
+from datetime import date
+
+import pytest
+
+from garagesystem import db as _db
+from garagesystem.cars import reports
+from garagesystem.models import Car, CarReport, MaintenanceSchedule, MileageLog, ServiceEvent
+
+SCHEDULE = {'success': True, 'result': {
+    'normal_services': [
+        {'service_description': 'Oil and filter', 'service_interval_desc': 'every 30000 km or 12 months',
+         'service_months': 12, 'service_kms': 30000, 'service_time_hours': 1,
+         'service_tasks': [{'task_description': 'Engine oil', 'task_action': 'Renew'}],
+         'service_parts': [{'part_desc': 'Oil Filter', 'oe_part_number': '074 115 562'}]},
+        {'service_description': 'Major', 'service_interval_desc': 'every 60000 km or 24 months',
+         'service_months': 24, 'service_kms': 60000}],
+    'extra_services': [
+        {'service_description': 'Timing Chain', 'service_interval_desc': 'every 300000 km', 'service_months': None,
+         'service_kms': 300000, 'service_parts': []},
+        {'service_description': 'Brake fluid', 'service_interval_desc': 'every 24 months', 'service_months': 24,
+         'service_kms': None}]}}
+HISTORY = {'success': True, 'result': {'service_events': [
+    {'date_of_service_event': '2024-06-11', 'mileage_unit': 'mi', 'mileage_observed': 10000,
+     'service_provider': 'ABC Motors, 1 The Street, Upperville',
+     'service_items': [{'item_type': 'Service', 'item_description': 'Oil and filter change'}]},
+    {'date_of_service_event': '2023-06-01', 'mileage_unit': 'km', 'mileage_observed': 8000,
+     'service_provider': 'ABC Motors', 'service_items': []}]}}
+VALUATION = {'success': True, 'result': {
+    'retail_low_valuation': 21595, 'retail_average_valuation': 22767, 'retail_high_valuation': 23814,
+    'trade_low_valuation': 16351, 'trade_average_valuation': 17239, 'trade_high_valuation': 18032,
+    'current_mileage': 80000, 'vehicle_desc': 'Mini Cooper S'}}
+IDENTITY = {'success': True, 'result': {
+    'manufacturer_desc': 'NISSAN', 'model_desc': 'JUKE', 'colour': 'RED', 'transmission_desc': 'AUTOMATIC',
+    'vehicle_identification_number': 'sjnfaaze1u0000001', 'nct_due_date': '2029-01-01', 'number_owners': 1}}
+
+
+class Answer:
+    def __init__(self, body, status=200):
+        self.status_code, self.text, self._body = status, json.dumps(body), body
+
+    def json(self):
+        return self._body
+
+
+@pytest.fixture
+def api(app, monkeypatch):
+    """Stands in for One Auto: answers come from a queue, calls are recorded."""
+    app.config.update(ONEAUTOAPI_API_KEY='k', ONEAUTOAPI_BASE_URL='https://sandbox.example', CAR_REPORTS_ENABLED=True)
+    state = {'answers': [], 'calls': []}
+
+    def get(url, params=None, headers=None, timeout=None):
+        state['calls'].append((url, params))
+        return state['answers'].pop(0)
+    monkeypatch.setattr(reports.requests, 'get', get)
+    monkeypatch.setattr(reports.time, 'sleep', lambda s: None)
+    return state
+
+
+@pytest.fixture
+def admin(client, user):
+    user.is_admin = True
+    _db.session.commit()
+    return client
+
+
+@pytest.fixture
+def car(app):
+    car = Car(garage_id=1, registration='251-D-561', make='Nissan', model='Juke', year=2025, vin='SJNFAAZE1U0000001')
+    _db.session.add(car)
+    _db.session.flush()
+    _db.session.add_all([MileageLog(car_id=car.id, date=date(2026, 12, 1), mileage=80000),
+                         MaintenanceSchedule(car_id=car.id, name='Service', interval_km=15000, interval_months=12,
+                                             is_service=True)])
+    _db.session.commit()
+    return car
+
+
+def test_only_administrators_see_or_order_reports(client, user, car, api):
+    user.is_admin = False
+    _db.session.commit()
+    assert 'Reports' not in client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert client.get(f'/cars/{car.id}/reports/order/valuation').status_code == 404
+    assert client.post(f'/cars/{car.id}/reports/order/valuation').status_code == 404
+    assert api['calls'] == [] and CarReport.query.count() == 0
+
+
+def test_nothing_is_spent_until_the_button_is_pressed(admin, car, api):
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Valuation' in page and '€0.84' in page and '€14.40' in page
+    page = admin.get(f'/cars/{car.id}/reports/order/valuation').get_data(as_text=True)
+    assert 'Get it for €0.84' in page and '80,000 km' in page
+    assert api['calls'] == [] and CarReport.query.count() == 0
+    assert admin.get(f'/cars/{car.id}/reports/order/nonsense').status_code == 404
+
+
+def test_valuation(admin, car, api):
+    api['answers'] = [Answer(VALUATION)]
+    r = admin.post(f'/cars/{car.id}/reports/order/valuation', follow_redirects=True)
+    page = r.get_data(as_text=True)
+    assert '€22,767' in page and '€17,239' in page and '€21,595' in page
+    url, params = api['calls'][0]
+    assert url.endswith('/brego/ireland/valuationfromvrm/v2')
+    assert params == {'vehicle_registration_mark': '251D561', 'current_kms': 80000}
+    report = CarReport.query.one()
+    assert (report.kind, report.status, report.cost_cents, report.mileage) == ('valuation', 'ready', 84, 80000)
+    # ...and the car page now says what it's worth, with no further call
+    assert 'Worth about' in admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert len(api['calls']) == 1
+
+
+def test_forecast_shows_today_and_next_year(admin, car, api):
+    now = dict(VALUATION['result'])
+    later = {**now, 'retail_average_valuation': 20000, 'current_mileage': 95000}
+    api['answers'] = [Answer({'success': True, 'result': {'valuations': [now, later], 'vehicle_desc': 'Mini'}})]
+    page = admin.post(f'/cars/{car.id}/reports/order/forecast', follow_redirects=True).get_data(as_text=True)
+    assert 'In a year' in page and '€20,000' in page and '€2,767' in page
+    params = api['calls'][0][1]
+    assert params['kms_per_annum'] > 0 and len(params['forecast_date']) == 10
+
+
+def test_reports_need_what_they_are_asked_by(admin, car, api):
+    car.vin = None
+    MileageLog.query.delete()
+    _db.session.commit()
+    assert 'needs the car&#39;s VIN' in admin.get(f'/cars/{car.id}/reports/order/schedule').get_data(as_text=True)
+    assert 'needs a mileage reading' in admin.get(f'/cars/{car.id}/reports/order/valuation').get_data(as_text=True)
+    admin.post(f'/cars/{car.id}/reports/order/schedule')
+    assert api['calls'] == [] and CarReport.query.count() == 0
+
+
+def test_daily_cap_stops_spending(admin, car, api, app):
+    app.config['CAR_REPORTS_DAILY_CAP_EUR'] = 1
+    api['answers'] = [Answer(VALUATION)]
+    admin.post(f'/cars/{car.id}/reports/order/valuation')
+    page = admin.post(f'/cars/{car.id}/reports/order/valuation', follow_redirects=True).get_data(as_text=True)
+    assert 'spending limit' in page and len(api['calls']) == 1 and CarReport.query.count() == 1
+
+
+def test_failure_costs_nothing_and_says_why(admin, car, api):
+    api['answers'] = [Answer({'success': False, 'error': 'No data found for this vehicle'}, 404)]
+    page = admin.post(f'/cars/{car.id}/reports/order/valuation', follow_redirects=True).get_data(as_text=True)
+    assert 'No data found for this vehicle' in page
+    report = CarReport.query.one()
+    assert (report.status, report.cost_cents) == ('failed', 0)
+    assert 'Worth about' not in page
+
+
+def test_slow_report_is_collected_later(admin, car, api):
+    api['answers'] = [Answer({}, 202)] * 6    # four tries on ordering, two more when the page opens
+    page = admin.post(f'/cars/{car.id}/reports/order/build_sheet', follow_redirects=True).get_data(as_text=True)
+    report = CarReport.query.one()
+    assert report.status == 'pending' and report.cost_cents == 195
+    assert 'still preparing' in page and api['answers'] == []
+    api['answers'] = [Answer({'success': True, 'result': {'oem_colour_desc': 'Mythical black', 'options': [
+        {'factory_code': '1A', 'factory_desc': 'WIFI', 'additional_desc': 'Without Wifi'}]}})]
+    page = admin.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
+    assert 'Mythical black' in page and 'Without Wifi' in page
+    assert CarReport.query.one().status == 'ready' and CarReport.query.one().cost_cents == 195
+
+
+def test_schedule_is_shown_and_added_to_the_car(admin, car, api):
+    api['answers'] = [Answer(SCHEDULE)]
+    page = admin.post(f'/cars/{car.id}/reports/order/schedule', follow_redirects=True).get_data(as_text=True)
+    assert 'Timing Chain' in page and 'every 30000 km or 12 months' in page and '074 115 562' in page
+    assert api['calls'][0][1] == {'vehicle_identification_number': 'SJNFAAZE1U0000001'}
+    report = CarReport.query.one()
+    for _ in range(2):   # the second time adds nothing
+        admin.post(f'/cars/{car.id}/reports/{report.id}/use')
+    items = {i.name: (i.interval_km, i.interval_months) for i in MaintenanceSchedule.query.filter_by(car_id=car.id)}
+    assert items == {'Service': (30000, 12), 'Timing Chain': (300000, None), 'Brake fluid': (None, 24)}
+
+
+def test_dealer_history_becomes_events(admin, car, api):
+    _db.session.add(ServiceEvent(car_id=car.id, title='Service', event_type='Service', date=date(2023, 6, 1)))
+    _db.session.commit()
+    api['answers'] = [Answer(HISTORY)]
+    page = admin.post(f'/cars/{car.id}/reports/order/dealer_history', follow_redirects=True).get_data(as_text=True)
+    assert 'ABC Motors' in page and '16,093 km' in page and 'Oil and filter change' in page
+    report = CarReport.query.one()
+    for _ in range(2):
+        admin.post(f'/cars/{car.id}/reports/{report.id}/use')
+    events = ServiceEvent.query.filter_by(car_id=car.id).order_by(ServiceEvent.date).all()
+    assert [e.date for e in events] == [date(2023, 6, 1), date(2024, 6, 11)]      # 2023 was already there
+    new = events[1]
+    assert (new.mileage_at_event, new.garage_name, new.provider_type) == (16093, 'ABC Motors', 'ThirdParty')
+    assert 'Oil and filter change' in new.notes
+
+
+def test_refresh_updates_facts_but_not_what_the_owner_typed(admin, car, api):
+    car.color = 'Burgundy'
+    car.vin = None
+    _db.session.commit()
+    api['answers'] = [Answer(IDENTITY)]
+    page = admin.post(f'/cars/{car.id}/reports/order/refresh', follow_redirects=True).get_data(as_text=True)
+    assert 'refreshed' in page and 'From the registration lookup' in page and '01/01/2029' in page
+    car = _db.session.get(Car, car.id)
+    assert (car.color, car.vin, car.transmission) == ('Burgundy', 'SJNFAAZE1U0000001', 'Automatic')
+    # A registration the register doesn't know changes nothing and costs nothing
+    api['answers'] = [Answer({'success': True, 'result': {}})]
+    admin.post(f'/cars/{car.id}/reports/order/refresh')
+    assert 'NISSAN' in _db.session.get(Car, car.id).lookup_data
+    assert [r.cost_cents for r in CarReport.query.order_by(CarReport.id)] == [18, 0]
+
+
+def test_history_check_page(admin, car, api):
+    details = {'car_history_check_report_id': 'IET-12A34B', 'car_history_check_report_public_url': 'https://www.cartell.ie/x',
+               'report_summary': {'is_finance_outstanding': True, 'is_written_off': False, 'is_mileage_discrepancy': False},
+               'report_details': {'vehicle_identity': {'number_owners': 2}, 'finance_data': {'finance_company': 'Acme Finance'},
+                                  'mileage': {'mileage_data_items': [{'date_of_mileage_observation': '2024-01-01',
+                                                                      'mileage_observed': 50000, 'mileage_unit': 'km'}]}}}
+    # First "accepted" with nothing in it, then the real thing
+    api['answers'] = [Answer({'success': True, 'result': {'status': 'Accepted'}}),
+                      Answer({'success': True, 'result': {'report_details': details}})]
+    page = admin.post(f'/cars/{car.id}/reports/order/history_check', follow_redirects=True).get_data(as_text=True)
+    assert 'still preparing' in page or 'Acme Finance' in page
+    page = admin.get(f'/cars/{car.id}/reports/{CarReport.query.one().id}').get_data(as_text=True)
+    assert 'Acme Finance' in page and 'IET-12A34B' in page and '50,000' in page and 'https://www.cartell.ie/x' in page
+    assert api['calls'][0][1] == {'vehicle_registration_mark': '251D561', 'current_mileage': 80000}
+
+
+def test_members_can_read_reports_their_garage_already_has(client, user, car, api):
+    _db.session.add(CarReport(car_id=car.id, kind='valuation', status='ready', raw_response=json.dumps(VALUATION)))
+    _db.session.commit()
+    user.is_admin = False
+    _db.session.commit()
+    report = CarReport.query.one()
+    assert '€22,767' in client.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
+    assert 'Worth about' in client.get(f'/cars/{car.id}').get_data(as_text=True)
+
+
+def test_deleting_a_car_deletes_its_reports(admin, car, api):
+    _db.session.add(CarReport(car_id=car.id, kind='valuation', status='ready', raw_response='{}'))
+    _db.session.commit()
+    admin.post(f'/cars/{car.id}/delete')
+    assert CarReport.query.count() == 0
+
+
+def test_real_shaped_schedule_is_trimmed_and_understood(admin, car, api):
+    """As the live service answers: a timeline of services, each listing
+    every brand of every part."""
+    def parts(*names):
+        return [{'part_desc': n, 'supplier_desc': f'Brand{i}', 'part_number': f'P{i}', 'oe_part_number': None,
+                 'part_attributes': [{'name': 'Height [mm]', 'value': '104'}] * 20}
+                for n in names for i in range(12)]
+    checks = [{'task_id': 'T1', 'task_description': 'Seatbelts', 'task_action': 'Check', 'vehicle_position': 'Floor'}]
+    normal = [{'service_description': 'Engine Oil, Oil Filter' + (', Air Filter' if n % 2 == 0 else ''),
+               'service_interval_desc': f'every {n * 30000} km or {n * 12} months', 'service_kms': n * 30000,
+               'service_months': n * 12, 'service_tasks': checks,
+               'service_parts': parts('Engine Oil', 'Oil Filter', *(['Air Filter'] if n % 2 == 0 else []))}
+              for n in range(1, 7)]
+    extra = [{'service_description': '', 'service_interval_desc': 'every 60000 km or 48 months', 'service_kms': 60000,
+              'service_months': 48, 'service_parts': [],
+              'service_tasks': [{'task_description': 'Drive belt', 'task_action': 'Check'}]},
+             {'service_description': 'Brake Fluid, Filter, interior air', 'service_interval_desc': 'every 30000 km or 24 months',
+              'service_kms': 30000, 'service_months': 24, 'service_tasks': [],
+              'service_parts': parts('Brake Fluid', 'Filter, interior air')}]
+    big = {'success': True, 'result': {'normal_services': normal, 'extra_services': extra}}
+    api['answers'] = [Answer(big)]
+    page = admin.post(f'/cars/{car.id}/reports/order/schedule', follow_redirects=True).get_data(as_text=True)
+    report = CarReport.query.one()
+    assert len(report.raw_response) < len(json.dumps(big)) / 10
+    assert 'Height [mm]' not in report.raw_response and 'Brand0 P0' in page and 'Brand7' not in page
+    assert page.count('1 job(s) and checks') == 2 and 'Same 1 checks as above' in page
+    admin.post(f'/cars/{car.id}/reports/{report.id}/use')
+    items = {i.name: (i.interval_km, i.interval_months) for i in MaintenanceSchedule.query.filter_by(car_id=car.id)}
+    assert items == {'Service': (30000, 12), 'Air Filter': (60000, 24), 'Brake Fluid': (30000, 24),
+                     'Filter, interior air': (30000, 24), 'Check Drive belt': (60000, 48)}
+
+
+def test_nothing_on_record_is_said_plainly(admin, car, api):
+    api['answers'] = [Answer({}, 204)]
+    page = admin.post(f'/cars/{car.id}/reports/order/dealer_history', follow_redirects=True).get_data(as_text=True)
+    assert 'nothing on record for this car' in page and CarReport.query.one().cost_cents == 0

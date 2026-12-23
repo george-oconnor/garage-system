@@ -1,0 +1,173 @@
+{% extends "layout.html" %}
+{% macro euro(n) %}{% if n is number %}€{{ '{:,}'.format(n | int) }}{% else %}—{% endif %}{% endmacro %}
+{% macro yesno(flag, bad='Yes', good='No') %}{% if flag is sameas true %}<span class="badge bg-danger">{{ bad }}</span>{% elif flag is sameas false %}<span class="badge bg-success">{{ good }}</span>{% else %}<span class="text-muted">Not known</span>{% endif %}{% endmacro %}
+{% macro rows(pairs) %}
+<table class="table table-sm mb-0"><tbody>
+{% for label, value in pairs if value is not none and value != '' %}
+<tr><th class="text-muted fw-normal" style="width:45%">{{ label }}</th><td>{{ value }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% endmacro %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+    <div>
+        <h3 class="mb-0">{{ kind.name }}</h3>
+        <div class="text-muted">{{ car }} · {{ report.date_added.strftime('%d/%m/%Y') }}{% if report.mileage %} · at {{ '{:,}'.format(report.mileage) }} km{% endif %}</div>
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('cars.view_car', car_id=car.id) }}"><i class="bi bi-arrow-left me-1"></i>Back to the car</a>
+</div>
+
+{% if report.status == 'pending' %}
+<div class="alert alert-info">The provider is still preparing this report. It usually takes under a minute.
+    <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report.id) }}">Check again</a>.</div>
+{% elif report.status == 'failed' %}
+<div class="alert alert-danger">This report could not be fetched{% if report.error %}: {{ report.error }}{% endif %}.</div>
+
+{% elif value %}
+{% if not value.now %}<div class="alert alert-warning">The provider had no valuation for this car.</div>{% else %}
+<div class="row g-3">
+    {% for heading, figures in [('Today', value.now), ('In a year', value.future)] if figures %}
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header"><h6 class="mb-0">{{ heading }}{% if figures.mileage %} <span class="text-muted fw-normal">at {{ '{:,}'.format(figures.mileage) }} km</span>{% endif %}</h6></div>
+            <div class="card-body">
+                <div class="small text-muted">To buy from a dealer</div>
+                <div class="fs-3 fw-bold">{{ euro(figures.retail_average) }}</div>
+                <div class="small text-muted mb-3">{{ euro(figures.retail_low) }} to {{ euro(figures.retail_high) }}</div>
+                <div class="small text-muted">As a trade-in</div>
+                <div class="fs-4 fw-bold">{{ euro(figures.trade_average) }}</div>
+                <div class="small text-muted">{{ euro(figures.trade_low) }} to {{ euro(figures.trade_high) }}</div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% if value.future and value.now.retail_average is number and value.future.retail_average is number %}
+<p class="mt-3">Expected to lose about <strong>{{ euro(value.now.retail_average - value.future.retail_average) }}</strong> over the year.</p>
+{% endif %}
+<p class="small text-muted mt-3">{% if result.vehicle_desc %}Valued as: {{ result.vehicle_desc }}. {% endif %}A guide from Brego market data, not an offer.</p>
+{% endif %}
+
+{% elif schedule is not none %}
+{% if not schedule %}<div class="alert alert-warning">The manufacturer's schedule for this car came back empty.</div>{% else %}
+<form method="POST" action="{{ url_for('cars.use_report', car_id=car.id, report_id=report.id) }}" class="mb-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Add to this car's schedule</button>
+    <span class="small text-muted ms-2">Sets the regular service interval and adds the other items. Items you already have are left alone.</span>
+</form>
+{% for row in schedule %}
+<div class="card mb-2">
+    <div class="card-header d-flex justify-content-between flex-wrap gap-2">
+        <h6 class="mb-0">{{ row.interval or 'Service' }}{% if row.regular %} <span class="badge bg-secondary ms-1">Service</span>{% endif %}</h6>
+        <span class="text-muted small">{% if row.hours %}{{ row.hours }} h labour{% endif %}</span>
+    </div>
+    <div class="card-body py-2">
+        {% if row.name %}<div class="mb-1">{{ row.name }}</div>{% endif %}
+        {% if row.tasks and row.tasks_new %}
+        <details class="small mb-1"><summary>{{ row.tasks | length }} job(s) and checks</summary>
+            <ul class="mb-1 mt-1">{% for t in row.tasks %}<li>{{ t.task_action }}: {{ t.task_description }}</li>{% endfor %}</ul>
+        </details>
+        {% elif row.tasks %}<div class="small text-muted mb-1">Same {{ row.tasks | length }} checks as above.</div>
+        {% endif %}
+        {% if row.parts %}
+        <details class="small"><summary>Parts</summary>
+            <ul class="mb-0 mt-1">{% for p in row.parts %}<li>{{ p.part_desc }}{% if p.oe_part_number %} (maker's number {{ p.oe_part_number }}){% endif %}{% if p.brands %}: <span class="text-muted">{{ p.brands | join(', ') }}</span>{% endif %}</li>{% endfor %}</ul>
+        </details>
+        {% endif %}
+    </div>
+</div>
+{% endfor %}
+{% endif %}
+
+{% elif visits is not none %}
+{% if not visits %}<div class="alert alert-warning">The manufacturer has no dealer services on record for this car.</div>{% else %}
+<form method="POST" action="{{ url_for('cars.use_report', car_id=car.id, report_id=report.id) }}" class="mb-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Add these to the car's events</button>
+    <span class="small text-muted ms-2">Dates that already have a service are skipped.</span>
+</form>
+<div class="card"><div class="table-responsive"><table class="table mb-0">
+    <thead><tr><th>Date</th><th>Mileage</th><th>Dealer</th><th>Work</th></tr></thead>
+    <tbody>
+    {% for v in visits %}
+    <tr><td class="text-nowrap">{{ v.date.strftime('%d/%m/%Y') }}</td>
+        <td class="text-nowrap">{% if v.mileage %}{{ '{:,}'.format(v.mileage) }} km{% else %}—{% endif %}</td>
+        <td>{{ v.garage }}<div class="small text-muted">{{ v.address }}</div></td>
+        <td class="small">{{ v['items'] | join(', ') }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table></div></div>
+{% endif %}
+
+{% elif report.kind == 'build_sheet' %}
+<div class="row g-3">
+    <div class="col-lg-5"><div class="card"><div class="card-header"><h6 class="mb-0">As built</h6></div>
+        {{ rows([('Built', result.manufactured_date), ('Delivered', result.delivered_date), ('Paint', result.oem_colour_desc),
+                 ('Interior', result.oem_interior_trim_desc), ('Engine', result.oem_engine_desc),
+                 ('Gearbox', result.oem_transmission_type_desc), ('Drive', result.oem_drivetrain_desc), ('Wheels', result.oem_wheel_desc)]) }}
+    </div></div>
+    <div class="col-lg-7"><div class="card"><div class="card-header"><h6 class="mb-0">Factory options ({{ (result.options or []) | length }})</h6></div>
+        <ul class="list-group list-group-flush">
+        {% for o in result.options or [] %}
+            <li class="list-group-item small">{{ (o.factory_desc or '') | capitalize }}{% if o.additional_desc %}: {{ o.additional_desc }}{% endif %}
+                {% if o.factory_code %}<code class="float-end text-muted">{{ o.factory_code }}</code>{% endif %}</li>
+        {% else %}<li class="list-group-item small text-muted">No options were listed.</li>
+        {% endfor %}
+        </ul>
+    </div></div>
+</div>
+
+{% elif check is not none %}
+{% set summary = check.report_summary or {} %}
+{% set d = check.report_details or {} %}
+<div class="card mb-3"><div class="card-body">
+    <div class="row g-3 text-center">
+        <div class="col-6 col-md-3"><div class="small text-muted mb-1">Finance outstanding</div>{{ yesno(summary.is_finance_outstanding) }}</div>
+        <div class="col-6 col-md-3"><div class="small text-muted mb-1">Written off</div>{{ yesno(summary.is_written_off) }}</div>
+        <div class="col-6 col-md-3"><div class="small text-muted mb-1">Mileage discrepancy</div>{{ yesno(summary.is_mileage_discrepancy) }}</div>
+        <div class="col-6 col-md-3"><div class="small text-muted mb-1">Other warnings</div>{{ yesno(summary.is_warnings or summary.is_other_alerts) }}</div>
+    </div>
+    {% if check.car_history_check_report_public_url %}
+    <div class="text-center mt-3"><a class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener" href="{{ check.car_history_check_report_public_url }}">Open the full Cartell report</a>
+        {% if check.car_history_check_report_id %}<span class="small text-muted ms-2">Report {{ check.car_history_check_report_id }}</span>{% endif %}</div>
+    {% endif %}
+</div></div>
+<div class="row g-3">
+    {% set ident = d.vehicle_identity or {} %}{% set status = d.vehicle_status or {} %}{% set fin = d.finance_data or {} %}
+    {% set imp = (d.import_export_data or {}).irish_data or {} %}{% set nct = d.nct_details or {} %}{% set tax = d.tax_details or {} %}
+    {% set wo = d.miaftr or {} %}{% set mil = d.mileage or {} %}
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h6 class="mb-0">Identity and owners</h6></div>
+        {{ rows([('First registered', ident.first_registration_date), ('Registered in Ireland', ident.first_registration_ireland_date),
+                 ('Owners', ident.number_owners), ('Last sold', ident.last_sold_date), ('Owner type', status.owner_type),
+                 ('Country of origin', ident.country_of_origin), ('Imported', 'Yes' if imp.is_imported else ('No' if imp.is_imported is sameas false else none)),
+                 ('Imported from', imp.imported_from_country), ('Previous registration', imp.prior_vrm)]) }}
+    </div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h6 class="mb-0">Finance and write-off</h6></div>
+        {{ rows([('Finance check', fin.finance_check_result), ('Finance company', fin.finance_company), ('Finance type', fin.finance_type),
+                 ('Finance started', fin.finance_start_date), ('Write-off record', wo.miaftr_ireland), ('Damage level', wo.miaftr_damage_level),
+                 ('Recovered category', wo.recovered_category)]) }}
+    </div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h6 class="mb-0">NCT and tax</h6></div>
+        {{ rows([('NCT due', nct.nct_due_date), ('Test status', status.roadworthiness_test_status),
+                 ('Taxed', 'Yes' if status.is_taxed else ('No' if status.is_taxed is sameas false else none)),
+                 ('Tax expires', tax.tax_expiry_date), ('Annual tax', ('€%d' % tax.annual_tax_euro) if tax.annual_tax_euro is number else none),
+                 ('Tax class', tax.vehicle_taxation_class or status.vehicle_taxation_class_desc)]) }}
+    </div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h6 class="mb-0">Mileage readings</h6></div>
+        <table class="table table-sm mb-0"><tbody>
+        {% for m in mil.mileage_data_items or [] %}
+            <tr><td>{{ m.date_of_mileage_observation }}</td><td>{{ '{:,}'.format(m.mileage_observed) if m.mileage_observed is number else '—' }} {{ m.mileage_unit }}</td><td class="text-muted small">{{ m.source_of_mileage_observation }}</td></tr>
+        {% else %}<tr><td class="text-muted small">No readings on record.</td></tr>
+        {% endfor %}
+        </tbody></table>
+    </div></div>
+    {% if d.owner_history_items %}
+    <div class="col-12"><div class="card"><div class="card-header"><h6 class="mb-0">Owner history</h6></div>
+        <table class="table table-sm mb-0"><thead><tr><th>Owner</th><th>Bought</th><th>Sold</th><th>Months</th></tr></thead><tbody>
+        {% for o in d.owner_history_items %}<tr><td>{{ o.owner_type }}</td><td>{{ o.date_purchased }}</td><td>{{ o.date_sold or '—' }}</td><td>{{ o.ownership_duration_months }}</td></tr>{% endfor %}
+        </tbody></table>
+    </div></div>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock content %}

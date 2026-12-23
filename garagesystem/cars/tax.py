@@ -62,7 +62,8 @@ def motor_tax_estimate(car, facts, today=None):
         return {'annual': _rate(NEDC, co2), 'basis': f'{co2} g/km CO₂'}
     # Cars first registered before 2008 are taxed on engine size. 2008 itself
     # was the changeover year, so it's left alone unless the lookup said.
-    if 'CO2' not in basis and year and year < 2008:
+    on_engine_size = 'C.C' in basis or ' CC' in basis
+    if 'CO2' not in basis and year and (year < 2008 or on_engine_size):
         cc = engine_cc(car.engine_size)
         rate = _rate(ENGINE_CC, cc) if cc else None
         if rate:
