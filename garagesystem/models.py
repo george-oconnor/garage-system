@@ -10,8 +10,11 @@ def load_user(user_id):
 
 class User(db.Model, UserMixin):
     id = db.Column(db.Integer, primary_key=True)
-    username = db.Column(db.String(50), unique=True, nullable=False)
+    # The email address is what people log in with; there is no username.
     email = db.Column(db.String(120), unique=True, nullable=False)
+    # Blank on accounts created before names were asked for.
+    first_name = db.Column(db.String(60), nullable=False, default='', server_default='')
+    last_name = db.Column(db.String(60), nullable=False, default='', server_default='')
     password = db.Column(db.String(200), nullable=False)
     # Site administrator: may change site-wide settings (vehicle lookup keys).
     is_admin = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
@@ -32,7 +35,17 @@ class User(db.Model, UserMixin):
     reminders_sent = db.relationship('ReminderSent', backref='user', lazy=True, cascade='all, delete-orphan')
 
     def __repr__(self):
-        return f'User({self.username})'
+        return f'User({self.email})'
+
+    @property
+    def full_name(self):
+        return f"{self.first_name or ''} {self.last_name or ''}".strip()
+
+    @property
+    def display_name(self):
+        """What to call them: their first name, or failing that the part of
+        their email address before the @."""
+        return self.first_name or self.email.split('@')[0]
 
     @property
     def garage(self):

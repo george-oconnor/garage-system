@@ -58,7 +58,7 @@ def test_nightly_refreshes_every_garage_and_purges(app, client):
     assert result.exit_code == 0, result.output
     assert 'Removed 1 unconfirmed account' in result.output
     assert {t.garage_id for t in Task.query} == {1, other.garage.id}      # nobody had to open the site
-    assert User.query.filter_by(username='ghost').count() == 0
+    assert User.query.filter_by(email='ghost@example.com').count() == 0
 
 
 def test_backup_writes_a_restorable_copy_and_prunes(tmp_path):

@@ -107,7 +107,8 @@ site the first account can always be created: it is the administrator.
 - Signing up with an address that already has an account shows the same page as a
   new sign-up, and emails the owner instead, so the form can't be used to find out
   who has an account.
-- Log in with username or email.
+- People sign up with first name, last name and email, and log in with the email.
+  There is no username. Names can be changed on the Account page.
 - Changing a password, by reset link or on the Account page, emails the owner to
   say so, with a link to reset it if it wasn't them.
 - Rate limits (`garagesystem/users/routes.py`): login 10 a minute per visitor and

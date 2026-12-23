@@ -18,7 +18,7 @@ def _app_name():
 
 def send_password_reset_email(user, reset_url):
     return send_email(user.email, f'{_app_name()}: reset your password', (
-        f'Hi {user.username},\n\n'
+        f'Hi {user.display_name},\n\n'
         f'To reset your password, open the link below:\n{reset_url}\n\n'
         'This link expires in 30 minutes. If you did not ask for it, you can '
         'safely ignore this email.\n'
@@ -30,7 +30,7 @@ def send_password_changed_email(user):
     they didn't make doesn't go unnoticed. Sent after a reset by emailed link
     and after a change on the Account page."""
     return send_email(user.email, f'{_app_name()}: your password was changed', (
-        f'Hi {user.username},\n\n'
+        f'Hi {user.display_name},\n\n'
         f'The password for your {_app_name()} account was just changed.\n\n'
         'If that was you, there is nothing more to do.\n\n'
         'If it was not you, someone else may have access to your account or your email. '
@@ -47,7 +47,7 @@ def send_verification_email(user):
         return False
     link = url_for('users.verify_email', token=user.get_verification_token(), _external=True)
     sent = send_email(user.email, f'{_app_name()}: confirm your email address', (
-        f'Hi {user.username},\n\n'
+        f'Hi {user.display_name},\n\n'
         f'To finish creating your {_app_name()} account, confirm your email address '
         f'by opening the link below:\n{link}\n\n'
         'This link expires in 2 days. If you did not create an account, you can '
@@ -63,7 +63,7 @@ def send_already_registered_email(user):
     The sign-up page says the same thing either way, so it can't be used to
     find out who has an account; the owner of the address is told here."""
     return send_email(user.email, f'{_app_name()}: you already have an account', (
-        f'Hi {user.username},\n\n'
+        f'Hi {user.display_name},\n\n'
         f'Someone (probably you) tried to create a {_app_name()} account with this email '
         'address, but it already has one.\n\n'
         f'Log in here: {url_for("users.login", _external=True)}\n'

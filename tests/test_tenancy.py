@@ -204,7 +204,7 @@ def test_settings_is_admin_only(app, client, other):
 
 
 def test_account_without_a_garage_is_refused(app):
-    user = User(username='orphan', email='orphan@example.com', password='x')
+    user = User(first_name='orphan', email='orphan@example.com', password='x')
     _db.session.add(user)
     _db.session.commit()
     c = login(app.test_client(), user)

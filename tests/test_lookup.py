@@ -43,7 +43,7 @@ def member(app):
 
 
 def _mary():
-    return User.query.filter_by(username='mary').one()
+    return User.query.filter_by(email='mary@example.com').one()
 
 
 def _look_up(client, reg):
@@ -94,7 +94,7 @@ def test_allowance_is_per_account(app, member, provider):
 def test_admin_is_not_limited(client, provider):
     for i in range(5):
         assert 'Vehicle found' in _look_up(client, f'201D{i}')
-    assert len(provider) == 5 and lookups_remaining(User.query.filter_by(username='tester').one()) is None
+    assert len(provider) == 5 and lookups_remaining(User.query.filter_by(email='tester@example.com').one()) is None
     page = client.get('/cars/new').get_data(as_text=True)
     assert 'left this month' not in page
 

@@ -156,7 +156,7 @@ def build_email(user, garage, items, today, base_url):
         account_url = url_for('users.account', _external=True)
         off_url = url_for('users.unsubscribe_reminders', token=unsubscribe_token(user), _external=True)
 
-    lines = [f'Hi {user.username},', '']
+    lines = [f'Hi {user.display_name},', '']
     if overdue:
         lines += section('Overdue:', overdue)
     if soon:

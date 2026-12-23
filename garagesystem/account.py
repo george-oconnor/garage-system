@@ -46,7 +46,7 @@ def export_data(user):
         return data
     data['garage'] = _row(garage)
     data['garage']['members'] = [
-        {'username': m.user.username, 'role': m.role, 'date_added': m.date_added.isoformat()} for m in garage.members
+        {'name': m.user.full_name or m.user.display_name, 'role': m.role, 'date_added': m.date_added.isoformat()} for m in garage.members
     ]
     data['cars'] = []
     for car in garage.cars:

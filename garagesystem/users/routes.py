@@ -10,7 +10,7 @@ from garagesystem.account import delete_account, deletion_blocker, export_zip, p
 from garagesystem.tenancy import current_garage
 from garagesystem.reminders import user_from_unsubscribe_token
 from garagesystem.users.forms import (
-    ChangePasswordForm, DeleteAccountForm, LoginForm, RegisterForm, RequestResetForm, ResetPasswordForm,
+    ChangePasswordForm, DeleteAccountForm, LoginForm, NameForm, RegisterForm, RequestResetForm, ResetPasswordForm,
 )
 from garagesystem.users.utils import (
     registration_open, safe_next, send_already_registered_email, send_password_changed_email,
@@ -20,18 +20,17 @@ from garagesystem.users.utils import (
 
 users = Blueprint('users', __name__)
 
-# A hash to check against when the account doesn't exist, so a wrong username
+# A hash to check against when the account doesn't exist, so a wrong email
 # takes as long to refuse as a wrong password.
 _DUMMY_HASH = None
 
 
-def _find_user(identifier):
-    """By email if it looks like one, otherwise by username. Case-insensitive."""
-    identifier = (identifier or '').strip().lower()
-    if not identifier:
+def _find_user(email):
+    """By email address, in any case."""
+    email = (email or '').strip().lower()
+    if not email:
         return None
-    column = User.email if '@' in identifier else User.username
-    return User.query.filter(db.func.lower(column) == identifier).first()
+    return User.query.filter(db.func.lower(User.email) == email).first()
 
 
 def _password_matches(user, password):
@@ -50,7 +49,7 @@ def _password_matches(user, password):
 
 def _login_account_key():
     """Rate-limit key for the account being logged in to, whoever is trying."""
-    return 'login:' + (request.form.get('username') or '').strip().lower()[:120]
+    return 'login:' + (request.form.get('email') or '').strip().lower()[:120]
 
 
 @users.route('/login', methods=['GET', 'POST'])
@@ -67,7 +66,7 @@ def login():
 
     form = LoginForm()
     if form.validate_on_submit():
-        user = _find_user(form.username.data)
+        user = _find_user(form.email.data)
         if _password_matches(user, form.password.data):
             if not user.is_verified:
                 # They know the password, so it's safe to say so, and to send
@@ -79,7 +78,7 @@ def login():
                 return redirect(url_for('users.login'))
             login_user(user, remember=form.remember.data)
             return redirect(safe_next(request.args.get('next'), url_for('main.home')))
-        flash('Invalid username or password.', 'danger')
+        flash('Invalid email or password.', 'danger')
 
     return render_template('users/login.html', title='Login', form=form, registration_open=registration_open())
 
@@ -118,7 +117,8 @@ def register():
             existing = User.query.filter(db.func.lower(User.email) == email).first()
             if first_account:
                 hashed_pw = bcrypt.generate_password_hash(form.password.data).decode('utf-8')
-                create_user_with_garage(form.username.data.strip(), email, hashed_pw, is_admin=True, verified=True)
+                create_user_with_garage(form.first_name.data, email, hashed_pw, is_admin=True, verified=True,
+                                        last_name=form.last_name.data)
                 db.session.commit()
                 flash('Account created. You can now log in.', 'success')
                 return redirect(url_for('users.login'))
@@ -131,7 +131,7 @@ def register():
                     db.session.commit()
             else:
                 hashed_pw = bcrypt.generate_password_hash(form.password.data).decode('utf-8')
-                user = create_user_with_garage(form.username.data.strip(), email, hashed_pw)
+                user = create_user_with_garage(form.first_name.data, email, hashed_pw, last_name=form.last_name.data)
                 user.terms_accepted_at = datetime.utcnow()
                 db.session.flush()
                 send_verification_email(user)
@@ -205,10 +205,12 @@ def reset_token(token):
 
 # ── Your own account ────────────────────────────────────────
 
-def _account_page(password_form=None, delete_form=None, status=200):
+def _account_page(password_form=None, delete_form=None, name_form=None, status=200):
     garage = current_garage()
+    if name_form is None:
+        name_form = NameForm(prefix='nm', first_name=current_user.first_name, last_name=current_user.last_name)
     return render_template(
-        'users/account.html', title='Account', garage=garage,
+        'users/account.html', title='Account', garage=garage, name_form=name_form,
         password_form=password_form or ChangePasswordForm(prefix='pw'),
         delete_form=delete_form or DeleteAccountForm(prefix='del'),
         blocker=deletion_blocker(current_user),
@@ -220,6 +222,19 @@ def _account_page(password_form=None, delete_form=None, status=200):
 @login_required
 def account():
     return _account_page()
+
+
+@users.route('/account/name', methods=['POST'])
+@login_required
+def change_name():
+    form = NameForm(prefix='nm')
+    if form.validate_on_submit():
+        current_user.first_name = form.first_name.data.strip()
+        current_user.last_name = form.last_name.data.strip()
+        db.session.commit()
+        flash('Name saved.', 'success')
+        return redirect(url_for('users.account'))
+    return _account_page(name_form=form, status=400)
 
 
 @users.route('/account/password', methods=['POST'])

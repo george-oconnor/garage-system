@@ -108,8 +108,8 @@
             </ul>
             <div class="dropdown d-none d-lg-block">
                 <button class="gs-user btn btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                    <span class="gs-avatar" aria-hidden="true">{{ current_user.username[:1] | upper }}</span>
-                    <span>{{ current_user.username }}</span>
+                    <span class="gs-avatar" aria-hidden="true">{{ current_user.display_name[:1] | upper }}</span>
+                    <span>{{ current_user.display_name }}</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                     <li><a class="dropdown-item {% if request.endpoint == 'users.account' %}active{% endif %}" href="{{ url_for('users.account') }}"><i class="bi bi-person me-2"></i>Account</a></li>

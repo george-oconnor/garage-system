@@ -65,7 +65,7 @@ def login(client, user):
 
 @pytest.fixture
 def user(app):
-    return User.query.filter_by(username='tester').one()
+    return User.query.filter_by(email='tester@example.com').one()
 
 
 @pytest.fixture
