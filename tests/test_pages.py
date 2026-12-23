@@ -137,10 +137,10 @@ def test_new_car_gets_a_service_item(client, db, app):
         ('Service', 10000, 12, True)]
 
 
-def test_car_page_mini_board_is_read_only(client, db):
+def test_car_page_lists_only_this_cars_jobs(client, db):
     car = _populated(db)
     page = client.get(f'/cars/{car.id}').get_data(as_text=True)
-    mini = page[page.index('id="miniBoardTitle"'):page.index('id="records"')]
-    assert 'Fix boot rattle' in mini and 'Buy axle stands' not in mini   # only this car's jobs
-    assert 'wb-check' not in mini                                       # no tick boxes
-    assert f'/board?show={car.id}' in mini
+    jobs = page[page.index('<h2>To do</h2>'):page.index('<h2>Money</h2>')]
+    assert 'Fix boot rattle' in jobs and 'Buy axle stands' not in jobs   # only this car's jobs
+    assert 'wb-check' not in jobs                                       # no tick boxes
+    assert f'/board?show={car.id}' in jobs

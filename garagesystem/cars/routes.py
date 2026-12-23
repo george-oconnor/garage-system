@@ -8,6 +8,7 @@ from garagesystem.cars import reports
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
+from garagesystem.cars.status import status_tiles, tidy_caps
 from garagesystem.cars.lookup import lookup_vehicle, lookups_remaining, monthly_allowance, provider_configured
 from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, AddMileageForm
 from garagesystem.cars.utils import (
@@ -199,10 +200,24 @@ def view_car(car_id):
     sync_auto_tasks()
     task_urgencies = {t.id: task_urgency(t) for t in car.open_tasks}
 
+    check = reports.check_summary(car)
+    tax_estimate = motor_tax_estimate(car, facts)
+    build = reports.latest(car, 'build_sheet')
+    since_bought = (car.latest_mileage - car.purchase_mileage
+                    if car.latest_mileage and car.purchase_mileage else None)
+
     return render_template(
         'cars/view_car.html', title=str(car), car=car, mileage_form=mileage_form,
         event_mileages=event_mileages, insights=insights, facts=facts,
-        tax_estimate=motor_tax_estimate(car, facts), tax_rates_as_of=RATES_AS_OF,
+        tax_estimate=tax_estimate, tax_rates_as_of=RATES_AS_OF,
+        tiles=status_tiles(car, insights, facts, url_for('events.add_event', car_id=car.id),
+                           tax_estimate=tax_estimate, check_tax=check['tax_expiry'] if check else None),
+        check=check, worth=reports.worth(car), today=date.today(),
+        past_years=reports.timeline_by_year(check['report']) if check else [],
+        build=build if build is not None and build.status == 'ready' else None,
+        built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,
+        nice=tidy_caps,
+        since_bought=since_bought if since_bought and since_bought > 0 else None,
         report_kinds=reports.KINDS.values() if reports.can_order(current_user) else (),
         report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
         reports_pending=[r for r in car.reports if r.status == 'pending'],

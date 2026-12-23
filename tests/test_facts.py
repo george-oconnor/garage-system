@@ -74,6 +74,6 @@ def test_lookup_nct_date_raises_a_reminder_and_shows_on_the_car_page(client, app
     specs = [s for s in car_due_specs(car, TODAY) if s['source'] == 'nct']
     assert len(specs) == 1 and specs[0]['due_date'] == date(2027, 1, 10) and specs[0]['due_soon']
     page = client.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert 'From the registration lookup' in page and '10/01/2027' in page
-    assert 'From the register' in page and 'First Registered' in page and '04/03/2019' in page and 'registered in Ireland 10/06/2021' in page
+    assert 'from the register' in page and '10 Jan 2027' in page
+    assert 'From the register' in page and 'First registered' in page and '4 Mar 2019' in page and 'registered in Ireland 10 Jun 2021' in page
     assert '143 bhp' in page and '109 g/km' in page and '>Owners<' in page

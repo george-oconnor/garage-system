@@ -1,0 +1,64 @@
+"""The four status tiles at the top of a car's page."""
+from datetime import date
+from types import SimpleNamespace as NS
+
+from garagesystem.cars.status import status_tiles, tidy_caps
+
+TODAY = date(2026, 12, 23)
+NOTHING = {'nct': None, 'motor_tax': None, 'insurance': None, 'next_service': None}
+
+
+def tiles(insights=None, facts=None, car=None, **kw):
+    car = car or NS(latest_mileage=None, service_item=None)
+    made = status_tiles(car, {**NOTHING, **(insights or {})}, facts or {}, '/add', today=TODAY, **kw)
+    return {t['label']: t for t in made}
+
+
+def test_a_car_with_nothing_known_asks_for_it():
+    made = tiles()
+    assert list(made) == ['NCT', 'Motor tax', 'Next service', 'Insurance']
+    assert made['Insurance']['big'] == 'Not set' and made['Insurance']['href'] == '/add'
+    assert made['Next service']['href'] == '#schedule' and made['NCT']['pct'] is None
+
+
+def test_a_fresh_pass_says_so_and_a_goods_vehicle_gets_the_commercial_test():
+    nct = {'status': 'scheduled', 'due_date': date(2027, 11, 15), 'basis_date': date(2026, 12, 22), 'overdue': False}
+    test = tiles({'nct': nct}, {'tax_basis': 'Vehicle taxed as GOODS'})['Commercial test']
+    assert (test['big'], test['tone']) == ('Passed', 'ok') and test['sub'] == 'Yesterday · next by 15 Nov 2027'
+    assert 85 <= test['pct'] <= 100
+    # Months later it counts down instead
+    later = status_tiles(NS(latest_mileage=None, service_item=None), {**NOTHING, 'nct': nct}, {}, '/add',
+                         today=date(2027, 11, 1))[0]
+    assert (later['label'], later['big'], later['tone']) == ('NCT', '14 days', 'soon')
+
+
+def test_failed_and_overdue_tests_are_red():
+    assert tiles({'nct': {'status': 'retest_required', 'basis_date': date(2026, 12, 1)}})['NCT']['tone'] == 'bad'
+    late = tiles({'nct': {'status': 'scheduled', 'due_date': date(2026, 11, 1), 'overdue': True}})['NCT']
+    assert (late['big'], late['tone'], late['sub']) == ('Overdue', 'bad', 'Was due 1 Nov 2026')
+
+
+def test_tax_uses_your_own_date_then_the_history_check():
+    logged = {'expiry_date': date(2027, 2, 28), 'days_left': 67, 'event': NS(date=date(2026, 3, 1))}
+    tax = tiles({'motor_tax': logged}, tax_estimate={'annual': 333, 'basis': '3,630 cc'})['Motor tax']
+    assert (tax['big'], tax['sub']) == ('67 days', 'Runs out 28 Feb 2027') and 'About €333 a year' in tax['extra']
+    from_check = tiles(check_tax=date(2027, 2, 28))['Motor tax']
+    assert from_check['big'] == '67 days' and from_check['sub'].endswith('from the history check')
+    assert tiles(check_tax=date(2026, 12, 1))['Motor tax']['tone'] == 'bad'
+
+
+def test_service_counts_down_in_km_when_it_can():
+    car = NS(latest_mileage=320440, service_item=NS(interval_km=10000, interval_months=12))
+    due = {'due_date': date(2027, 5, 20), 'due_mileage': 324100, 'overdue': False}
+    service = tiles({'next_service': due}, car=car)['Next service']
+    assert (service['big'], service['sub'], service['pct']) == ('3,660 km', 'or by 20 May 2027', 37)
+    assert tiles({'next_service': {**due, 'due_mileage': 320000}}, car=car)['Next service']['big'] == 'Overdue'
+    booked = {'due_date': date(2027, 1, 5), 'due_mileage': None, 'overdue': False, 'booked': True}
+    assert tiles({'next_service': booked}, car=car)['Next service']['big'] == 'Booked'
+
+
+def test_names_stored_in_capitals_are_tidied():
+    assert tidy_caps('LAND ROVER RANGE ROVER') == 'Land Rover Range Rover'
+    assert tidy_caps('BMW') == 'BMW' and tidy_caps('HYUNDAI I30') == 'Hyundai I30'
+    assert tidy_caps('Škoda Octavia vRS') == 'Škoda Octavia vRS' and tidy_caps(None) is None
+
