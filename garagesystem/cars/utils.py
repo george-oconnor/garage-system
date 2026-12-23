@@ -447,14 +447,18 @@ def parse_irish_plate(registration):
 
 def normalize_fuel_type(raw):
     raw = (raw or '').lower().strip()
-    if 'electric' in raw or raw == 'e':
-        return 'Electric'
-    if 'hybrid' in raw and 'petrol' in raw:
-        return 'Hybrid Petrol'
-    if 'hybrid' in raw and 'diesel' in raw:
+    # Irish records describe a hybrid by its two power sources, e.g.
+    # "PETROL/ELECTRIC", with no mention of the word hybrid. Check for a
+    # combustion fuel before deciding anything is purely electric.
+    mixed = 'hybrid' in raw or 'electric' in raw
+    if mixed and 'diesel' in raw:
         return 'Hybrid Diesel'
+    if mixed and 'petrol' in raw:
+        return 'Hybrid Petrol'
     if 'hybrid' in raw or raw == 'h':
         return 'Hybrid Petrol'
+    if 'electric' in raw or raw == 'e':
+        return 'Electric'
     if 'petrol' in raw or raw == 'p':
         return 'Petrol'
     if 'diesel' in raw or raw == 'd':
