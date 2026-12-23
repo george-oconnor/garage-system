@@ -8,6 +8,7 @@ becomes schedule items, the dealer history becomes events.
 Until the site takes payments only administrators can order, and the whole
 site has a daily spending cap, because every order is real money.
 """
+import re
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -401,6 +402,99 @@ def latest_value(car):
             if figures:
                 return report, figures
     return None, None
+
+
+def _iso(value):
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def check_summary(car):
+    """The headline findings of the car's newest history check, or None:
+    {'report', 'finance', 'written_off', 'mileage_wrong', 'warnings' (each
+    True, False or None for not stated), 'owners', 'readings', 'tax_expiry',
+    'retail', 'trade', 'url'}."""
+    report = latest(car, 'history_check')
+    if report is None or report.status != 'ready':
+        return None
+    outer = report.result.get('report_details') or {}
+    summary = outer.get('report_summary') or {}
+    details = outer.get('report_details') or {}
+    guide = details.get('cartell_price_guide') or {}
+    identity = details.get('vehicle_identity') or {}
+
+    def flag(key):
+        value = summary.get(key)
+        return value if isinstance(value, bool) else None
+
+    owners = identity.get('number_of_owners') or identity.get('number_owners')
+    return {
+        'report': report,
+        'finance': flag('is_finance_outstanding'),
+        'written_off': flag('is_written_off'),
+        'mileage_wrong': flag('is_mileage_discrepancy'),
+        'owners': owners if isinstance(owners, int) else None,
+        'readings': (details.get('mileage') or {}).get('mileage_data_qty'),
+        'tax_expiry': _iso((details.get('tax_details') or {}).get('tax_expiry_date')),
+        'retail': guide.get('retail_valuation_good'),
+        'trade': guide.get('trade_valuation_good'),
+        'url': outer.get('car_history_check_report_public_url'),
+    }
+
+
+def worth(car):
+    """What the car is worth, from the newest valuation, or failing that the
+    price guide in a history check: {'retail', 'trade', 'report', 'source'}
+    or None."""
+    report, figures = latest_value(car)
+    if figures:
+        return {'retail': figures.get('retail_average'), 'trade': figures.get('trade_average'),
+                'report': report, 'source': 'valuation'}
+    check = check_summary(car)
+    if check and check['retail']:
+        return {'retail': check['retail'], 'trade': check['trade'], 'report': check['report'],
+                'source': 'history check'}
+    return None
+
+
+def timeline_by_year(report):
+    """history_timeline grouped for the page: [(year, [entries])], newest
+    first. One advert often yields the same reading several times, in km and
+    in miles, so repeats within a year are dropped, and a reading in miles
+    is dropped when the same day has one in km."""
+    entries = history_timeline(report)
+    km_days = {e['date'] for e in entries if e['what'] == 'Mileage recorded' and ' kms' in e['detail']}
+    years, seen = [], set()
+    for entry in entries:
+        if entry['what'] == 'Mileage recorded':
+            key = (entry['date'].year, entry['detail'])
+            if key in seen or (' miles' in entry['detail'] and entry['date'] in km_days):
+                continue
+            seen.add(key)
+        if not years or years[-1][0] != entry['date'].year:
+            years.append((entry['date'].year, []))
+        years[-1][1].append(entry)
+    return years
+
+
+def build_facts(report):
+    """A build sheet's headline rows for the page, tidied: (label, value)
+    pairs with the empty ones left out, and the list of option names."""
+    result = report.result
+
+    def text(key, case=None):
+        value = re.sub(r'(\s*\([^)]*\))\1+', r'\1', str(result.get(key) or '')).strip()
+        return getattr(value, case)() if case and value else value
+
+    built = _iso(result.get('manufactured_date'))
+    rows = [('Built', f'{built.day} {built:%b %Y}' if built else ''), ('Paint', text('oem_colour_desc', 'title')),
+            ('Interior', text('oem_interior_trim_desc', 'capitalize')), ('Engine', text('oem_engine_desc')),
+            ('Gearbox', text('oem_transmission_type_desc')), ('Drive', text('oem_drivetrain_desc'))]
+    options = [(o.get('factory_desc') or '').strip().capitalize() for o in result.get('options') or []]
+    return {'rows': [r for r in rows if r[1]], 'options': [o for o in options if o],
+            'paint': re.sub(r'\s*\([^)]*\)', '', text('oem_colour_desc', 'title')).strip()}
 
 
 # What the register's answer holds, in the order the page shows it:

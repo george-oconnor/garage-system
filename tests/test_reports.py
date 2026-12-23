@@ -201,7 +201,7 @@ def test_refresh_updates_facts_but_not_what_the_owner_typed(admin, car, api):
         assert shown in page, shown
     assert 'Exported' not in page                      # the register left it empty
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert 'From the registration lookup' in page and '01/01/2029' in page and '>See everything</a>' in page
+    assert 'from the register' in page and '1 Jan 2029' in page and '>See everything</a>' in page
     car = _db.session.get(Car, car.id)
     assert (car.color, car.vin, car.transmission) == ('Burgundy', 'SJNFAAZE1U0000001', 'Automatic')
     # A registration the register doesn't know changes nothing and costs nothing
@@ -321,5 +321,58 @@ def test_register_details_sit_apart_from_your_own(admin, car, api):
     admin.post(f'/cars/{car.id}/reports/order/refresh')
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     yours, register = page.index('Your details'), page.index('From the register')
-    assert yours < page.index('Current Mileage') < register < page.index('>Owners<')
+    assert yours < page.index('Mileage now') < register < page.index('>Owners<')
     assert 'not something you entered' in page and '(you have Burgundy)' in page
+
+
+def test_car_page_puts_the_check_and_the_past_in_their_own_places(admin, car, api):
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    for tab in ('Now', 'Events', 'Schedule', 'Fuel', 'Specification', 'Past life', 'Reports'):
+        assert f'>{tab}' in page, tab
+    assert '<h2>Checks</h2>' not in page and 'Get the history check · €14.40' in page and 'Worth about' not in page
+    rd = {'vehicle_identity': {'first_registration_date': '2007-06-29', 'last_sold_date': '2026-02-19', 'number_owners': 8},
+          'tax_details': {'tax_expiry_date': '2031-02-28'},
+          'cartell_price_guide': {'retail_valuation_good': 6400, 'trade_valuation_good': 4600},
+          'mileage': {'mileage_data_qty': 8},
+          'previous_listings_list': [{'first_seen_date': '2012-03-03', 'advertised_price': 36900, 'source': 'Carzone'}]}
+    summary = {'is_finance_outstanding': False, 'is_written_off': False, 'is_mileage_discrepancy': True}
+    _db.session.add(CarReport(car_id=car.id, kind='history_check', status='ready', raw_response=json.dumps(
+        {'success': True, 'result': {'report_details': {'report_summary': summary, 'report_details': rd}}})))
+    _db.session.commit()
+    found = reports.check_summary(car)
+    assert (found['finance'], found['mileage_wrong'], found['owners'], found['retail']) == (False, True, 8, 6400)
+    assert reports.worth(car)['source'] == 'history check'
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    now = page[page.index('id="now"'):page.index('id="history"')]
+    assert '<h2>Checks</h2>' in now and 'Worth about' in now and '€6,400' in now and 'Advertised for sale' not in now
+    assert 'Runs out 28 Feb 2031 · from the history check' in page
+    past = page[page.index('id="past"'):page.index('id="reports"')]
+    assert 'Advertised for sale' in past and '>2012<' in past and "Doesn&#39;t add up" in past and 'across 8 readings' in past
+    # A valuation, once bought, is what the car is worth
+    api['answers'] = [Answer(VALUATION)]
+    admin.post(f'/cars/{car.id}/reports/order/valuation')
+    assert reports.worth(car)['source'] == 'valuation'
+
+
+def test_build_sheet_and_repeated_readings_are_tidied(admin, car, api):
+    build = CarReport(car_id=car.id, kind='build_sheet', status='ready', raw_response=json.dumps({'success': True, 'result': {
+        'manufactured_date': '2007-04-17', 'oem_colour_desc': 'ZERMATT SILVER (798) (798)', 'oem_engine_desc': '3.6L V8',
+        'options': [{'factory_desc': 'WITH TOOL KIT'}, {'factory_desc': ''}]}}))
+    reading = {'source_of_mileage_observation': 'MOTORING WEBSITE', 'date_of_mileage_observation': '2012-03-03'}
+    check = CarReport(car_id=car.id, kind='history_check', status='ready', raw_response=json.dumps({'success': True, 'result': {
+        'report_details': {'report_summary': {}, 'report_details': {'mileage': {'mileage_data_items': [
+            {**reading, 'mileage_observed': 83000, 'mileage_unit': 'kms'},
+            {**reading, 'mileage_observed': 51575, 'mileage_unit': 'miles'},
+            {**reading, 'date_of_mileage_observation': '2012-03-10', 'mileage_observed': 83000, 'mileage_unit': 'kms'}]}}}}}))
+    _db.session.add_all([build, check])
+    _db.session.commit()
+    built = reports.build_facts(build)
+    assert built['rows'] == [('Built', '17 Apr 2007'), ('Paint', 'Zermatt Silver (798)'), ('Engine', '3.6L V8')]
+    assert built['options'] == ['With tool kit'] and built['paint'] == 'Zermatt Silver'
+    years = reports.timeline_by_year(check)
+    assert [(year, len(entries)) for year, entries in years] == [(2012, 1)]
+    car.color = 'Black'
+    _db.session.commit()
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'As it left the factory' in page and 'Zermatt Silver</strong> when it left the factory' in page
+

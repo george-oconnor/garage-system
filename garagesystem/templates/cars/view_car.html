@@ -1,5 +1,10 @@
 {% extends "layout.html" %}
-{% block head %}{% include 'board/_fonts.html' %}{% endblock head %}
+{% block head %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='car.css', v=static_version('car.css')) }}">
+{% endblock head %}
 {% block content %}
 
 {% set event_type_badges = {
@@ -7,50 +12,109 @@
     'NCT': 'info text-dark', 'Tax': 'secondary', 'Insurance': 'secondary',
     'Inspection': 'info text-dark', 'Modification': 'dark', 'Purchase': 'success', 'Other': 'secondary'
 } %}
+{% set type_pills = {'Service': 'blue', 'Maintenance': 'blue', 'Repair': 'amber', 'NCT': 'green', 'Inspection': 'green'} %}
+{% set task_pills = {'todo': ('To do', ''), 'parts': ('Waiting on parts', 'amber'), 'doing': ('In progress', 'blue')} %}
+{% macro day(d) %}{{ d.day }} {{ d.strftime('%b %Y') }}{% endmacro %}
+{% macro fact(label, value) %}{% if value %}<div><p class="cp-label">{{ label }}</p><p class="cp-value">{{ value }}</p></div>{% endif %}{% endmacro %}
+{% macro verdict(bad, good_word, bad_word) %}{% if bad is none %}<span class="cp-meta">Not stated</span>{% elif bad %}<span class="cp-warn">{{ bad_word }}</span>{% else %}<span class="cp-good">{{ good_word }}</span>{% endif %}{% endmacro %}
+{% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.image_url %}
+{% set sched_attention = schedule | selectattr('1.status', 'in', ['overdue', 'due_soon']) | list | length %}
+{% set ready_reports = car.reports | selectattr('status', 'equalto', 'ready') | list %}
+{% set show_reports = report_kinds or car.reports %}
 
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="{{ url_for('main.home') }}">Home</a></li>
-        <li class="breadcrumb-item"><a href="{{ url_for('cars.cars_list') }}">My Cars</a></li>
-        <li class="breadcrumb-item active">{{ car.registration }}</li>
-    </ol>
-</nav>
+<div class="cp">
 
-<!-- Header -->
-<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
-    <div>
-        <h2 class="mb-1">
-            <span class="reg-plate me-3">{{ car.registration | format_reg }}</span>
-            {{ car.make }} {{ car.model }}
-        </h2>
-        <p class="text-muted mb-0">
-            {% if car.year %}{{ car.year }}{% endif %}
-            {% if car.fuel_type %} · {{ car.fuel_type }}{% endif %}
-            {% if car.engine_size %} · {{ car.engine_size }}{% endif %}
-            {% if car.transmission %} · {{ car.transmission }}{% endif %}
-            {% if car.color %} · {{ car.color }}{% endif %}
-        </p>
-    </div>
-    <div class="d-flex gap-2 flex-wrap justify-content-end align-items-center">
-        <a href="{{ url_for('events.add_event', car_id=car.id) }}" class="btn btn-primary btn-sm">
-            <i class="bi bi-plus-circle me-1"></i>Add event
-        </a>
-        <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#fuelModal">
-            <i class="bi bi-fuel-pump me-1"></i>Log fill-up
-        </button>
-        <div class="dropdown">
-            <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions">
-                <i class="bi bi-three-dots"></i>
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end shadow-sm">
-                <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#historyPdfModal"><i class="bi bi-file-earmark-pdf me-2"></i>History PDF</button></li>
-                <li><a class="dropdown-item" href="{{ url_for('cars.edit_car', car_id=car.id) }}"><i class="bi bi-pencil me-2"></i>Edit car</a></li>
-                <li><hr class="dropdown-divider"></li>
-                <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteCarModal"><i class="bi bi-trash me-2"></i>Delete car</button></li>
-            </ul>
+{# ---------- Top band ---------- #}
+<section class="cp-hero">
+    <div class="cp-hero-main">
+        <a class="cp-back" href="{{ url_for('cars.cars_list') }}"><i class="bi bi-arrow-left me-1"></i>Your garage</a>
+        <div class="cp-hero-id">
+            <span class="reg-plate">{{ car.registration | format_reg }}</span>
+            <span>{% if car.year %}{{ car.year }}{% endif %}{% if car.variant %}{% if car.year %} · {% endif %}{{ car.variant }}{% elif car.engine_size %}{% if car.year %} · {% endif %}{{ car.engine_size }}{% endif %}</span>
+        </div>
+        <h1>{{ nice(car.make) }} {{ nice(car.model) }}</h1>
+        <div class="cp-chips">
+            {% if car.fuel_type %}<span class="cp-chip">{{ car.fuel_type }}</span>{% endif %}
+            {% if car.transmission %}<span class="cp-chip">{{ car.transmission }}</span>{% endif %}
+            {% if facts.power_bhp %}<span class="cp-chip">{{ facts.power_bhp }} bhp</span>{% endif %}
+            {% if car.color %}<span class="cp-chip">{{ nice(car.color) }}</span>{% endif %}
+            {% if car.latest_mileage %}<span class="cp-chip">{{ '{:,}'.format(car.latest_mileage) }} km</span>{% endif %}
+        </div>
+        <div class="cp-actions">
+            <a href="{{ url_for('events.add_event', car_id=car.id) }}" class="cp-btn cp-btn-main"><i class="bi bi-plus-lg me-1"></i>Add event</a>
+            <button type="button" class="cp-btn" data-bs-toggle="modal" data-bs-target="#fuelModal">Log fill-up</button>
+            <button type="button" class="cp-btn" data-bs-toggle="modal" data-bs-target="#mileageModal">Update mileage</button>
+            <div class="dropdown">
+                <button class="cp-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions"><i class="bi bi-three-dots"></i></button>
+                <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                    <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#historyPdfModal"><i class="bi bi-file-earmark-pdf me-2"></i>History PDF</button></li>
+                    <li><a class="dropdown-item" href="{{ url_for('cars.edit_car', car_id=car.id) }}"><i class="bi bi-pencil me-2"></i>Edit car</a></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteCarModal"><i class="bi bi-trash me-2"></i>Delete car</button></li>
+                </ul>
+            </div>
         </div>
     </div>
+    <div class="cp-photo">
+        {% if display_img %}<img src="{{ display_img }}" alt="{{ car.make }} {{ car.model }}">
+        {% else %}<a href="{{ url_for('cars.edit_car', car_id=car.id) }}"><i class="bi bi-camera me-1"></i>Add a photo</a>{% endif %}
+    </div>
+</section>
+
+{# ---------- Status tiles ---------- #}
+<div class="cp-tiles">
+    {% for t in tiles %}
+    <div class="cp-tile cp-tone-{{ t.tone }}">
+        <span class="cp-label">{{ t.label }}</span>
+        <span class="cp-big">{{ t.big }}</span>
+        {% if t.sub %}<span class="cp-sub">{{ t.sub }}</span>{% endif %}
+        {% if t.link %}<a class="cp-sub" href="{{ t.href }}">{{ t.link }}</a>{% endif %}
+        {% if t.extra %}<span class="cp-src">{{ t.extra }}</span>{% endif %}
+        {% if t.pct is not none %}<div class="cp-bar"><span style="width: {{ t.pct }}%"></span></div>{% endif %}
+    </div>
+    {% endfor %}
 </div>
+
+{# ---------- Tabs ---------- #}
+{% macro tab(name, label, active=false) %}<li class="nav-item" role="presentation"><button class="nav-link{{ ' active' if active }}" id="{{ name }}-tab" data-bs-toggle="tab" data-bs-target="#{{ name }}" type="button" role="tab" aria-controls="{{ name }}" aria-selected="{{ 'true' if active else 'false' }}">{{ label }}{{ caller() if caller }}</button></li>{% endmacro %}
+<ul class="nav cp-tabs" id="records" role="tablist">
+    {{ tab('now', 'Now', true) }}
+    {% call tab('history', 'Events') %}{% if car.event_count %}<span class="cp-count">{{ car.event_count }}</span>{% endif %}{% endcall %}
+    {% call tab('schedule', 'Schedule') %}{% if sched_attention %}<span class="cp-count cp-count-alert" title="Overdue or due soon">{{ sched_attention }}</span>{% endif %}{% endcall %}
+    {{ tab('fuel', 'Fuel') }}
+    {{ tab('spec', 'Specification') }}
+    {{ tab('past', 'Past life') }}
+    {% if show_reports %}{% call tab('reports', 'Reports') %}{% if ready_reports %}<span class="cp-count">{{ ready_reports | length }}</span>{% endif %}{% endcall %}{% endif %}
+</ul>
+
+<div class="tab-content">
+
+{# ====================== Now ====================== #}
+<div class="tab-pane fade show active" id="now" role="tabpanel" aria-labelledby="now-tab" tabindex="0">
+<div class="cp-cols">
+    <div class="cp-main">
+
+        <div class="cp-card cp-pad" style="padding-bottom: 12px">
+            <div class="cp-head">
+                <h2>Recent events</h2>
+                {% if car.event_count > 5 %}<a href="#history">All {{ car.event_count }} events</a>{% endif %}
+            </div>
+            {% for event in car.ordered_events[:5] %}
+            <a class="cp-row" href="{{ url_for('events.view_event', event_id=event.id) }}">
+                <div class="d-flex align-items-center gap-3 cp-row-main">
+                    <div class="cp-date"><p class="cp-num">{{ '%02d' | format(event.date.day) }}</p><p class="cp-src">{{ event.date.strftime('%b') }}{% if event.date.year != today.year %} {{ event.date.strftime('%y') }}{% endif %}</p></div>
+                    <div class="cp-row-main">
+                        <p class="cp-title">{{ event.title }}{% if event.event_type == 'NCT' and event.nct_result %} <span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% endif %}</p>
+                        <p class="cp-meta"><span class="cp-pill cp-pill-{{ type_pills.get(event.event_type, '') }} me-1">{{ 'Test' if event.event_type == 'NCT' else event.event_type }}</span>
+                            {% if event.garage_name %}{{ event.garage_name }}{% elif event.provider_type == 'Self' %}Done yourself{% endif %}{% if event.mileage_at_event %}{% if event.garage_name or event.provider_type == 'Self' %} · {% endif %}{{ '{:,}'.format(event.mileage_at_event) }} km{% endif %}</p>
+                    </div>
+                </div>
+                {% if event.total_cost > 0 %}<span class="cp-num fw-bold text-nowrap">€{{ '{:,.2f}'.format(event.total_cost) }}</span>{% endif %}
+            </a>
+            {% else %}
+            <p class="cp-meta py-3 mb-0">Nothing logged yet. <a href="{{ url_for('events.add_event', car_id=car.id) }}">Add the first event</a>, such as its last service or test.</p>
+            {% endfor %}
+        </div>
 
 {# ---------- Mileage & Timeline Chart ---------- #}
 {# Mileage logs that came from a service event are skipped on the graph — the event
@@ -73,192 +137,27 @@
 {% for _e in car.ordered_events %}
     {% if _e.id in event_mileages %}{% set _ = _chart_events.append(_e) %}{% endif %}
 {% endfor %}
-<div class="card mb-4">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <h6 class="mb-0"><i class="bi bi-graph-up me-2"></i>Mileage &amp; Service Timeline</h6>
-        {% if _chart_logs %}
-        <small class="text-muted">{{ _chart_logs|length }} reading(s) · {{ _chart_events|length }} event(s)</small>
-        {% endif %}
-    </div>
-    <div class="card-body">
-        {% if _chart_logs or _chart_events or _has_purchase %}
-        <div style="position:relative; height:280px;">
-            <canvas id="mileageChart"></canvas>
-        </div>
-        {% else %}
-        <div class="text-center py-4 text-muted small">
-            <i class="bi bi-graph-up fs-3 d-block mb-2 opacity-25"></i>
-            No mileage data yet. Log a reading or add a service event with mileage to see the timeline.
-        </div>
-        {% endif %}
-    </div>
-</div>
-
-{# ---------- This car's jobs, as they appear on the whiteboard (read-only) ---------- #}
-{% set mini_limit = 6 %}
-<section class="wb-frame wb-mini mb-4" aria-labelledby="miniBoardTitle">
-    <span class="wb-corner tl"></span><span class="wb-corner tr"></span>
-    <span class="wb-corner bl"></span><span class="wb-corner br"></span>
-    <div class="wb-board">
-        <div class="wb-header">
-            <h2 class="wb-title" id="miniBoardTitle">On the whiteboard</h2>
-            <a href="{{ url_for('board.view_board', show=car.id) }}" class="wb-mini-link">Open the whiteboard <i class="bi bi-arrow-right"></i></a>
-        </div>
-        {% if open_tasks %}
-        <ul class="wb-list">
-            {% set readonly = true %}{% set hide_car = true %}{% set urgency = task_urgencies %}
-            {% for t in open_tasks[:mini_limit] %}{% include 'board/_item.html' %}{% endfor %}
-        </ul>
-        {% else %}
-        <p class="wb-empty">Nothing on the board for this car.</p>
-        {% endif %}
-        <div class="wb-mini-foot">
-            <a href="{{ url_for('board.view_board', add=1, car=car.id) }}">+ add a job for this car</a>
-            {% if open_tasks|length > mini_limit %}
-            <a href="{{ url_for('board.view_board', show=car.id) }}">+ {{ open_tasks|length - mini_limit }} more on the board</a>
-            {% endif %}
-        </div>
-    </div>
-</section>
-
-<div class="row g-4">
-    <!-- Left column: Car details + purchase info -->
-    <div class="col-md-4">
-        {% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.image_url %}
-        {% if display_img %}
-        <div class="card mb-3 overflow-hidden">
-            <img src="{{ display_img }}" alt="{{ car.make }} {{ car.model }}"
-                 class="card-img-top" style="max-height:220px;object-fit:cover;background:#f8f9fa;">
-        </div>
-        {% endif %}
-        <div class="card mb-3">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-info-circle me-2"></i>Your details</h6></div>
-            <div class="card-body p-0">
-                <table class="table table-sm table-borderless mb-0">
-                    <tbody>
-                        {% if car.vin %}
-                        <tr><th class="ps-3 text-muted" style="width:45%">VIN</th><td><code class="small">{{ car.vin }}</code></td></tr>
-                        {% endif %}
-                        <tr>
-                            <th class="ps-3 text-muted">Current Mileage</th>
-                            <td>
-                                {% if car.latest_mileage %}
-                                    <strong>{{ '{:,}'.format(car.latest_mileage) }} km</strong>
-                                {% else %}
-                                    <span class="text-muted">—</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% if car.purchase_date %}
-                        <tr><th class="ps-3 text-muted">Purchased</th><td>{{ car.purchase_date.strftime('%d/%m/%Y') }}</td></tr>
-                        {% endif %}
-                        {% if car.purchase_price %}
-                        <tr><th class="ps-3 text-muted">Purchase Price</th><td>€{{ '%.2f'|format(car.purchase_price) }}</td></tr>
-                        {% endif %}
-                        {% if car.purchase_mileage %}
-                        <tr><th class="ps-3 text-muted">Mileage at Purchase</th><td>{{ '{:,}'.format(car.purchase_mileage) }} km</td></tr>
-                        {% endif %}
-                        <tr><th class="ps-3 text-muted">Events</th><td>{{ car.event_count }}</td></tr>
-                        <tr><th class="ps-3 text-muted">Total Spend</th><td><strong>€{{ '%.2f'|format(car.total_service_spend) }}</strong></td></tr>
-                        <tr><th class="ps-3 text-muted">Added</th><td class="text-muted small">{{ car.date_added.strftime('%d/%m/%Y') }}</td></tr>
-                    </tbody>
-                </table>
+        <div class="cp-card cp-pad">
+            <div class="cp-head">
+                <h2>Mileage</h2>
+                {% if car.ordered_mileage %}<span class="cp-src">Last reading {{ day(car.ordered_mileage[0].date) }}</span>{% endif %}
             </div>
-        </div>
-
-        {% if facts %}
-        <div class="card mb-3">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h6 class="mb-0"><i class="bi bi-building me-2"></i>From the register</h6>
-                <span class="small text-muted">as of {{ register_as_of.strftime('%d/%m/%Y') }}</span>
-            </div>
-            <div class="card-body p-0">
-                <table class="table table-sm table-borderless mb-0">
-                    <tbody>
-                        {% if facts.first_registered %}
-                        <tr><th class="ps-3 text-muted" style="width:45%">First Registered</th><td>{{ facts.first_registered.strftime('%d/%m/%Y') }}</td></tr>
-                        {% endif %}
-                        {% if facts.imported %}
-                        <tr><th class="ps-3 text-muted">Imported</th><td>Yes{% if facts.first_registered_ireland %}, registered in Ireland {{ facts.first_registered_ireland.strftime('%d/%m/%Y') }}{% endif %}</td></tr>
-                        {% endif %}
-                        {% if facts.owners %}
-                        <tr><th class="ps-3 text-muted">Owners</th><td>{{ facts.owners }} <span class="text-muted small">(including you and any garages)</span></td></tr>
-                        {% endif %}
-                        {% if facts.body_type %}
-                        <tr><th class="ps-3 text-muted">Body</th><td>{{ facts.body_type | title }}{% if facts.doors %}, {{ facts.doors }} doors{% endif %}{% if facts.seats %}, {{ facts.seats }} seats{% endif %}</td></tr>
-                        {% endif %}
-                        {% if facts.power_bhp %}
-                        <tr><th class="ps-3 text-muted">Power</th><td>{{ facts.power_bhp }} bhp{% if facts.drivetrain %} · {{ facts.drivetrain }}{% endif %}{% if facts.gears %} · {{ facts.gears }} gears{% endif %}</td></tr>
-                        {% endif %}
-                        {% if facts.co2_gkm is defined %}
-                        <tr><th class="ps-3 text-muted">CO₂</th><td>{{ facts.co2_gkm }} g/km</td></tr>
-                        {% endif %}
-                        {% if facts.colour and facts.colour | lower != (car.color or '') | lower %}
-                        <tr><th class="ps-3 text-muted">Colour</th><td>{{ facts.colour }} <span class="text-muted small">(you have {{ car.color or 'none' }})</span></td></tr>
-                        {% endif %}
-                    </tbody>
-                </table>
-            </div>
-            <div class="card-footer small text-muted">
-                What the vehicle register holds, not something you entered.
-                {% if report_latest and report_latest.refresh %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything</a>{% endif %}
-            </div>
-        </div>
-        {% endif %}
-
-        {% set value_report, value = car_value %}
-        {% if report_kinds or value or car.reports %}
-        <div class="card mb-3">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-file-earmark-text me-2"></i>Reports</h6></div>
-            {% if value %}
-            <div class="card-body border-bottom py-2">
-                <div class="small text-muted">Worth about</div>
-                <div class="fs-5 fw-bold">€{{ '{:,}'.format(value.retail_average) }}</div>
-                <div class="small text-muted">trade-in about €{{ '{:,}'.format(value.trade_average) }} ·
-                    <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=value_report.id) }}">valued {{ value_report.date_added.strftime('%d/%m/%Y') }}</a></div>
+            {% if car.latest_mileage %}
+            <div class="cp-stats">
+                <div><p class="cp-num">{{ '{:,}'.format(car.latest_mileage) }} km</p><p class="cp-src">on the clock</p></div>
+                {% if since_bought %}<div><p class="cp-num">{{ '{:,}'.format(since_bought) }} km</p><p class="cp-src">since you bought it</p></div>{% endif %}
+                {% if insights.annual_mileage %}<div><p class="cp-num">{{ '{:,}'.format(insights.annual_mileage) }} km</p><p class="cp-src">a year at this rate</p></div>{% endif %}
             </div>
             {% endif %}
-            <ul class="list-group list-group-flush">
-                {% for r in reports_pending %}
-                <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">A report is being prepared. Check on it</a></li>
-                {% endfor %}
-                {% for kind in report_kinds %}
-                {% set last = report_latest[kind.key] %}
-                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                    <div class="small">
-                        {% if last %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ kind.name }}</a>
-                        {% else %}{{ kind.name }}{% endif %}
-                        {% if last %}<span class="text-muted d-block">{{ last.date_added.strftime('%d/%m/%Y') }}</span>{% endif %}
-                    </div>
-                    <a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">{{ 'Again' if last else 'Get' }} · €{{ '%.2f'|format(kind.cost_cents / 100) }}</a>
-                </li>
-                {% endfor %}
-                {% if not report_kinds %}
-                {% for kind_key, last in report_latest.items() if last %}
-                <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ last.kind | replace('_', ' ') | capitalize }}</a>
-                    <span class="text-muted">{{ last.date_added.strftime('%d/%m/%Y') }}</span></li>
-                {% endfor %}
-                {% endif %}
-            </ul>
-        </div>
-        {% endif %}
-
-        {% if car.notes %}
-        <div class="card mb-3">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-sticky me-2"></i>Notes</h6></div>
-            <div class="card-body"><p class="small mb-0">{{ car.notes }}</p></div>
-        </div>
-        {% endif %}
-
-        <!-- Mileage Log -->
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h6 class="mb-0"><i class="bi bi-speedometer2 me-2"></i>Mileage Log</h6>
-                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#mileageModal">
-                    <i class="bi bi-plus"></i>
-                </button>
-            </div>
-            <div class="card-body p-0">
+            {% if _chart_logs or _chart_events or _has_purchase %}
+            <div style="position: relative; height: 240px;"><canvas id="mileageChart"></canvas></div>
+            {% else %}
+            <p class="cp-meta mb-0">No readings yet. <a href="#" data-bs-toggle="modal" data-bs-target="#mileageModal">Add the current mileage</a> to start the chart.</p>
+            {% endif %}
+            {% if car.ordered_mileage %}
+            <details>
+                <summary>All {{ car.ordered_mileage | length }} readings</summary>
+                <div class="mt-2">
                 {% if car.ordered_mileage %}
                 <div style="max-height: 250px; overflow-y: auto;">
                     <table class="table table-sm table-hover mb-0">
@@ -288,195 +187,71 @@
                 {% else %}
                 <div class="text-center py-3 text-muted small">No mileage logs yet.</div>
                 {% endif %}
-            </div>
+                </div>
+            </details>
+            {% endif %}
         </div>
     </div>
 
-    <!-- Right column: Insights + Service events -->
-    <div class="col-md-8">
-        {# ---------- Insights ---------- #}
-        <div class="card mb-4">
-            <div class="card-header">
-                <h6 class="mb-0"><i class="bi bi-lightbulb me-2"></i>Insights</h6>
+    <div class="cp-side">
+
+        <div class="cp-card cp-pad" style="padding-bottom: 12px">
+            <div class="cp-head">
+                <h2>To do</h2>
+                <a href="{{ url_for('board.view_board', add=1, car=car.id) }}">Add a job</a>
             </div>
-            <div class="card-body">
-                <div class="row g-4">
-                    <!-- Annual Mileage -->
-                    <div class="col-6 col-lg-3">
-                        <div class="small text-muted mb-1">Annual Mileage</div>
-                        {% if insights.annual_mileage %}
-                        <div class="fs-5 fw-bold">{{ '{:,}'.format(insights.annual_mileage) }} <span class="fs-6 fw-normal text-muted">km/yr</span></div>
-                        {% else %}
-                        <div class="fs-5 fw-bold text-muted">—</div>
-                        <div class="small text-muted">Log mileage over time to estimate</div>
-                        {% endif %}
-                        {% if insights.last_12_months_mileage is not none %}
-                        <div class="small text-muted">{{ '{:,}'.format(insights.last_12_months_mileage) }} km last 12 months</div>
-                        {% endif %}
-                    </div>
-
-                    <!-- Next Service Due -->
-                    <div class="col-6 col-lg-3">
-                        <div class="small text-muted mb-1">Next Service Due</div>
-                        {% if insights.next_service %}
-                            {% set ns = insights.next_service %}
-                            <div class="fs-5 fw-bold {{ 'text-danger' if ns.overdue else '' }}">
-                                {% if ns.due_date %}{{ ns.due_date.strftime('%d/%m/%Y') }}{% else %}—{% endif %}
-                                {% if ns.overdue %}<span class="badge bg-danger ms-1">Overdue</span>{% endif %}
-                            </div>
-                            <div class="small text-muted">
-                                {% if ns.booked %}
-                                    Service booked
-                                {% elif ns.due_mileage %}
-                                    at {{ '{:,}'.format(ns.due_mileage) }} km
-                                {% elif not ns.due_date %}
-                                    <a href="#schedule" class="text-decoration-none">Set the service interval</a> to estimate
-                                {% endif %}
-                            </div>
-                            {% if ns.booked_date and not ns.booked %}
-                                <div class="small text-muted"><i class="bi bi-calendar-check me-1"></i>Booked {{ ns.booked_date.strftime('%d/%m/%Y') }}</div>
-                            {% endif %}
-                        {% else %}
-                        <div class="fs-5 fw-bold text-muted">—</div>
-                        <div class="small text-muted">Log a Service event, or set when it was last serviced in the <a href="#schedule" class="text-decoration-none">schedule</a></div>
-                        {% endif %}
-                    </div>
-
-                    <!-- Next NCT Due -->
-                    <div class="col-6 col-lg-3">
-                        <div class="small text-muted mb-1">Next NCT Due</div>
-                        {% if insights.nct %}
-                            {% set nct = insights.nct %}
-                            {% if nct.status == 'retest_required' %}
-                                <div class="fs-5 fw-bold text-danger">Retest Required</div>
-                                <div class="small text-muted">Failed {{ nct.basis_date.strftime('%d/%m/%Y') }}</div>
-                            {% elif nct.status == 'overdue_unknown' %}
-                                <div class="fs-5 fw-bold text-danger">Likely Overdue</div>
-                                <div class="small text-muted">No NCT on record (estimated)</div>
-                            {% elif nct.status == 'booked' %}
-                                <div class="fs-5 fw-bold">{{ nct.due_date.strftime('%d/%m/%Y') }}</div>
-                                <div class="small text-muted">Test booked</div>
-                            {% else %}
-                                <div class="fs-5 fw-bold {{ 'text-danger' if nct.overdue else '' }}">
-                                    {{ nct.due_date.strftime('%d/%m/%Y') }}
-                                    {% if nct.overdue %}<span class="badge bg-danger ms-1">Overdue</span>{% endif %}
-                                </div>
-                                <div class="small text-muted">
-                                    {% if nct.status == 'first_due' %}First test due (estimated){% elif nct.from_lookup %}From the registration lookup{% elif nct.manual %}Last Test: {{ nct.basis_date.strftime('%d/%m/%Y') }}{% else %}Based on {{ nct.basis_date.strftime('%d/%m/%Y') }}{% endif %}
-                                </div>
-                            {% endif %}
-                            {% if nct.booked_date and nct.status != 'booked' %}
-                                <div class="small text-muted"><i class="bi bi-calendar-check me-1"></i>Booked {{ nct.booked_date.strftime('%d/%m/%Y') }}</div>
-                            {% endif %}
-                        {% else %}
-                        <div class="fs-5 fw-bold text-muted">—</div>
-                        <div class="small text-muted">Add the car's year or an NCT event</div>
-                        {% endif %}
-                    </div>
-
-                    <!-- Motor Tax & Insurance -->
-                    {% for label, r, kind in [('Motor Tax', insights.motor_tax, 'Tax'), ('Insurance', insights.insurance, 'Insurance')] %}
-                    <div class="col-6 col-lg-3">
-                        <div class="small text-muted mb-1">{{ label }}</div>
-                        {% if r %}
-                            <div class="fs-5 fw-bold {{ 'text-danger' if r.expired else ('text-warning' if r.due_soon else '') }}">
-                                {{ r.expiry_date.strftime('%d/%m/%Y') }}
-                                {% if r.expired %}<span class="badge bg-danger ms-1">Expired</span>{% elif r.due_soon %}<span class="badge bg-warning text-dark ms-1">Soon</span>{% endif %}
-                            </div>
-                            <div class="small text-muted">
-                                {% if r.expired %}Ran out {{ -r.days_left }} day(s) ago{% else %}{{ r.days_left }} day(s) left{% endif %}
-                            </div>
-                        {% else %}
-                            <div class="fs-5 fw-bold text-muted">—</div>
-                            <div class="small text-muted">Add a {{ kind }} event with a "valid until" date</div>
-                        {% endif %}
-                        {% if kind == 'Tax' and tax_estimate %}
-                            <div class="small text-muted mt-1" title="Private car rate from motortax.ie, {{ tax_rates_as_of.strftime('%B %Y') }}. Your renewal notice has the real figure.">
-                                About <strong>€{{ '{:,}'.format(tax_estimate.annual) }}</strong> a year
-                                <span class="d-block">estimate, {{ tax_estimate.basis }}</span>
-                            </div>
-                        {% endif %}
-                    </div>
-                    {% endfor %}
-
-                    <!-- Fuel Economy -->
-                    <div class="col-6 col-lg-3">
-                        <div class="small text-muted mb-1">Fuel Economy</div>
-                        {% if insights.fuel and insights.fuel.avg_l_per_100km %}
-                        <div class="fs-5 fw-bold">{{ '%.1f'|format(insights.fuel.avg_l_per_100km) }} <span class="fs-6 fw-normal text-muted">L/100km</span></div>
-                        <div class="small text-muted">
-                            {% if insights.fuel.last_l_per_100km %}Last tank {{ '%.1f'|format(insights.fuel.last_l_per_100km) }}{% endif %}
-                            {% if insights.fuel.avg_price_per_litre %} · €{{ '%.3f'|format(insights.fuel.avg_price_per_litre) }}/L avg{% endif %}
-                        </div>
-                        {% else %}
-                        <div class="fs-5 fw-bold text-muted">—</div>
-                        <div class="small text-muted">Log two full fill-ups with the odometer to measure</div>
-                        {% endif %}
-                    </div>
-
-                    <!-- Running Costs -->
-                    <div class="col-6 col-lg-3">
-                        <div class="small text-muted mb-1">Running Cost</div>
-                        {% if insights.total_cost_per_km %}
-                        <div class="fs-5 fw-bold">€{{ '%.3f'|format(insights.total_cost_per_km) }} <span class="fs-6 fw-normal text-muted">/km</span></div>
-                        <div class="small text-muted">
-                            {% if insights.cost_per_km is not none %}€{{ '%.3f'|format(insights.cost_per_km) }} upkeep{% endif %}
-                            {% if insights.cost_per_km is not none and insights.fuel_cost_per_km is not none %} + {% endif %}
-                            {% if insights.fuel_cost_per_km is not none %}€{{ '%.3f'|format(insights.fuel_cost_per_km) }} fuel{% endif %}
-                        </div>
-                        {% else %}
-                        <div class="fs-5 fw-bold text-muted">—</div>
-                        {% endif %}
-                        {% if insights.avg_cost_per_event %}
-                        <div class="small text-muted">€{{ '%.2f'|format(insights.avg_cost_per_event) }} avg/event</div>
-                        {% elif not insights.total_cost_per_km %}
-                        <div class="small text-muted">Not enough data yet</div>
-                        {% endif %}
-                    </div>
+            {% for t in open_tasks[:6] %}
+            {% set label, colour = task_pills.get(t.status, (t.status | capitalize, '')) %}
+            {% set late = task_urgencies.get(t.id) == 'overdue' %}
+            <a class="cp-row" href="{{ url_for('board.view_board', show=car.id) }}">
+                <div class="cp-row-main">
+                    <p class="cp-title">{{ t.title }}</p>
+                    <p class="cp-meta{{ ' cp-warn' if late }}">
+                        {% if t.due_date %}{{ 'Was due' if t.due_date < today else 'Due' }} {{ day(t.due_date) }}{% endif %}
+                        {% if t.due_mileage %}{% if t.due_date %} or {% endif %}at {{ '{:,}'.format(t.due_mileage) }} km{% endif %}
+                        {% if not t.due_date and not t.due_mileage %}{{ 'Overdue' if late else 'No date set' }}{% endif %}
+                    </p>
                 </div>
-            </div>
+                <span class="cp-pill{{ ' cp-pill-' ~ colour if colour }}">{{ label }}</span>
+            </a>
+            {% else %}
+            <p class="cp-meta py-3 mb-0">Nothing waiting on this car.</p>
+            {% endfor %}
+            {% if open_tasks | length > 6 %}
+            <a class="cp-row cp-meta" href="{{ url_for('board.view_board', show=car.id) }}">{{ open_tasks | length - 6 }} more on the whiteboard</a>
+            {% endif %}
         </div>
 
-        {# ---------- Service history · Fuel · Maintenance schedule ---------- #}
-        {% set sched_attention = schedule | selectattr('1.status', 'in', ['overdue', 'due_soon']) | list | length %}
-        <div class="card mb-4 gs-tabs-card" id="records">
-            <div class="card-header">
-                <ul class="nav nav-tabs card-header-tabs gs-tabs" role="tablist">
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link active" id="history-tab" data-bs-toggle="tab" data-bs-target="#history"
-                                type="button" role="tab" aria-controls="history" aria-selected="true">
-                            <i class="bi bi-clipboard-check me-1"></i>Service history
-                            <span class="badge rounded-pill text-bg-light border ms-1">{{ car.event_count }}</span>
-                        </button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="fuel-tab" data-bs-toggle="tab" data-bs-target="#fuel"
-                                type="button" role="tab" aria-controls="fuel" aria-selected="false">
-                            <i class="bi bi-fuel-pump me-1"></i>Fuel
-                            {% if insights.fuel and insights.fuel.avg_l_per_100km %}
-                            <span class="badge rounded-pill text-bg-light border ms-1">{{ '%.1f'|format(insights.fuel.avg_l_per_100km) }} L/100km</span>
-                            {% elif car.fuel_logs %}
-                            <span class="badge rounded-pill text-bg-light border ms-1">{{ car.fuel_logs|length }}</span>
-                            {% endif %}
-                        </button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="schedule-tab" data-bs-toggle="tab" data-bs-target="#schedule"
-                                type="button" role="tab" aria-controls="schedule" aria-selected="false">
-                            <i class="bi bi-calendar2-week me-1"></i>Schedule
-                            {% if sched_attention %}
-                            <span class="badge rounded-pill bg-danger ms-1" title="Overdue or due soon">{{ sched_attention }}</span>
-                            {% elif schedule %}
-                            <span class="badge rounded-pill text-bg-light border ms-1">{{ schedule|length }}</span>
-                            {% endif %}
-                        </button>
-                    </li>
-                </ul>
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Money</h2></div>
+            <div class="cp-grid2">
+                {% if car.purchase_price %}<div><p class="cp-label">Paid</p><p class="cp-num">€{{ '{:,.0f}'.format(car.purchase_price) }}</p></div>{% endif %}
+                {% if worth and worth.retail %}<div><p class="cp-label">Worth about</p><p class="cp-num">€{{ '{:,}'.format(worth.retail) }}</p></div>{% endif %}
+                <div><p class="cp-label">Spent on it</p><p class="cp-num">€{{ '{:,.0f}'.format(car.total_service_spend) }}</p></div>
+                {% if insights.total_cost_per_km %}<div><p class="cp-label">Per km</p><p class="cp-num">€{{ '%.2f' | format(insights.total_cost_per_km) }}</p></div>{% endif %}
             </div>
-            <div class="tab-content">
+            {% if worth and worth.retail %}
+            <p class="cp-src mt-3">{% if worth.trade %}Trade-in about €{{ '{:,}'.format(worth.trade) }}. {% endif %}Value from the
+                <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=worth.report.id) }}">{{ worth.source }}</a> · {{ day(worth.report.date_added) }}</p>
+            {% endif %}
+        </div>
 
-                {# Service history #}
-                <div class="tab-pane fade show active" id="history" role="tabpanel" aria-labelledby="history-tab" tabindex="0">
+        {% if check %}
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Checks</h2></div>
+            <div class="d-flex justify-content-between py-1"><span>Finance owed</span>{{ verdict(check.finance, 'None', 'Yes') }}</div>
+            <div class="d-flex justify-content-between py-1"><span>Written off</span>{{ verdict(check.written_off, 'Never', 'Yes') }}</div>
+            <div class="d-flex justify-content-between py-1"><span>Mileage</span>{{ verdict(check.mileage_wrong, 'Consistent', 'Doesn\'t add up') }}</div>
+            <p class="cp-src mt-3">History check · {{ day(check.report.date_added) }} · <a href="#past">its past life</a></p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+</div>
+
+{# ====================== Events ====================== #}
+<div class="tab-pane fade" id="history" role="tabpanel" aria-labelledby="history-tab" tabindex="0">
+<div class="cp-card">
                     {% if car.ordered_events %}
                     <div class="list-group list-group-flush">
                         {% for event in car.ordered_events %}
@@ -514,10 +289,76 @@
                         </a>
                     </div>
                     {% endif %}
-                </div>
+</div>
+</div>
 
-                {# Fuel #}
-                <div class="tab-pane fade" id="fuel" role="tabpanel" aria-labelledby="fuel-tab" tabindex="0">
+{# ====================== Schedule ====================== #}
+<div class="tab-pane fade" id="schedule" role="tabpanel" aria-labelledby="schedule-tab" tabindex="0">
+<div class="cp-card">
+                    <div class="d-flex flex-wrap justify-content-end gap-2 px-3 py-2 border-bottom">
+                        {% if presets %}
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#presetsModal">
+                            <i class="bi bi-list-check me-1"></i>Common items
+                        </button>
+                        {% endif %}
+                        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#scheduleModal">
+                            <i class="bi bi-plus-circle me-1"></i>Add item
+                        </button>
+                    </div>
+            {% if schedule %}
+            {% set sched_badges = {'overdue': ('danger', 'Overdue'), 'due_soon': ('warning text-dark', 'Due soon'), 'ok': ('success', 'OK'), 'unknown': ('secondary', 'Not set')} %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr><th class="ps-3">Item</th><th>Every</th><th>Last done</th><th>Next due</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        {% for item, st in schedule %}
+                        <tr>
+                            <td class="ps-3">
+                                <a href="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=item.id) }}" class="text-decoration-none text-dark fw-semibold">{{ item.name }}</a>
+                                {% if item.is_service %}<i class="bi bi-wrench-adjustable text-primary ms-1" title="Next Service Due comes from this item. Service events count automatically."></i>{% endif %}
+                                {% if item.notes %}<div class="small text-muted">{{ item.notes }}</div>{% endif %}
+                            </td>
+                            <td class="small text-nowrap">
+                                {% if item.interval_km %}{{ '{:,}'.format(item.interval_km) }} km{% endif %}
+                                {% if item.interval_km and item.interval_months %}<br>{% endif %}
+                                {% if item.interval_months %}{{ item.interval_months }} mo{% endif %}
+                            </td>
+                            <td class="small text-nowrap">
+                                {% if st.basis_date %}{{ st.basis_date.strftime('%d/%m/%Y') }}{% endif %}
+                                {% if st.basis_mileage is not none %}<br><span class="text-muted">{{ '{:,}'.format(st.basis_mileage) }} km</span>{% endif %}
+                                {% if st.status == 'unknown' and not st.basis_date and st.basis_mileage is none %}<span class="text-muted">Not recorded</span>{% endif %}
+                            </td>
+                            <td class="small text-nowrap">
+                                {% if st.due_date %}{{ st.due_date.strftime('%d/%m/%Y') }}{% endif %}
+                                {% if st.due_mileage is not none %}<br><span class="text-muted">{{ '{:,}'.format(st.due_mileage) }} km</span>{% endif %}
+                            </td>
+                            <td class="text-end pe-3">
+                                {% set b = sched_badges[st.status] %}
+                                <span class="badge bg-{{ b[0] }}">{{ b[1] }}</span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-footer small text-muted">
+                Service events reset <strong>Service</strong> on their own. For the other items, tick the ones an event covered when you log it.
+                Anything due within 30 days or 1,000 km goes on the whiteboard.
+            </div>
+            {% else %}
+            <div class="card-body text-muted small">
+                Track things with their own intervals, like the timing belt, brake fluid and spark plugs.
+                {% if presets %}<a href="#" data-bs-toggle="modal" data-bs-target="#presetsModal">Start from the common items</a>.{% endif %}
+            </div>
+            {% endif %}
+</div>
+</div>
+
+{# ====================== Fuel ====================== #}
+<div class="tab-pane fade" id="fuel" role="tabpanel" aria-labelledby="fuel-tab" tabindex="0">
+<div class="cp-card">
                     <div class="d-flex flex-wrap align-items-center gap-3 px-3 py-3 border-bottom bg-light-subtle">
                         {% if insights.fuel %}
                         <div class="gs-mini-stat">
@@ -587,73 +428,155 @@
                 Log fill-ups to track fuel economy and the true running cost per km. The odometer reading also goes into the mileage log.
             </div>
             {% endif %}
-                </div>
+</div>
+</div>
 
-                {# Maintenance schedule #}
-                <div class="tab-pane fade" id="schedule" role="tabpanel" aria-labelledby="schedule-tab" tabindex="0">
-                    <div class="d-flex flex-wrap justify-content-end gap-2 px-3 py-2 border-bottom">
-                        {% if presets %}
-                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#presetsModal">
-                            <i class="bi bi-list-check me-1"></i>Common items
-                        </button>
-                        {% endif %}
-                        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#scheduleModal">
-                            <i class="bi bi-plus-circle me-1"></i>Add item
-                        </button>
-                    </div>
-            {% if schedule %}
-            {% set sched_badges = {'overdue': ('danger', 'Overdue'), 'due_soon': ('warning text-dark', 'Due soon'), 'ok': ('success', 'OK'), 'unknown': ('secondary', 'Not set')} %}
-            <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
-                    <thead class="table-light">
-                        <tr><th class="ps-3">Item</th><th>Every</th><th>Last done</th><th>Next due</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                        {% for item, st in schedule %}
-                        <tr>
-                            <td class="ps-3">
-                                <a href="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=item.id) }}" class="text-decoration-none text-dark fw-semibold">{{ item.name }}</a>
-                                {% if item.is_service %}<i class="bi bi-wrench-adjustable text-primary ms-1" title="Next Service Due comes from this item. Service events count automatically."></i>{% endif %}
-                                {% if item.notes %}<div class="small text-muted">{{ item.notes }}</div>{% endif %}
-                            </td>
-                            <td class="small text-nowrap">
-                                {% if item.interval_km %}{{ '{:,}'.format(item.interval_km) }} km{% endif %}
-                                {% if item.interval_km and item.interval_months %}<br>{% endif %}
-                                {% if item.interval_months %}{{ item.interval_months }} mo{% endif %}
-                            </td>
-                            <td class="small text-nowrap">
-                                {% if st.basis_date %}{{ st.basis_date.strftime('%d/%m/%Y') }}{% endif %}
-                                {% if st.basis_mileage is not none %}<br><span class="text-muted">{{ '{:,}'.format(st.basis_mileage) }} km</span>{% endif %}
-                                {% if st.status == 'unknown' and not st.basis_date and st.basis_mileage is none %}<span class="text-muted">Not recorded</span>{% endif %}
-                            </td>
-                            <td class="small text-nowrap">
-                                {% if st.due_date %}{{ st.due_date.strftime('%d/%m/%Y') }}{% endif %}
-                                {% if st.due_mileage is not none %}<br><span class="text-muted">{{ '{:,}'.format(st.due_mileage) }} km</span>{% endif %}
-                            </td>
-                            <td class="text-end pe-3">
-                                {% set b = sched_badges[st.status] %}
-                                <span class="badge bg-{{ b[0] }}">{{ b[1] }}</span>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <div class="card-footer small text-muted">
-                Service events reset <strong>Service</strong> on their own. For the other items, tick the ones an event covered when you log it.
-                Anything due within 30 days or 1,000 km goes on the whiteboard.
-            </div>
-            {% else %}
-            <div class="card-body text-muted small">
-                Track things with their own intervals, like the timing belt, brake fluid and spark plugs.
-                {% if presets %}<a href="#" data-bs-toggle="modal" data-bs-target="#presetsModal">Start from the common items</a>.{% endif %}
-            </div>
-            {% endif %}
-                </div>
-            </div>
+{# ====================== Specification ====================== #}
+<div class="tab-pane fade" id="spec" role="tabpanel" aria-labelledby="spec-tab" tabindex="0">
+<div class="cp-stack">
+    {% set colour_now = facts.colour or car.color %}
+    {% if built and built.paint and colour_now and colour_now | lower not in built.paint | lower %}
+    <div class="cp-note"><strong>One thing doesn't match.</strong> Colour: <strong>{{ colour_now | capitalize }}</strong> today, <strong>{{ built.paint }}</strong> when it left the factory.</div>
+    {% endif %}
+
+    <div class="cp-card cp-pad">
+        <div class="cp-head">
+            <div><h2>Your details</h2><p class="cp-src">What you entered. Only you can change these.</p></div>
+            <a href="{{ url_for('cars.edit_car', car_id=car.id) }}">Edit</a>
+        </div>
+        <div class="cp-facts">
+            {{ fact('Bought', day(car.purchase_date) if car.purchase_date) }}
+            {{ fact('Paid', '€' ~ '{:,.2f}'.format(car.purchase_price) if car.purchase_price) }}
+            {{ fact('Mileage then', '{:,}'.format(car.purchase_mileage) ~ ' km' if car.purchase_mileage) }}
+            {{ fact('Mileage now', '{:,}'.format(car.latest_mileage) ~ ' km' if car.latest_mileage) }}
+            {{ fact('Colour', nice(car.color)) }}
+            {{ fact('Engine', car.engine_size) }}
+            {{ fact('VIN', car.vin) }}
+            {{ fact('Added to your garage', day(car.date_added)) }}
+        </div>
+        {% if car.notes %}<p class="cp-label mt-4 mb-1">Notes</p><p class="mb-0" style="white-space: pre-line">{{ car.notes }}</p>{% endif %}
+    </div>
+
+    {% if facts %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head">
+            <div><h2>From the register</h2><p class="cp-src">What the vehicle register holds, not something you entered · as of {{ day(register_as_of) }}</p></div>
+            {% if report_latest and report_latest.refresh %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything</a>{% endif %}
+        </div>
+        <div class="cp-facts">
+            {{ fact('First registered', day(facts.first_registered) if facts.first_registered) }}
+            {{ fact('Imported', ('Yes' ~ (', registered in Ireland ' ~ day(facts.first_registered_ireland) if facts.first_registered_ireland else '')) if facts.imported) }}
+            {{ fact('Owners', facts.owners ~ ' (including you and any garages)' if facts.owners) }}
+            {{ fact('Last sold', day(facts.last_sold) if facts.last_sold) }}
+            {{ fact('Body', ((facts.body_type | title) ~ (', ' ~ facts.doors ~ ' doors' if facts.doors else '') ~ (', ' ~ facts.seats ~ ' seats' if facts.seats else '')) if facts.body_type) }}
+            {{ fact('Colour', (facts.colour ~ (' (you have ' ~ (car.color or 'none') ~ ')' if facts.colour | lower != (car.color or '') | lower else '')) if facts.colour) }}
+            {{ fact('Power', (facts.power_bhp ~ ' bhp') if facts.power_bhp) }}
+            {{ fact('Gears', facts.gears) }}
+            {{ fact('Drive', facts.drivetrain) }}
+            {% if facts.co2_gkm is defined %}{{ fact('CO₂', facts.co2_gkm ~ ' g/km') }}{% endif %}
+            {{ fact('Taxed as', facts.tax_basis) }}
         </div>
     </div>
+    {% endif %}
+
+    {% if build %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head">
+            <div><h2>As it left the factory</h2><p class="cp-src">Build sheet from the manufacturer · {{ day(build.date_added) }}. The car may have changed since.</p></div>
+            <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=build.id) }}">See everything</a>
+        </div>
+        <div class="cp-facts">
+            {% for label, value in built.rows %}{{ fact(label, value) }}{% endfor %}
+        </div>
+        {% if built.options %}
+        <p class="cp-label mt-4 mb-2">Factory options · {{ built.options | length }}</p>
+        <div class="cp-options">{% for o in built.options[:10] %}<span>{{ o }}</span>{% endfor %}</div>
+        {% if built.options | length > 10 %}<p class="mt-3 mb-0"><a class="fw-semibold small" href="{{ url_for('cars.view_report', car_id=car.id, report_id=build.id) }}">See all {{ built.options | length }} options</a></p>{% endif %}
+        {% endif %}
+    </div>
+    {% endif %}
 </div>
+</div>
+
+{# ====================== Past life ====================== #}
+<div class="tab-pane fade" id="past" role="tabpanel" aria-labelledby="past-tab" tabindex="0">
+<div class="cp-stack">
+    {% if check %}
+    <div class="cp-tiles" style="margin: 0">
+        <div class="cp-tile"><span class="cp-label">Owners</span><span class="cp-big">{{ check.owners or facts.owners or '?' }}</span><span class="cp-src">including you</span></div>
+        <div class="cp-tile"><span class="cp-label">Finance owed</span><span class="cp-big">{{ verdict(check.finance, 'None', 'Yes') }}</span><span class="cp-src">checked {{ day(check.report.date_added) }}</span></div>
+        <div class="cp-tile"><span class="cp-label">Written off</span><span class="cp-big">{{ verdict(check.written_off, 'Never', 'Yes') }}</span><span class="cp-src">insurers' records</span></div>
+        <div class="cp-tile"><span class="cp-label">Mileage</span><span class="cp-big">{{ verdict(check.mileage_wrong, 'Consistent', 'Doesn\'t add up') }}</span><span class="cp-src">{% if check.readings %}across {{ check.readings }} readings{% endif %}</span></div>
+    </div>
+    <div class="cp-card cp-pad">
+        <div class="cp-head">
+            <div><h2>Timeline</h2><p class="cp-src">From the Cartell history check · {{ day(check.report.date_added) }}</p></div>
+            <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">The whole report</a>
+        </div>
+        {% for year, entries in past_years %}
+        <div class="cp-year">
+            <span class="cp-num">{{ year }}</span>
+            <ul>
+                {% for e in entries %}
+                <li><span class="cp-src">{{ e.date.day }} {{ e.date.strftime('%b') }}</span><span><span class="cp-title">{{ e.what }}</span>{% if e.detail %} <span class="cp-meta">{{ e.detail }}</span>{% endif %}</span></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% else %}
+        <p class="cp-meta mb-0">The check came back without any dated history.</p>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Before you had it</h2></div>
+        {% if facts.first_registered or facts.owners or facts.last_sold %}
+        <div class="cp-facts mb-3">
+            {{ fact('First registered', day(facts.first_registered) if facts.first_registered) }}
+            {{ fact('Owners', facts.owners) }}
+            {{ fact('Last sold', day(facts.last_sold) if facts.last_sold) }}
+            {{ fact('Imported', 'Yes' if facts.imported) }}
+        </div>
+        <p class="cp-src">From the vehicle register · {{ day(register_as_of) }}</p>
+        {% endif %}
+        <p class="mb-0">A history check adds the rest: finance owed, write-offs, past tests, tax changes, old adverts and mileage readings, laid out as a timeline.
+            {% for kind in report_kinds if kind.key == 'history_check' %}<a class="fw-semibold" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">Get the history check · €{{ '%.2f' | format(kind.cost_cents / 100) }}</a>{% endfor %}</p>
+    </div>
+    {% endif %}
+</div>
+</div>
+
+{# ====================== Reports ====================== #}
+{% if show_reports %}
+<div class="tab-pane fade" id="reports" role="tabpanel" aria-labelledby="reports-tab" tabindex="0">
+<div class="cp-card">
+            <ul class="list-group list-group-flush">
+                {% for r in reports_pending %}
+                <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">A report is being prepared. Check on it</a></li>
+                {% endfor %}
+                {% for kind in report_kinds %}
+                {% set last = report_latest[kind.key] %}
+                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <div class="small">
+                        {% if last %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ kind.name }}</a>
+                        {% else %}{{ kind.name }}{% endif %}
+                        {% if last %}<span class="text-muted d-block">{{ last.date_added.strftime('%d/%m/%Y') }}</span>{% endif %}
+                    </div>
+                    <a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">{{ 'Again' if last else 'Get' }} · €{{ '%.2f'|format(kind.cost_cents / 100) }}</a>
+                </li>
+                {% endfor %}
+                {% if not report_kinds %}
+                {% for kind_key, last in report_latest.items() if last %}
+                <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ last.kind | replace('_', ' ') | capitalize }}</a>
+                    <span class="text-muted">{{ last.date_added.strftime('%d/%m/%Y') }}</span></li>
+                {% endfor %}
+                {% endif %}
+            </ul>
+</div>
+</div>
+{% endif %}
+
+</div>{# tab-content #}
+</div>{# cp #}
 
 <!-- Mileage Modal -->
 <div class="modal fade" id="mileageModal" tabindex="-1" aria-labelledby="mileageModalLabel" aria-hidden="true">
@@ -876,23 +799,27 @@
 
 <script>
 (function () {
-    // #fuel / #schedule / #history open that tab (the fuel and schedule forms
-    // redirect back here with one), and switching tabs updates the hash.
-    var tabs = { history: 'history-tab', fuel: 'fuel-tab', schedule: 'schedule-tab' };
+    // #fuel, #schedule, #history and the rest open that tab (the fuel and
+    // schedule forms redirect back here with one), and switching tabs
+    // updates the hash.
+    var nav = document.getElementById('records');
+    var tabs = {};
+    nav.querySelectorAll('[data-bs-target]').forEach(function (button) {
+        var name = button.getAttribute('data-bs-target').slice(1);
+        tabs[name] = button;
+        button.addEventListener('shown.bs.tab', function () {
+            history.replaceState(null, '', name === 'now' ? location.pathname + location.search : '#' + name);
+        });
+    });
     function openFromHash() {
         var hash = location.hash.replace('#', '');
         if (!tabs[hash]) return;
-        bootstrap.Tab.getOrCreateInstance(document.getElementById(tabs[hash])).show();
-        document.getElementById('records').scrollIntoView({ block: 'start' });
+        bootstrap.Tab.getOrCreateInstance(tabs[hash]).show();
+        nav.scrollIntoView({ block: 'start' });
     }
     openFromHash();
     // In-page links such as "Set the service interval" (#schedule)
     window.addEventListener('hashchange', openFromHash);
-    Object.keys(tabs).forEach(function (name) {
-        document.getElementById(tabs[name]).addEventListener('shown.bs.tab', function () {
-            history.replaceState(null, '', '#' + name);
-        });
-    });
 })();
 </script>
 
@@ -1069,3 +996,4 @@
 {% endif %}
 
 {% endblock content %}
+
