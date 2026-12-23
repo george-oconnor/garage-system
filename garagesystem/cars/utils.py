@@ -648,6 +648,7 @@ def _lookup_regcheck(registration):
             'fuel_type':    _text('FuelType'),
             'engine_size':  normalize_engine_size(_text('EngineSize')),
             'transmission': _text('Transmission'),
+            'vin':          (_text('VIN') or _text('VehicleIdentificationNumber')).strip().upper(),
             'year':         data.get('RegistrationYear') or data.get('YearOfManufacture'),
             'description':  data.get('Description', ''),
         }, None, response.text
