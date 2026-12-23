@@ -166,6 +166,24 @@ The rules are the whiteboard's own (`car_due_specs`), so the two never disagree.
 
 Code: `garagesystem/reminders.py`. Tests: `tests/test_reminders.py`.
 
+## Analytics and cookie consent
+
+Google Analytics 4 is off until `GA_MEASUREMENT_ID` (`G-XXXXXXXXXX`) is set in
+`instance/config.json`. With it set:
+
+- Every page shows a cookie banner (`static/consent.js`) until the visitor picks
+  "Allow analytics" or "No thanks". Google's script is only added to the page after
+  a yes. The answer is kept for six months in a `cookie_consent` cookie, and the
+  footer's "Cookie settings" link reopens the banner. Saying no removes the `_ga` cookies.
+- A browser sending the Global Privacy Control signal isn't asked and isn't measured.
+- Google is told the route's pattern (`/cars/<int:car_id>`), not the real address,
+  plus `utm_*` tags and the referrer only when it's another site.
+- Pages reached by a secret link (password reset, email confirmation, reminder
+  unsubscribe) are never measured: see `UNMEASURED_ENDPOINTS` in `garagesystem/analytics.py`.
+  Add any new token-in-the-address route there.
+- The privacy policy's cookie and "who else is involved" sections switch wording
+  automatically.
+
 ## Registration lookups
 
 The lookup providers charge per call, so each account gets

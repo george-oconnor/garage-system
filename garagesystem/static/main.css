@@ -428,3 +428,18 @@ footer {
 .tmc-feature-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: var(--bs-primary-bg-subtle); color: var(--gs-sky-dark); font-size: 1.3rem; margin-bottom: 0.9rem; }
 .tmc-step span { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--gs-navy); color: #fff; font-weight: 700; margin-bottom: 0.8rem; }
 .tmc-plain { background: #e9f1f8; border-radius: 16px; padding: 1.75rem; }
+
+/* ── Cookie consent banner ──────────────────────────────── */
+.cookie-banner {
+    position: fixed; left: 1rem; right: 1rem; bottom: 1rem; z-index: 1080;
+    max-width: 720px; margin: 0 auto; padding: 1rem 1.25rem;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem;
+    background: var(--gs-navy); color: #fff; border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+}
+.cookie-banner[hidden] { display: none; }
+.cookie-banner-text { flex: 1 1 320px; }
+.cookie-banner-text p { margin: 0.25rem 0 0; font-size: 0.9rem; color: rgba(255, 255, 255, 0.8); }
+.cookie-banner-text a { color: #fff; }
+.cookie-banner-actions { display: flex; gap: 0.5rem; flex: 0 0 auto; }
+.cookie-banner-actions .btn { min-width: 8.5rem; }

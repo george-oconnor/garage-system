@@ -175,6 +175,11 @@ def create_app():
             'csrf_token': generate_csrf,
         }
 
+    @app.context_processor
+    def inject_analytics():
+        from garagesystem.analytics import analytics_context
+        return analytics_context()
+
     from garagesystem.main.routes import main
     from garagesystem.cars.routes import cars
     from garagesystem.events.routes import events
