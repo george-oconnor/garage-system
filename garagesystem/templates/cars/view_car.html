@@ -90,28 +90,6 @@
 <div class="cp-cols">
     <div class="cp-main">
 
-        <div class="cp-card cp-pad" style="padding-bottom: 12px">
-            <div class="cp-head">
-                <h2>Recent events</h2>
-                {% if car.event_count > 5 %}<a href="#history">All {{ car.event_count }} events</a>{% endif %}
-            </div>
-            {% for event in car.ordered_events[:5] %}
-            <a class="cp-row" href="{{ url_for('events.view_event', event_id=event.id) }}">
-                <div class="d-flex align-items-center gap-3 cp-row-main">
-                    <div class="cp-date"><p class="cp-num">{{ '%02d' | format(event.date.day) }}</p><p class="cp-src">{{ event.date.strftime('%b') }}{% if event.date.year != today.year %} {{ event.date.strftime('%y') }}{% endif %}</p></div>
-                    <div class="cp-row-main">
-                        <p class="cp-title">{{ event.title }}{% if event.event_type == 'NCT' and event.nct_result %} <span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% endif %}</p>
-                        <p class="cp-meta"><span class="cp-pill cp-pill-{{ type_pills.get(event.event_type, '') }} me-1">{{ 'Test' if event.event_type == 'NCT' else event.event_type }}</span>
-                            {% if event.garage_name %}{{ event.garage_name }}{% elif event.provider_type == 'Self' %}Done yourself{% endif %}{% if event.mileage_at_event %}{% if event.garage_name or event.provider_type == 'Self' %} · {% endif %}{{ '{:,}'.format(event.mileage_at_event) }} km{% endif %}</p>
-                    </div>
-                </div>
-                {% if event.total_cost > 0 %}<span class="cp-num fw-bold text-nowrap">€{{ '{:,.2f}'.format(event.total_cost) }}</span>{% endif %}
-            </a>
-            {% else %}
-            <p class="cp-meta py-3 mb-0">Nothing logged yet. <a href="{{ url_for('events.add_event', car_id=car.id) }}">Add the first event</a>, such as its last service or test.</p>
-            {% endfor %}
-        </div>
-
 {# ---------- Mileage & Timeline Chart ---------- #}
 {# Mileage logs that came from a service event are skipped on the graph — the event
    itself is already drawn as a triangle at the same (date, mileage).
@@ -136,7 +114,15 @@
         <div class="cp-card cp-pad">
             <div class="cp-head">
                 <h2>Mileage</h2>
-                {% if car.ordered_mileage %}<span class="cp-src">Last reading {{ day(car.ordered_mileage[0].date) }}</span>{% endif %}
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    {% if earlier_points and (_chart_logs or _chart_events or _has_purchase) %}
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="mileagePast">
+                        <label class="form-check-label cp-meta" for="mileagePast">Include previous owners</label>
+                    </div>
+                    {% endif %}
+                    {% if car.ordered_mileage %}<span class="cp-src">Last reading {{ day(car.ordered_mileage[0].date) }}</span>{% endif %}
+                </div>
             </div>
             {% if car.latest_mileage %}
             <div class="cp-stats">
@@ -187,6 +173,28 @@
             </details>
             {% endif %}
         </div>
+
+        <div class="cp-card cp-pad" style="padding-bottom: 12px">
+            <div class="cp-head">
+                <h2>Recent events</h2>
+                {% if car.event_count > 5 %}<a href="#history">All {{ car.event_count }} events</a>{% endif %}
+            </div>
+            {% for event in car.ordered_events[:5] %}
+            <a class="cp-row" href="{{ url_for('events.view_event', event_id=event.id) }}">
+                <div class="d-flex align-items-center gap-3 cp-row-main">
+                    <div class="cp-date"><p class="cp-num">{{ '%02d' | format(event.date.day) }}</p><p class="cp-src">{{ event.date.strftime('%b') }}{% if event.date.year != today.year %} {{ event.date.strftime('%y') }}{% endif %}</p></div>
+                    <div class="cp-row-main">
+                        <p class="cp-title">{{ event.title }}{% if event.event_type == 'NCT' and event.nct_result %} <span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% endif %}</p>
+                        <p class="cp-meta"><span class="cp-pill cp-pill-{{ type_pills.get(event.event_type, '') }} me-1">{{ 'Test' if event.event_type == 'NCT' else event.event_type }}</span>
+                            {% if event.garage_name %}{{ event.garage_name }}{% elif event.provider_type == 'Self' %}Done yourself{% endif %}{% if event.mileage_at_event %}{% if event.garage_name or event.provider_type == 'Self' %} · {% endif %}{{ '{:,}'.format(event.mileage_at_event) }} km{% endif %}</p>
+                    </div>
+                </div>
+                {% if event.total_cost > 0 %}<span class="cp-num fw-bold text-nowrap">€{{ '{:,.2f}'.format(event.total_cost) }}</span>{% endif %}
+            </a>
+            {% else %}
+            <p class="cp-meta py-3 mb-0">Nothing logged yet. <a href="{{ url_for('events.add_event', car_id=car.id) }}">Add the first event</a>, such as its last service or test.</p>
+            {% endfor %}
+        </div>
     </div>
 
     <div class="cp-side">
@@ -218,11 +226,29 @@
             {% endif %}
         </div>
 
-        <div class="cp-card cp-pad">
+        <div class="cp-card cp-pad" style="overflow: visible">
             <div class="cp-head"><h2>Money</h2></div>
             <div class="cp-grid2">
                 {% if car.purchase_price %}<div><p class="cp-label">Paid</p><p class="cp-num">€{{ '{:,.0f}'.format(car.purchase_price) }}</p></div>{% endif %}
-                {% if worth and worth.retail %}<div><p class="cp-label">Worth about</p><p class="cp-num">€{{ '{:,}'.format(worth.retail) }}</p></div>{% endif %}
+                {% if worth and worth.retail %}
+                <div class="cp-hint" tabindex="0" aria-describedby="worthFrom">
+                    <p class="cp-label">Worth about <i class="bi bi-info-circle"></i></p>
+                    <p class="cp-num">€{{ '{:,}'.format(worth.retail) }}</p>
+                    <div class="cp-pop" id="worthFrom" role="tooltip">
+                        <p class="cp-title mb-1">Where this comes from</p>
+                        <p class="cp-meta mb-0">{{ worth.what }}</p>
+                        {% if worth.points %}
+                        <div class="cp-scale" aria-hidden="true">{% for p in worth.points %}<span{% if p.shown %} class="cp-scale-on"{% endif %} style="left: {{ p.pct }}%"></span>{% endfor %}</div>
+                        <ul class="cp-scale-key">
+                            {% for p in worth.points | reverse %}
+                            <li{% if p.shown %} class="cp-scale-on"{% endif %}><i style="background: {{ p.colour }}"></i><span>{{ p.label }}</span><strong>€{{ '{:,}'.format(p.value | int) }}</strong></li>
+                            {% endfor %}
+                        </ul>
+                        {% endif %}
+                        <p class="cp-src mt-2">{{ day(worth.report.date_added) }} · a guide, not an offer</p>
+                    </div>
+                </div>
+                {% endif %}
                 <div><p class="cp-label">Spent on it</p><p class="cp-num">€{{ '{:,.0f}'.format(car.total_service_spend) }}</p></div>
                 {% if insights.total_cost_per_km %}<div><p class="cp-label">Per km</p><p class="cp-num">€{{ '%.2f' | format(insights.total_cost_per_km) }}</p></div>{% endif %}
             </div>
@@ -866,6 +892,8 @@
     var mileagePoints = {{ mileage_points | tojson }};
     var eventPoints = {{ event_points | tojson }};
     var purchasePoint = {{ purchase_point | tojson }};
+    // Readings from before the owner's own records (history check), shown on request.
+    var earlierPoints = {{ earlier_points | tojson }};
 
     // Narrow screens need the y-axis tick labels shortened to free up plot width.
     var isNarrow = window.matchMedia('(max-width: 576px)').matches;
@@ -927,7 +955,7 @@
         });
     }
 
-    new Chart(canvas.getContext('2d'), {
+    var chart = new Chart(canvas.getContext('2d'), {
         data: { datasets: datasets },
         options: {
             responsive: true,
@@ -946,7 +974,7 @@
             scales: {
                 x: {
                     type: 'time',
-                    time: { unit: 'month', tooltipFormat: 'dd MMM yyyy', displayFormats: { month: 'MMM yyyy' } },
+                    time: { unit: 'month', tooltipFormat: 'dd MMM yyyy', displayFormats: { month: 'MMM yyyy', year: 'yyyy' } },
                     title: { display: false }
                 },
                 y: {
@@ -968,7 +996,7 @@
                         var p = ctx.raw || {};
                         // Suppress the line-tooltip for points that are only there to
                         // hold the trend line under an event triangle or purchase star.
-                        return !(ctx.dataset.label === 'Mileage (km)' && (p.src === 'event' || p.src === 'purchase'));
+                        return p.src !== 'join' && !(ctx.dataset.label === 'Mileage (km)' && (p.src === 'event' || p.src === 'purchase'));
                     },
                     callbacks: {
                         label: function (ctx) {
@@ -980,6 +1008,9 @@
                             if (ctx.dataset.label === 'Purchase') {
                                 return ['Purchased', km];
                             }
+                            if (ctx.dataset.label === 'Previous owners') {
+                                return [p.source || 'Earlier reading', km];
+                            }
                             return km;
                         }
                     }
@@ -987,6 +1018,39 @@
             }
         }
     });
+
+    // "Include previous owners": a dashed line from the car's first reading up
+    // to where the owner's own records start.
+    var pastToggle = document.getElementById('mileagePast');
+    if (pastToggle && earlierPoints.length) {
+        var join = mileagePoints.length ? [{ x: mileagePoints[0].x, y: mileagePoints[0].y, src: 'join' }] : [];
+        var pastSet = {
+            type: 'line',
+            label: 'Previous owners',
+            data: earlierPoints.concat(join),
+            borderColor: '#7c8a9a',
+            backgroundColor: '#7c8a9a',
+            borderDash: [6, 4],
+            borderWidth: 2,
+            pointRadius: function (ctx) { return (ctx.raw || {}).src === 'join' ? 0 : 4; },
+            pointHoverRadius: function (ctx) { return (ctx.raw || {}).src === 'join' ? 0 : 6; },
+            tension: 0,
+            fill: false,
+            order: 4,
+        };
+        var showPast = function (on) {
+            var at = chart.data.datasets.indexOf(pastSet);
+            if (on && at < 0) chart.data.datasets.push(pastSet);
+            if (!on && at >= 0) chart.data.datasets.splice(at, 1);
+            chart.options.scales.x.time.unit = on ? 'year' : 'month';
+            chart.update();
+            try { localStorage.setItem('carMileagePast', on ? '1' : '0'); } catch (e) {}
+        };
+        pastToggle.addEventListener('change', function () { showPast(pastToggle.checked); });
+        var saved = null;
+        try { saved = localStorage.getItem('carMileagePast'); } catch (e) {}
+        if (saved === '1') { pastToggle.checked = true; showPast(true); }
+    }
 })();
 </script>
 {% endif %}

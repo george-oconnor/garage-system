@@ -376,3 +376,32 @@ def test_build_sheet_and_repeated_readings_are_tidied(admin, car, api):
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     assert 'As it left the factory' in page and 'Zermatt Silver</strong> when it left the factory' in page
 
+
+def test_worth_says_where_it_comes_from_and_the_chart_can_reach_back(admin, car, api):
+    from datetime import date
+    reading = {'source_of_mileage_observation': 'MOTORING WEBSITE', 'date_of_mileage_observation': '2012-03-03'}
+    rd = {'cartell_price_guide': {'retail_valuation_excellent': 7300, 'retail_valuation_good': 6400, 'retail_valuation_fair': 5550,
+                                  'trade_valuation_excellent': 5500, 'trade_valuation_good': 4600, 'trade_valuation_fair': 3700},
+          'mileage': {'mileage_data_items': [
+              {'source_of_mileage_observation': 'INITIAL READING', 'date_of_mileage_observation': '2007-06-29', 'mileage_observed': 0},
+              {**reading, 'mileage_observed': 51575, 'mileage_unit': 'miles'},
+              {**reading, 'mileage_observed': 83000, 'mileage_unit': 'kms'},
+              {**reading, 'date_of_mileage_observation': '2012-03-05', 'mileage_observed': 51575, 'mileage_unit': 'miles'},
+              {'source_of_mileage_observation': 'TRADE', 'date_of_mileage_observation': '2030-01-01', 'mileage_observed': 9},
+              {'source_of_mileage_observation': 'THIS CHECK', 'date_of_mileage_observation': '2012-06-01', 'mileage_observed': 1}]}}
+    _db.session.add(CarReport(car_id=car.id, kind='history_check', status='ready', raw_response=json.dumps(
+        {'success': True, 'result': {'report_details': {'report_summary': {}, 'report_details': rd}}})))
+    _db.session.commit()
+    points = reports.worth(car)['points']
+    assert [(p['value'], p['pct']) for p in points] == [(3700, 0.0), (4600, 25.0), (5500, 50.0), (5550, 51.4), (6400, 75.0), (7300, 100.0)]
+    assert [p['label'] for p in points if p['shown']] == ['From a dealer, good']
+    assert (points[0]['colour'], points[-1]['colour']) == ('#d92d20', '#facc15')
+    # Readings before the owner's own: one a day, km preferred to miles, nothing from this check or later
+    assert reports.earlier_readings(car, date(2026, 2, 17)) == [
+        {'x': '2007-06-29', 'y': 0, 'source': 'First registered'},
+        {'x': '2012-03-03', 'y': 83000, 'source': 'Motoring website'},
+        {'x': '2012-03-05', 'y': 83002, 'source': 'Motoring website'}]
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Where this comes from' in page and 'Trade-in, fair condition' in page and 'id="mileagePast"' in page
+    assert page.index('<h2>Mileage</h2>') < page.index('<h2>Recent events</h2>')
+

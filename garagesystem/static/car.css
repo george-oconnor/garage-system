@@ -122,3 +122,24 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
 .cp-card details > summary { margin-top: 6px; }
 .cp-narrow { max-width: 640px; margin: 0 auto; }
 @media (max-width: 575px) { .cp-band { padding: 18px 20px 22px; border-radius: 16px; } }
+
+/* ---------- "Worth about": where the figure comes from, on hover, focus or tap ---------- */
+.cp-hint { position: relative; cursor: help; }
+.cp-hint:focus-visible { outline: 2px solid var(--cp-sky); outline-offset: 6px; border-radius: 6px; }
+.cp-hint .cp-label i { font-size: .8125rem; margin-left: 2px; }
+.cp-pop { display: none; position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; width: 330px; max-width: calc(100vw - 48px);
+    background: #fff; border-radius: 14px; padding: 16px 18px; cursor: default;
+    box-shadow: 0 2px 6px rgba(0, 32, 65, .12), 0 16px 40px rgba(0, 32, 65, .2); }
+.cp-pop::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }
+.cp-hint:hover .cp-pop, .cp-hint:focus .cp-pop, .cp-hint:focus-within .cp-pop { display: block; }
+.cp-scale { position: relative; height: 10px; border-radius: 5px; margin: 18px 6px 14px;
+    background: linear-gradient(90deg, #d92d20, #f79009, #facc15); }
+.cp-scale span { position: absolute; top: -3px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: #fff;
+    box-shadow: 0 0 0 1px rgba(11, 31, 51, .55); }
+.cp-scale span.cp-scale-on { top: -6px; width: 6px; height: 22px; margin-left: -3px; background: var(--cp-ink); box-shadow: 0 0 0 2px #fff; }
+.cp-scale-key { list-style: none; margin: 0; padding: 0; font-size: .875rem; }
+.cp-scale-key li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-weight: 400; }
+.cp-scale-key li span { flex: 1; }
+.cp-scale-key li strong { font-weight: 600; }
+.cp-scale-key i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.cp-scale-key li.cp-scale-on, .cp-scale-key li.cp-scale-on strong { font-weight: 700; }

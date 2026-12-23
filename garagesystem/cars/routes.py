@@ -216,6 +216,8 @@ def view_car(car_id):
         tiles=status_tiles(car, insights, facts, url_for('events.add_event', car_id=car.id),
                            tax_estimate=tax_estimate, check_tax=check['tax_expiry'] if check else None),
         check=check, worth=reports.worth(car), today=date.today(),
+        earlier_points=reports.earlier_readings(car, car.purchase_date or min(
+            (log.date for log in car.mileage_logs), default=date.today())),
         past_years=reports.timeline_by_year(check['report']) if check else [],
         build=build if build is not None and build.status == 'ready' else None,
         built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,
