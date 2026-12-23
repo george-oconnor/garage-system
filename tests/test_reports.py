@@ -197,7 +197,7 @@ def test_refresh_updates_facts_but_not_what_the_owner_typed(admin, car, api):
     page = admin.post(f'/cars/{car.id}/reports/order/refresh', follow_redirects=True).get_data(as_text=True)
     # Straight to a page with everything the register said
     assert 'refreshed' in page and 'Everything the vehicle register holds' in page
-    for shown in ('Nissan', 'Juke', 'Red', 'Automatic', 'SJNFAAZE1U0000001', '01/01/2029', 'Owners'):
+    for shown in ('Nissan', 'Juke', 'Red', 'Automatic', 'SJNFAAZE1U0000001', '1 Jan 2029', 'Owners'):
         assert shown in page, shown
     assert 'Exported' not in page                      # the register left it empty
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)

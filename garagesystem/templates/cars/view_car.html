@@ -1,10 +1,6 @@
 {% extends "layout.html" %}
-{% block head %}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='car.css', v=static_version('car.css')) }}">
-{% endblock head %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{% block page_width %}container-fluid cp-wide{% endblock %}
 {% block content %}
 
 {% set event_type_badges = {

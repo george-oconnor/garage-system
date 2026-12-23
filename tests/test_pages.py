@@ -144,3 +144,12 @@ def test_car_page_lists_only_this_cars_jobs(client, db):
     assert 'Fix boot rattle' in jobs and 'Buy axle stands' not in jobs   # only this car's jobs
     assert 'wb-check' not in jobs                                       # no tick boxes
     assert f'/board?show={car.id}' in jobs
+
+
+def test_car_page_uses_the_whole_screen_and_other_pages_do_not(client, db):
+    car = _populated(db)
+    page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert page.count('container-fluid cp-wide') == 2 and 'container-lg' not in page   # the menu bar and the page
+    cars = client.get('/cars').get_data(as_text=True)
+    assert 'cp-wide' not in cars and cars.count('container-lg') == 2
+

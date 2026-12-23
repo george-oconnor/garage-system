@@ -19,6 +19,9 @@ from garagesystem.cars.utils import (
 from garagesystem.upkeep.forms import FuelLogForm, ScheduleForm, SCHEDULE_PRESETS
 
 cars = Blueprint('cars', __name__)
+# For the car and report pages: names stored in capitals, and dates, in ordinary words.
+cars.add_app_template_global(tidy_caps, 'nice')
+cars.add_app_template_global(reports.day_text, 'day_text')
 
 SERVICE_DEFAULT_KM = 10000
 SERVICE_DEFAULT_MONTHS = 12
@@ -216,7 +219,6 @@ def view_car(car_id):
         past_years=reports.timeline_by_year(check['report']) if check else [],
         build=build if build is not None and build.status == 'ready' else None,
         built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,
-        nice=tidy_caps,
         since_bought=since_bought if since_bought and since_bought > 0 else None,
         report_kinds=reports.KINDS.values() if reports.can_order(current_user) else (),
         report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
@@ -394,7 +396,8 @@ def view_report(car_id, report_id):
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,
         register=reports.register_sections(report) if report.kind == 'refresh' else None,
-        timeline=reports.history_timeline(report) if report.kind == 'history_check' else None,
+        past_years=reports.timeline_by_year(report) if report.kind == 'history_check' else None,
+        built=reports.build_facts(report) if report.kind == 'build_sheet' else None,
     )
 
 

@@ -411,6 +411,13 @@ def _iso(value):
         return None
 
 
+def day_text(value):
+    """A date, or a date the provider sent as text, as '29 Jun 2007'. Anything
+    else is handed back as it came."""
+    when = value if isinstance(value, date) else _iso(value)
+    return f'{when.day} {when:%b %Y}' if when else ('' if value is None else value)
+
+
 def check_summary(car):
     """The headline findings of the car's newest history check, or None:
     {'report', 'finance', 'written_off', 'mileage_wrong', 'warnings' (each
@@ -486,12 +493,13 @@ def build_facts(report):
 
     def text(key, case=None):
         value = re.sub(r'(\s*\([^)]*\))\1+', r'\1', str(result.get(key) or '')).strip()
-        return getattr(value, case)() if case and value else value
+        return getattr(value, case)() if case and value.isupper() else value   # only shouted text is recased
 
-    built = _iso(result.get('manufactured_date'))
-    rows = [('Built', f'{built.day} {built:%b %Y}' if built else ''), ('Paint', text('oem_colour_desc', 'title')),
+    rows = [('Built', day_text(result.get('manufactured_date'))), ('Delivered', day_text(result.get('delivered_date'))),
+            ('Paint', text('oem_colour_desc', 'title')),
             ('Interior', text('oem_interior_trim_desc', 'capitalize')), ('Engine', text('oem_engine_desc')),
-            ('Gearbox', text('oem_transmission_type_desc')), ('Drive', text('oem_drivetrain_desc'))]
+            ('Gearbox', text('oem_transmission_type_desc')), ('Drive', text('oem_drivetrain_desc')),
+            ('Wheels', text('oem_wheel_desc'))]
     options = [(o.get('factory_desc') or '').strip().capitalize() for o in result.get('options') or []]
     return {'rows': [r for r in rows if r[1]], 'options': [o for o in options if o],
             'paint': re.sub(r'\s*\([^)]*\)', '', text('oem_colour_desc', 'title')).strip()}
@@ -544,10 +552,7 @@ def register_sections(report):
             if kind == 'yesno':
                 value = 'Yes' if value is True else ('No' if value is False else str(value))
             elif kind == 'date':
-                try:
-                    value = date.fromisoformat(str(value)[:10]).strftime('%d/%m/%Y')
-                except ValueError:
-                    value = str(value)
+                value = day_text(value)
             elif kind == 'text':
                 value = str(value).title() if str(value).isupper() else str(value)
             elif kind == 'upper':
