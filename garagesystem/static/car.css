@@ -184,7 +184,8 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
 .pl-years { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; }
 .pl-years span { aspect-ratio: 1; border-radius: 8px; background: #edf1f5; color: #8494a6; display: flex; align-items: center; justify-content: center; font-size: .75rem; }
 .pl-years span b { font-weight: 600; }
-.pl-years span.on { background: #1f8a55; color: #fff; }
+.pl-years span.pl-t-nct, i.pl-t-nct { background: #1f8a55; color: #fff; }
+.pl-years span.pl-t-cvrt, i.pl-t-cvrt { background: #1c91d4; color: #fff; }
 .cp-year li.pl-k-sold::before, .cp-year li.pl-k-reg::before { background: #198754; }
 .cp-year li.pl-k-test::before { background: #0dcaf0; }
 .cp-year li.pl-k-tax::before { background: #6c757d; }

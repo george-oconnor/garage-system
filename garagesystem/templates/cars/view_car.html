@@ -244,17 +244,13 @@
                             {% endfor %}
                         </ul>
                         {% endif %}
-                        <p class="cp-src mt-2">{{ day(worth.report.date_added) }} · a guide, not an offer</p>
+                        <p class="cp-src mt-2">From the {{ worth.source }} · {{ day(worth.report.date_added) }}</p>
                     </div>
                 </div>
                 {% endif %}
                 <div><p class="cp-label">Spent on it</p><p class="cp-num">€{{ '{:,.0f}'.format(car.total_service_spend) }}</p></div>
                 {% if insights.total_cost_per_km %}<div><p class="cp-label">Per km</p><p class="cp-num">€{{ '%.2f' | format(insights.total_cost_per_km) }}</p></div>{% endif %}
             </div>
-            {% if worth and worth.retail %}
-            <p class="cp-src mt-3">{% if worth.trade %}Trade-in about €{{ '{:,}'.format(worth.trade) }}. {% endif %}Value from the
-                <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=worth.report.id) }}">{{ worth.source }}</a> · {{ day(worth.report.date_added) }}</p>
-            {% endif %}
         </div>
 
         {% if check %}
@@ -363,10 +359,6 @@
                         {% endfor %}
                     </tbody>
                 </table>
-            </div>
-            <div class="card-footer small text-muted">
-                Service events reset <strong>Service</strong> on their own. For the other items, tick the ones an event covered when you log it.
-                Anything due within 30 days or 1,000 km goes on the whiteboard.
             </div>
             {% else %}
             <div class="card-body text-muted small">

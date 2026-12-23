@@ -35,8 +35,13 @@ DETAILS = {
          'mileage_observed': 0, 'mileage_unit': 'kms'},
         {'source_of_mileage_observation': 'MOTORING WEBSITE', 'date_of_mileage_observation': '2012-03-03',
          'mileage_observed': 83000, 'mileage_unit': 'kms'}]},
-    'nct_details': {'nct_pass_dates_list': [{'test_date': '2015-06-07', 'interval_months': 12},
+    'nct_details': {'nct_pass_dates_list': [{'test_date': '2023-07-15', 'interval_months': 22},
+                                            {'test_date': '2015-06-07', 'interval_months': 12},
                                             {'test_date': '2014-06-16', 'interval_months': 13}]},
+    # As the provider sends it: the "due date" is really the day the pass was recorded, and the other way round.
+    'cvrt_details': {'cvrt_expiry_date': '2026-11-15', 'cvrt_timeline': [
+        {'cvrt_due_date': '2026-05-26', 'cvrt_recorded_date': '2026-11-15', 'interval_months': 12},
+        {'cvrt_due_date': '2023-12-24', 'cvrt_recorded_date': '2024-11-15', 'interval_months': None}]},
     'tax_class_changes': {'tax_class_timeline': [{'tax_class_change_date': '2013-01-07', 'vehicle_taxation_class': 'HACKNEY'},
                                                  {'tax_class_change_date': '2008-01-17', 'vehicle_taxation_class': 'PRIVATE'}]},
     'tax_dates_list': [{'tax_expiry_date': '2027-02-28', 'tax_recorded_date': '2026-03-29', 'tax_interval_months': 14}],
@@ -115,7 +120,18 @@ def test_past_life_lays_it_all_out(app, car):
     assert [k['when'] for k in life['keepers']][-1] == 'Feb 2026 to now' and life['keepers'][-1]['you']
     assert round(sum(k['width'] for k in life['keepers'])) == 100            # the bar is filled end to end
     assert [e['label'] for e in life['eras']] == ['Not on record', 'Private', 'Taxi (hackney)']
-    assert life['passes'] == 2 and [t['what'] for t in life['tests'] if t['year'] == 2015] == ['NCT']
+    assert life['passes'] == 5 and life['test_kinds'] == [('nct', 'NCT', 3), ('cvrt', 'Commercial test (CVRT)', 2)]
+    by_year = {t['year']: (t['kind'], t['what']) for t in life['tests']}
+    assert by_year[2015] == ('nct', 'NCT') and by_year[2026] == ('cvrt', 'Commercial test (CVRT)')
+    assert by_year[2023] == ('cvrt', 'NCT and Commercial test (CVRT)') and by_year[2025] == (None, '')
+    # One list, newest first; the commercial test is dated by the day it was recorded, not the day it runs out
+    assert [(t['kind'], t['date'], t['until']) for t in life['test_list']][:3] == [
+        ('cvrt', date(2026, 5, 26), date(2026, 11, 15)), ('cvrt', date(2023, 12, 24), date(2024, 11, 15)),
+        ('nct', date(2023, 7, 15), None)]
+    assert [(t['gap'], t['long']) for t in life['test_list'][2:]] == [(22, True), (12, False), (13, False)]
+    events = [(e['date'], e['what'], e['detail']) for e in reports.history_timeline(report)]
+    assert (date(2026, 5, 26), 'Passed the commercial test (CVRT)', 'valid to 15 Nov 2026') in events
+    assert not [e for e in events if e[0] == date(2026, 11, 15)]
     numbers = {n['label']: (n['big'], n['sub']) for n in life['numbers']}
     assert numbers['Price new'] == ('€60,000', 'worth about 10% of that now')
     assert numbers['Owners'][0] == '3' and '4 keepers counting the trade' in numbers['Owners'][1]
@@ -136,7 +152,10 @@ def test_car_page_shows_the_past_and_splits_the_reports(admin, car):
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     assert 'Who has had it' in page and 'bought from a garage' in page and 'Cartell doubts the sale date' in page
     assert 'How it has been used' in page and 'Taxi (hackney)' in page and 'Silver → Black' in page
-    assert 'id="lifeChart"' in page and 'Tests, year by year' in page
+    assert 'id="lifeChart"' in page and '<h2>Test history</h2>' in page
+    assert 'Pass recorded 26 May 2026 · valid to 15 Nov 2026' in page and 'Long gap' in page
+    assert 'It has both kinds because its tax class changed' in page
+    assert 'not an offer' not in page and 'Trade-in about' not in page and 'tick the ones an event covered' not in page
     assert 'Driven wheels' in page and '>4x4<' in page                      # the technical data, on the Specification tab
     owned, offered = page.index('<h2>Your reports</h2>'), page.index('Available</h2>')
     assert owned < page.index(f'/cars/{car.id}/reports/{report.id}', owned) < offered
