@@ -157,3 +157,28 @@ def test_fuel_type_from_lookup_wording():
     }
     for raw, expected in cases.items():
         assert normalize_fuel_type(raw) == expected, raw
+
+
+def test_regcheck_response_is_read_in_full(app, monkeypatch):
+    """The shape RegCheck really returns for an Irish plate (values made up)."""
+    import json
+    from xml.sax.saxutils import escape
+    from garagesystem.cars import utils
+    vehicle = {
+        'Description': 'NISSAN JUKE 1.6 HYB SV', 'RegistrationYear': '2025',
+        'MakeDescription': {'CurrentTextValue': 'NISSAN'}, 'ModelDescription': {'CurrentTextValue': 'JUKE'},
+        'Transmission': {'CurrentTextValue': ''}, 'FuelType': {'CurrentTextValue': 'PETROL/ELECTRIC'},
+        'EngineSize': {'CurrentTextValue': '1598'}, 'VIN': 'sjnfcaf16u2000000 ', 'County': 'Dublin',
+    }
+    body = ('<?xml version="1.0"?><Vehicle xmlns="http://regcheck.org.uk"><vehicleJson>'
+            + escape(json.dumps(vehicle)) + '</vehicleJson></Vehicle>')
+
+    class Reply:
+        status_code, text = 200, body
+    monkeypatch.setattr(utils.requests, 'get', lambda *a, **k: Reply())
+    app.config.update(VEHICLE_LOOKUP_USERNAME='someone')
+    with app.app_context():
+        data, error, _ = utils._lookup_regcheck('251-D-1')
+    assert error is None
+    assert data['vin'] == 'SJNFCAF16U2000000' and data['make'] == 'NISSAN' and data['colour'] == ''
+    assert utils.normalize_fuel_type(data['fuel_type']) == 'Hybrid Petrol'
