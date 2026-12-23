@@ -3,6 +3,7 @@ the life chart, who kept it, how it was taxed, its tests, and its numbers."""
 from datetime import date
 
 from garagesystem.cars import cartell, inflation, reports
+from garagesystem.cars.utils import add_months
 
 KEEPER_COLOURS = {'Private': '#1c91d4', 'Garage': '#f59e0b', 'Company': '#7c3aed', 'Unknown': '#a8b4c2'}
 TAX_COLOURS = {'Private': '#1c91d4', 'Hackney': '#f59e0b', 'Goods': '#7c3aed'}
@@ -69,10 +70,49 @@ def test_history(report, first=None):
     return found
 
 
+def _span(start, end):
+    months = round((end - start).days / 30.44)
+    length = f"about {months} month{'' if months == 1 else 's'}" if months < 24 else f'about {months / 12:.1f} years'.replace('.0 ', ' ')
+    return {'from': start.isoformat(), 'to': end.isoformat(),
+            'detail': f'{reports.day_text(start)} to {reports.day_text(end)} · {length}'}
+
+
+def gaps(report, since=None):
+    """The stretches a history check leaves uncovered, for two thin lanes
+    along the foot of the life chart: [{'label', 'colour', 'spans':
+    [{'from', 'to', 'detail'}]}], a group left out when it has none.
+
+    Untaxed: a disc lasts twelve months at most, so when one ran out more
+    than twelve months after the one before, the months in between had no
+    tax. Untested: a pass that came later than the rules allow after the
+    pass before it, from the day the car fell due to the day it passed.
+    Both are what the records show, not proof the car was on the road."""
+    details = _details(report)
+    first = reports._iso((details.get('vehicle_identity') or {}).get('first_registration_date'))
+    discs = tax_history(report, since or first or date(1900, 1, 1))['discs']
+    untaxed = []
+    for disc, before in zip(discs, discs[1:]):
+        start, end = before['expires'], add_months(disc['expires'], -12)
+        if disc['untaxed'] >= 2 and start < end and (since is None or end > since):
+            untaxed.append(_span(start, end))
+    tests = test_history(report, first)
+    untested = []
+    for test, before in zip(tests, tests[1:]):
+        if not test['long']:
+            continue
+        allowed = 24 if test['kind'] == 'nct' and first and (test['date'] - first).days < 3653 else 12
+        start = before['until'] or add_months(before['date'], allowed)
+        if start < test['date']:
+            untested.append(_span(start, test['date']))
+    found = [{'label': 'No tax on record', 'colour': '#d92d20', 'spans': untaxed[::-1]},
+             {'label': 'No test in date', 'colour': '#d97706', 'spans': untested[::-1]}]
+    return [group for group in found if group['spans']]
+
+
 def life_chart(report, own=()):
     """The car's mileage over its whole life with what happened marked on it:
     {'line': [{'x', 'y', 'source'}], 'marks': [{'label', 'colour', 'style',
-    'points': [{'x', 'y', 'what', 'detail'}]}]}. `own` adds the owner's own
+    'points': [{'x', 'y', 'what', 'detail'}]}], 'gaps': see gaps()}. `own` adds the owner's own
     readings as (date, km). Marks sit on the line at an estimated mileage."""
     line = {p['x']: p for p in reports.readings_of(report)}
     if report.mileage:
@@ -100,7 +140,7 @@ def life_chart(report, own=()):
                   for e in reversed(events) if e['kind'] == kind or (kind == 'sold' and e['kind'] == 'reg')]
         if points:
             marks.append({'label': label, 'colour': colour, 'style': style, 'points': points})
-    return {'line': line, 'marks': marks}
+    return {'line': line, 'marks': marks, 'gaps': gaps(report, anchors[0][0] if anchors else None)}
 
 
 def past_life(car, report, worth=None, today=None):

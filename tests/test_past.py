@@ -326,6 +326,41 @@ def test_specification_and_past_life_show_more_of_the_check(admin, car):
     assert '<h2>Tax history</h2>' in page and 'Taxed to 28 Feb 2027' in page
     # One test date on the card: the one the car takes now. The other sits behind the "?".
     assert '>NCT due<' not in page and 'Commercial test (CVRT) expires' not in page
-    assert page.count('>Test due') == 1
+    assert sum(page.count(label) for label in ('>Test due', '>Last test valid to', '>Test ran out')) == 1
     # The fact cards from the report page fill the side of the Past life tab too.
     assert page.index('How it has been used') < page.index('<h2>Identity and owners</h2>') < page.index('<h2>Mileage readings</h2>')
+
+
+def test_untaxed_and_untested_stretches_for_the_life_chart():
+    report = _Stub({
+        'vehicle_identity': {'first_registration_date': '2007-06-29'},
+        'tax_dates_list': [
+            {'tax_expiry_date': '2024-12-31', 'tax_recorded_date': '2024-01-07', 'tax_interval_months': 21},
+            {'tax_expiry_date': '2023-03-31', 'tax_recorded_date': '2023-01-08', 'tax_interval_months': 4},
+            {'tax_expiry_date': '2022-11-30', 'tax_recorded_date': '2022-10-02', 'tax_interval_months': 12}],
+        'nct_details': {'nct_pass_dates_list': [{'test_date': '2023-07-15', 'interval_months': 22},
+                                                {'test_date': '2021-09-02', 'interval_months': 12}]}})
+    found = {g['label']: g for g in past.gaps(report)}
+    # Tax ran out in March 2023 and the next disc covers 2024: nine months with none.
+    assert found['No tax on record']['spans'] == [
+        {'from': '2023-03-31', 'to': '2023-12-31', 'detail': '31 Mar 2023 to 31 Dec 2023 · about 9 months'}]
+    # A yearly test passed 22 months after the last: out of test from a year after that one.
+    assert found['No test in date']['spans'] == [
+        {'from': '2022-09-02', 'to': '2023-07-15', 'detail': '2 Sep 2022 to 15 Jul 2023 · about 10 months'}]
+    assert past.gaps(_Stub({'tax_dates_list': [{'tax_expiry_date': '2024-12-31', 'tax_interval_months': 12}]})) == []
+
+
+def test_a_test_date_that_has_passed_is_not_called_due(app):
+    from flask import render_template
+    def card(due, state, **more):
+        d = {'cvrt_details': {'cvrt_expiry_date': due}, 'tax_details': {'vehicle_taxation_class': 'GOODS'},
+             'vehicle_status': {'roadworthiness_test_status': state}}
+        with app.test_request_context():
+            return render_template('cars/_check_facts.html', d=d, **more)
+    assert '>Test due</p>' in card('2099-01-01', 'CURRENT')
+    late = card('2020-01-01', 'EXPIRED')
+    assert '>Test ran out</p>' in late and 'cp-value cp-warn' in late
+    # Listed as current after its newest date: the date is behind, and the "?" says so.
+    behind = card('2020-01-01', 'CURRENT', insights={'nct': {'basis_date': date(2020, 3, 1)}})
+    assert '>Last test valid to <button' in behind and 'has most likely not reached those records yet' in behind
+    assert 'You logged one on 1 Mar 2020.' in behind and 'cp-warn' not in behind
