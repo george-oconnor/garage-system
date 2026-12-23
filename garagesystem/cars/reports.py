@@ -36,27 +36,27 @@ class Kind:
 
 
 KINDS = {k.key: k for k in (
-    Kind('refresh', 'Register details',
+    Kind('refresh', 'Register Details',
          "The car's record on the vehicle register today: colour, NCT due date, owners, import status, power and "
          'CO₂. Fills in any of your own details you left blank.',
          18, '/cartell/vehicleidentity/', 'reg'),
     Kind('valuation', 'Valuation',
          'What the car is worth today at its current mileage, to buy from a dealer and to trade in.',
          84, '/brego/ireland/valuationfromvrm/v2', 'reg', True),
-    Kind('forecast', 'Valuation with forecast',
+    Kind('forecast', 'Valuation with Forecast',
          "Today's value and what it is expected to be worth in a year, at the rate you drive.",
          114, '/brego/ireland/currentandfuturevaluationsfromvrm/v2', 'reg', True),
-    Kind('schedule', "Manufacturer's service schedule",
+    Kind('schedule', "Manufacturer's Service Schedule",
          'What the maker says to service and when, with the jobs and parts for each. Can be added to the '
          "car's schedule.",
          210, '/oneauto/oeserviceschedulefromvin/v2', 'vin'),
-    Kind('dealer_history', 'Dealer service history',
+    Kind('dealer_history', 'Dealer Service History',
          "Services recorded on the manufacturer's system by main dealers. Can be added to the car's events.",
          300, '/oneauto/oeservicehistoryfromvin/v2', 'vin'),
-    Kind('build_sheet', 'Factory build sheet',
+    Kind('build_sheet', 'Factory Build Sheet',
          'How the car left the factory: paint, trim, engine and every option fitted.',
          195, '/oneauto/oebuildsheeteuropefromvin/v2', 'vin'),
-    Kind('history_check', 'History check',
+    Kind('history_check', 'History Check',
          'Cartell history check: outstanding finance, write-offs, mileage readings, owners, NCT and tax history.',
          1440, '/cartell/vehiclehistorycheck/', 'reg', True),
 )}

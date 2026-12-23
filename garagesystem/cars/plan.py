@@ -131,7 +131,7 @@ def schedule_view(car, insights, schedule, check_tax=None, today=None):
         if renewal:
             things.append(_thing(renewal['expiry_date'], name, 'renewal', today, overdue=renewal['expired']))
     if not insights.get('motor_tax') and isinstance(check_tax, date):
-        things.append(_thing(check_tax, 'Motor tax runs out', 'renewal', today, detail='from the history check'))
+        things.append(_thing(check_tax, 'Motor tax runs out', 'renewal', today))
     things.sort(key=lambda t: t['date'])
 
     horizon = add_months(today.replace(day=1), 12)

@@ -81,7 +81,7 @@ def cars_list():
     totals = {'attention': sum(g['attention'] for g in garage), 'jobs': sum(g['jobs'] for g in garage),
               'spent': sum(car.total_service_spend for car in all_cars),
               'km': sum(car.latest_mileage or 0 for car in all_cars)}
-    return render_template('cars/cars_list.html', title='Your garage', cars=all_cars, garage=garage, totals=totals,
+    return render_template('cars/cars_list.html', title='Your Garage', cars=all_cars, garage=garage, totals=totals,
                            today=date.today())
 
 

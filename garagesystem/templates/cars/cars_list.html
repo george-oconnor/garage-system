@@ -5,7 +5,7 @@
 
 <section class="cp-hero gp-hero">
     <div class="cp-hero-main">
-        <h1>Your garage</h1>
+        <h1>Your Garage</h1>
         <p class="cp-band-sub">
             {% if cars %}{{ cars | length }} car{{ '' if cars | length == 1 else 's' }}{% if totals.km %} · {{ '{:,}'.format(totals.km) }} km between them{% endif %}
             {% else %}Nothing parked here yet{% endif %}

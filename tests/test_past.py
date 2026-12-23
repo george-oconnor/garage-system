@@ -187,7 +187,8 @@ def test_car_page_shows_the_past_and_splits_the_reports(admin, car):
     assert owned < page.index(f'/cars/{car.id}/reports/{report.id}', owned) < offered
     assert '3 owners · no finance owed · never written off' in page
     assert 'You have one from' in page and 'Get it again' in page
-    assert 'Register details' in page and 'Refresh car details' not in page and 'Only you can change these' not in page
+    assert 'Register Details' in page and 'Refresh car details' not in page and 'not something you entered' not in page
+    assert 'Last check ' in page and 'For this model, from the history check' not in page and 'Refresh car details' not in page and 'Only you can change these' not in page
 
 
 def test_history_check_page_shows_everything(admin, car):

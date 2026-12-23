@@ -323,7 +323,7 @@ def test_register_details_sit_apart_from_your_own(admin, car, api):
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     yours, register = page.index('Your details'), page.index('From the register')
     assert yours < page.index('Mileage now') < register < page.index('>Owners<')
-    assert 'not something you entered' in page and '(you have Burgundy)' in page
+    assert 'Last check ' in page and '(you have Burgundy)' in page
 
 
 def test_car_page_puts_the_check_and_the_past_in_their_own_places(admin, car, api):
