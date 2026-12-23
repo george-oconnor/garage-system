@@ -22,11 +22,25 @@
                   ('Recovered category', wo.recovered_category)]) }}
     </div>
     <div class="cp-card cp-pad"><div class="cp-head"><h2>Tests and tax</h2></div>
-        {{ facts([('NCT due', day_text(nct.nct_due_date)), ('Test status', (status.roadworthiness_test_status or '') | capitalize),
-                  ('Taxed', yes(status.is_taxed)),
-                  ('Commercial test (CVRT) expires', day_text((d.cvrt_details or {}).cvrt_expiry_date)), ('Tax expires', day_text(tax.tax_expiry_date)),
-                  ('Annual tax', ('€%d' % tax.annual_tax_euro) if tax.annual_tax_euro is number else none),
-                  ('Tax class', (tax.vehicle_taxation_class or status.vehicle_taxation_class_desc or '') | capitalize)]) }}
+        {# One test date: the commercial test for a goods vehicle, the NCT for a private car. Where
+           the check holds both, the other one is behind the "?". #}
+        {% set class = (tax.vehicle_taxation_class or status.vehicle_taxation_class_desc or '') %}
+        {% set nct_due = nct.nct_due_date %}{% set cvrt_due = (d.cvrt_details or {}).cvrt_expiry_date %}
+        {% set goods = 'goods' in class | lower or 'commercial' in class | lower %}
+        {% set commercial = cvrt_due and (goods or not nct_due or (not class and cvrt_due > nct_due)) %}
+        {% set due = cvrt_due if commercial else nct_due %}{% set other = nct_due if commercial else cvrt_due %}
+        <div class="cp-facts">
+            {% if due %}
+            <div><p class="cp-label">Test due{% if other and other != due %} <button type="button" class="pl-q" aria-label="About the other test date" data-tip="{% if commercial %}This is the commercial test (CVRT){{ ', which the car takes because it is taxed as ' ~ class | lower if goods }}. The check also holds an NCT date of {{ day_text(other) }}, from when it was tested as a private car.{% else %}This is the NCT{{ ', which the car takes because it is taxed as ' ~ class | lower if class }}. The check also holds a commercial test (CVRT) date of {{ day_text(other) }}, from when it was tested as a goods vehicle.{% endif %}">?</button>{% endif %}</p>
+                <p class="cp-value">{{ day_text(due) }}</p><p class="cp-meta">{{ 'Commercial test (CVRT)' if commercial else 'NCT' }}</p></div>
+            {% endif %}
+            {% for label, value in [('Test status', (status.roadworthiness_test_status or '') | capitalize), ('Taxed', yes(status.is_taxed)),
+                                    ('Tax expires', day_text(tax.tax_expiry_date)),
+                                    ('Annual tax', ('€%d' % tax.annual_tax_euro) if tax.annual_tax_euro is number else none),
+                                    ('Tax class', class | capitalize)] if value is not none and value != '' %}
+            <div><p class="cp-label">{{ label }}</p><p class="cp-value">{{ value }}</p></div>
+            {% endfor %}
+        </div>
     </div>
     <div class="cp-card cp-pad" style="padding-bottom: 12px"><div class="cp-head"><h2>Mileage readings</h2></div>
         {% for m in mil.mileage_data_items or [] %}

@@ -163,12 +163,10 @@ def past_life(car, report, worth=None, today=None):
         numbers.append({'label': 'Age', 'big': _length(first, today), 'sub': f'first registered {reports.day_text(first)}'})
     new_price = ((details.get('import_export_data') or {}).get('irish_data') or {}).get('mrrp')
     if isinstance(new_price, (int, float)) and new_price > 0:
-        # In today's money where the year is known, and the car's worth as a share of that.
+        # In today's money, where the year is known.
         today_price = inflation.todays_money(new_price, first.year) if first else None
-        against = today_price or new_price
-        sub = [f"€{round(today_price, -2):,.0f} in today's money" if today_price else '',
-               f"worth about {round(worth['retail'] / against * 100)}% of that now" if worth and worth.get('retail') else '']
-        numbers.append({'label': 'Price new', 'big': f'€{new_price:,.0f}', 'sub': ' · '.join(x for x in sub if x)})
+        numbers.append({'label': 'Price new', 'big': f'€{new_price:,.0f}',
+                        'sub': f"€{round(today_price, -2):,.0f} in today's money" if today_price else ''})
     if first and car.latest_mileage and (today - first).days > 365:
         numbers.append({'label': 'Over its life', 'big': f'{round(car.latest_mileage / ((today - first).days / 365.25)):,} km',
                         'sub': 'a year, on average'})
@@ -176,9 +174,9 @@ def past_life(car, report, worth=None, today=None):
     owners = identity.get('number_owners')
     if isinstance(owners, int):
         usual = guide.get('average_previous_owners')
-        sub = [f'{len(keepers)} keepers counting the trade' if len(keepers) > owners else '',
-               f'others like it average {usual + 1:.0f}' if isinstance(usual, (int, float)) else '']
-        numbers.append({'label': 'Owners', 'big': str(owners), 'sub': ' · '.join(x for x in sub if x)})
+        numbers.append({'label': 'Owners', 'big': str(owners),
+                        'sub': (f'Average across others like it is {usual + 1:.0f} owners'
+                                if isinstance(usual, (int, float)) else '')})
     if isinstance(guide.get('vehicle_parc_qty'), int):
         numbers.append({'label': 'Still on the road', 'big': str(guide['vehicle_parc_qty']), 'sub': 'like it in Ireland'})
 

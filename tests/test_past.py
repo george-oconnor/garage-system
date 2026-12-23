@@ -166,8 +166,8 @@ def test_past_life_lays_it_all_out(app, car):
     assert not [e for e in events if e[0] == date(2026, 11, 15)]
     numbers = {n['label']: (n['big'], n['sub']) for n in life['numbers']}
     # €60,000 in 2007 is €76,900 at 2025 prices, and the car's worth is set against that.
-    assert numbers['Price new'] == ('€60,000', "€76,900 in today's money · worth about 8% of that now")
-    assert numbers['Owners'][0] == '3' and '4 keepers counting the trade' in numbers['Owners'][1]
+    assert numbers['Price new'] == ('€60,000', "€76,900 in today's money")
+    assert numbers['Owners'] == ('3', 'Average across others like it is 7 owners')
     assert numbers['Still on the road'][0] == '29'
     assert life['similar'][0]['url'] == ''                                  # only https links are followed
 
@@ -324,5 +324,8 @@ def test_specification_and_past_life_show_more_of_the_check(admin, car):
     assert '<h2>Standard equipment</h2>' in page and '>Start/Stop<' in page and 'Options fitted to your car are not listed' in page
     assert '272 bhp at 4,000 rpm' in page and 'Engine and gearbox' in page
     assert '<h2>Tax history</h2>' in page and 'Taxed to 28 Feb 2027' in page
+    # One test date on the card: the one the car takes now. The other sits behind the "?".
+    assert '>NCT due<' not in page and 'Commercial test (CVRT) expires' not in page
+    assert page.count('>Test due') == 1
     # The fact cards from the report page fill the side of the Past life tab too.
     assert page.index('How it has been used') < page.index('<h2>Identity and owners</h2>') < page.index('<h2>Mileage readings</h2>')
