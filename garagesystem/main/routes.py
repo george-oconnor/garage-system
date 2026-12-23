@@ -86,7 +86,11 @@ def legal_details():
 def robots():
     """Search engines may index the public pages and nothing else."""
     from garagesystem.seo import robots_txt
-    return current_app.response_class(robots_txt(), mimetype='text/plain')
+    response = current_app.response_class(robots_txt(), mimetype='text/plain')
+    # Cloudflare caches .txt files for hours by default, which left a stale
+    # copy in front of crawlers after a change. Keep it to five minutes.
+    response.headers['Cache-Control'] = 'public, max-age=300'
+    return response
 
 
 @main.route('/sitemap.xml')

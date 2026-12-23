@@ -66,6 +66,7 @@ def test_robots_allows_only_public_pages_and_names_the_sitemap(app, anon):
     assert 'Allow: /$' in body and 'Allow: /privacy' in body and 'Allow: /login' in body
     assert 'Allow: /register' not in body and 'Disallow: /\n' in body
     assert 'Sitemap: https://cars.example/sitemap.xml' in body
+    assert anon.get('/robots.txt').headers['Cache-Control'] == 'public, max-age=300'
     app.config['REGISTRATION_OPEN'] = True
     assert 'Allow: /register' in anon.get('/robots.txt').get_data(as_text=True)
     app.config['SYSTEM'] = 'DEVELOPMENT'
