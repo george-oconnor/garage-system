@@ -18,6 +18,9 @@ def _details(report):
     return (report.result.get('report_details') or {}).get('report_details') or {}
 
 
+details_of = _details      # the plain details of a check, for the templates
+
+
 def _length(start, end):
     days = (end - start).days
     if days < 60:
@@ -197,12 +200,40 @@ def past_life(car, report, worth=None, today=None):
         'similar': [listing(i, 'last_seen_date') for i in details.get('similar_listings_list') or [] if isinstance(i, dict)],
         'has_page': bool(cartell.tables(report)), 'flagged': cartell.flagged(report),
         'notes': cartell.explained(report, first),
+        'tax': tax_history(report, begin, today),
+        'tax_now': details.get('tax_details') or {},
     }
+
+
+MPG_PER_L100 = 282.481     # miles per imperial gallon = 282.481 / (litres per 100 km)
+
+
+def _plain(value):
+    return '' if value is None or str(value).strip().upper() in ('', 'N/A') else str(value).strip()
+
+
+def fuel_economy(report):
+    """Official fuel figures from Cartell's page: [(cycle, litres per 100 km,
+    miles per gallon)]. Cartell prints "N/A" for mpg; it is worked out here."""
+    found = []
+    for table in cartell.tables(report, 'Environmental'):
+        columns = [c.lower().replace(' ', '') for c in table['columns']]
+        if 'l/100km' not in columns:
+            continue
+        for row in table['rows']:
+            try:
+                litres = float(row[columns.index('l/100km')])
+            except (ValueError, IndexError):
+                continue
+            if litres > 0:
+                found.append((row[0].capitalize(), litres, round(MPG_PER_L100 / litres, 1)))
+    return found
 
 
 def technical(report):
     """The technical data a history check carries, for the Specification tab:
-    [(heading, [(label, value)])], empty values left out."""
+    [(heading, [(label, value)])], empty values left out. It describes the
+    model, not this one car."""
     details = _details(report)
     perf, tech = details.get('performance_data') or {}, details.get('technical_data') or {}
     size, tyres = details.get('dimension_capacities_data') or {}, details.get('wheel_tyre_data') or {}
@@ -210,33 +241,135 @@ def technical(report):
     def unit(value, suffix):
         return f'{value:,} {suffix}' if isinstance(value, (int, float)) else ''
 
-    def at_rpm(value, suffix, rpm):
-        return unit(value, suffix) + (f' at {rpm:,} rpm' if unit(value, suffix) and isinstance(rpm, (int, float)) else '')
+    def both(value, suffix, other, other_suffix, rpm=None):
+        text = unit(value, suffix)
+        if text and isinstance(other, (int, float)):
+            text += f' ({other:,} {other_suffix})'
+        return text + (f' at {rpm:,} rpm' if text and isinstance(rpm, (int, float)) else '')
+
+    def pair(first, second):
+        return ' · '.join(str(x) for x in (first, second) if x)
 
     cylinders = ' '.join(str(x) for x in (tech.get('cylinder_arrangement'), tech.get('number_cylinders')) if x)
-    front, rear = tyres.get('tyre_size_front'), tyres.get('tyre_size_rear')
     sections = [
-        ('Engine and drive', [
-            ('Engine code', tech.get('engine_code')), ('Cylinders', cylinders), ('Valve gear', tech.get('valve_gear')),
-            ('Aspiration', tech.get('aspiration')), ('Fuel delivery', tech.get('fuel_delivery')),
-            ('Power', at_rpm(perf.get('power_bhp'), 'bhp', perf.get('power_rpm'))),
-            ('Torque', at_rpm(perf.get('torque_nm'), 'Nm', perf.get('torque_rpm'))),
-            ('Top speed', unit(perf.get('max_speed_kmh'), 'km/h')),
+        ('Performance', [
+            ('Power', both(perf.get('power_bhp'), 'bhp', perf.get('power_kw'), 'kW', perf.get('power_rpm'))),
+            ('Torque', both(perf.get('torque_nm'), 'Nm', perf.get('torque_lbft'), 'lb ft', perf.get('torque_rpm'))),
+            ('Top speed', both(perf.get('max_speed_kmh'), 'km/h', perf.get('max_speed_mph'), 'mph')),
             ('0 to 100 km/h', unit(perf.get('acceleration_0to62_mph_seconds'), 'seconds')),
-            ('Gears', tech.get('number_gears')), ('Driven wheels', perf.get('driving_axle')),
-            ('Particulate filter', {True: 'Yes', False: 'No'}.get(tech.get('has_diesel_particulate_filter'), '')),
+            ('Driven wheels', perf.get('driving_axle')), ('Drive type', perf.get('drive_type_desc')),
         ]),
-        ('Size, wheels and tyres', [
+        ('Engine and gearbox', [
+            ('Engine code', tech.get('engine_code')), ('Cylinders', cylinders),
+            ('Valves per cylinder', tech.get('valves_per_cylinder')), ('Valve gear', tech.get('valve_gear')),
+            ('Bore', unit(tech.get('engine_bore_mm'), 'mm')), ('Stroke', unit(tech.get('engine_stroke_mm'), 'mm')),
+            ('Aspiration', tech.get('aspiration')), ('Fuel system', tech.get('fuel_delivery')),
+            ('Particulate filter', {True: 'Yes', False: 'No'}.get(tech.get('has_diesel_particulate_filter'), '')),
+            ('Gears', tech.get('number_gears')),
+        ]),
+        ('Fuel economy', [(cycle, f'{litres:g} L/100km ({mpg:g} mpg)') for cycle, litres, mpg in fuel_economy(report)]),
+        ('Size and capacity', [
             ('Length', unit(size.get('vehicle_length_mm'), 'mm')), ('Width', unit(size.get('vehicle_width_mm'), 'mm')),
             ('Height', unit(size.get('vehicle_height_mm'), 'mm')), ('Fuel tank', unit(size.get('fuel_capacity_litres'), 'litres')),
             ('Boot', unit(size.get('bootspace_litres'), 'litres')),
-            ('Tyres', front if front == rear else ' / '.join(x for x in (front, rear) if x)),
-            ('Tyre type', tyres.get('tyre_type_front')), ('Rims', tyres.get('rim_size_front_inch')),
-            ('Wheels', tyres.get('wheel_type_front')),
+            ('Head room, front', unit(size.get('head_room_front_mm'), 'mm')), ('Head room, rear', unit(size.get('head_room_rear_mm'), 'mm')),
+            ('Hip room, front', unit(size.get('hip_room_front_mm'), 'mm')), ('Hip room, rear', unit(size.get('hip_room_rear_mm'), 'mm')),
+            ('Shoulder room, front', unit(size.get('shoulder_room_front_mm'), 'mm')),
+            ('Shoulder room, rear', unit(size.get('shoulder_room_rear_mm'), 'mm')),
+        ]),
+        ('Wheels and tyres', [
+            ('Front tyres', pair(tyres.get('tyre_size_front'), tyres.get('tyre_type_front'))),
+            ('Rear tyres', pair(tyres.get('tyre_size_rear'), tyres.get('tyre_type_rear'))),
+            ('Front wheels', pair(tyres.get('rim_size_front_inch'), tyres.get('wheel_type_front'))),
+            ('Rear wheels', pair(tyres.get('rim_size_rear_inch'), tyres.get('wheel_type_rear'))),
         ]),
     ]
     return [(heading, [(label, value) for label, value in rows if value not in (None, '')]) for heading, rows in sections
             if any(value not in (None, '') for _, value in rows)]
+
+
+def equipment(report):
+    """What the model came with as standard, as the history check lists it:
+    [(heading, [(item, value)])]. Options fitted to this one car are not in
+    it, which is why it can disagree with the car."""
+    details = _details(report)
+    groups = (('Equipment', 'equipment_data_list'), ('Lights and brakes', 'lights_brakes_data_list'),
+              ('Safety and comfort', 'safety_comfort_data'))
+    found = []
+    for heading, key in groups:
+        rows = [(str(i.get('item')), _plain(i.get('item_value'))) for i in details.get(key) or []
+                if isinstance(i, dict) and i.get('item')]
+        rows = [(item, value) for item, value in rows if value]
+        if rows:
+            found.append((heading, rows))
+    return found
+
+
+def tax_history(report, begin, today=None):
+    """Motor tax on record, for a card like the test history:
+    {'discs': [{'expires', 'recorded', 'gap' (months since the disc before
+    ran out), 'long'}] newest first, 'years': [{'year', 'months', 'state'
+    ('full', 'part' or 'none')}], 'gaps'}.
+
+    The gap is counted from one expiry to the next, as Cartell does: tax can
+    be paid late and still cover the time since the last disc, so the day it
+    was recorded says nothing about a gap. A disc lasts twelve months at
+    most, so anything over that between expiries went untaxed."""
+    today = today or date.today()
+    discs = []
+    for disc in _details(report).get('tax_dates_list') or []:
+        expires = reports._iso((disc or {}).get('tax_expiry_date'))
+        if expires is None:
+            continue
+        gap = disc.get('tax_interval_months')
+        discs.append({'expires': expires, 'recorded': reports._iso(disc.get('tax_recorded_date')),
+                      'gap': gap if isinstance(gap, (int, float)) else None})
+    discs.sort(key=lambda d: d['expires'], reverse=True)
+    covered = set()
+    for disc, before in zip(discs, discs[1:] + [None]):
+        if before is None:
+            disc['gap'] = None          # nothing earlier to measure from
+        elif disc['gap'] is None:
+            disc['gap'] = round((disc['expires'] - before['expires']).days / 30.44)
+        disc['long'] = bool(disc['gap'] and disc['gap'] > 12 + 3)
+        disc['untaxed'] = max(0, int(disc['gap']) - 12) if disc['gap'] else 0
+        year, month = disc['expires'].year, disc['expires'].month
+        for _ in range(int(min(disc['gap'] or 12, 12))):
+            if (year, month) >= (begin.year, begin.month):
+                covered.add((year, month))
+            year, month = (year, month - 1) if month > 1 else (year - 1, 12)
+    years = []
+    for year in range(begin.year, today.year + 1):
+        possible = [m for m in range(1, 13) if (begin.year, begin.month) <= (year, m)]
+        months = sum((year, m) in covered for m in possible)
+        years.append({'year': year, 'months': months,
+                      'state': 'none' if not months else 'full' if months == len(possible) else 'part'})
+    return {'discs': discs, 'years': years, 'gaps': sum(d['long'] for d in discs)}
+
+
+def _tidy(tables):
+    """Cartell's tables, made readable: mpg worked out where it prints
+    "N/A" beside a litres figure, and a run of small tables that share their
+    columns (its timeline has one per year) joined into one table with a
+    heading row for each."""
+    tidied = []
+    for table in tables:
+        table = dict(table, rows=[list(row) for row in table['rows']])
+        columns = [c.lower().replace(' ', '') for c in table['columns']]
+        if 'mpg' in columns and 'l/100km' in columns:
+            for row in table['rows']:
+                try:
+                    litres = float(row[columns.index('l/100km')])
+                except (ValueError, IndexError):
+                    continue
+                if litres > 0 and not _plain(row[columns.index('mpg')]):
+                    row[columns.index('mpg')] = f'{MPG_PER_L100 / litres:.1f}'
+        tidied.append(table)
+    shared = tidied[0]['columns'] if tidied else []
+    if len(tidied) >= 3 and shared and all(t['columns'] == shared for t in tidied):
+        return [{'title': '', 'columns': shared, 'rows': [], 'flags': [],
+                 'groups': [{'title': t['title'], 'rows': t['rows'], 'flags': t['flags']} for t in tidied]}]
+    return tidied
 
 
 def everything(report):
@@ -245,7 +378,7 @@ def everything(report):
     when we have read it; otherwise the lists in the answer we were sent."""
     page = cartell.chapters(report)
     if page:
-        return page
+        return [(chapter, _tidy(tables)) for chapter, tables in page]
     details = _details(report)
 
     def table(title, columns, rows):

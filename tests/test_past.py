@@ -268,3 +268,61 @@ def test_old_prices_in_todays_money():
     assert round(inflation.todays_money(60000, 2007)) == 76850
     assert inflation.todays_money(60000, inflation.LATEST) is None and inflation.todays_money(60000, 1950) is None
     assert inflation.todays_money(None, 2007) is None
+
+
+class _Stub:
+    """A report with just an answer, for the helpers that only read it."""
+    def __init__(self, details=None, tables=None):
+        self.kind, self.status = 'history_check', 'ready'
+        self.result = {'report_details': {'report_details': details or {}}, 'cartell_page': {'tables': tables or []}}
+
+
+def _table(chapter, title, columns, rows, flags=()):
+    return {'chapter': chapter, 'title': title, 'columns': columns, 'rows': rows, 'flags': [list(f) for f in flags]}
+
+
+def test_an_unknown_keeper_is_who_the_next_sale_says_sold_it():
+    report = _Stub(tables=[
+        _table('Owner History', 'Sale History', ['Date of Sale', 'Held', 'Date Recorded'], [
+            ['01-03-2012', '1 Month', '05-03-2012'], ['18-01-2008', '49 Months', '01-02-2008'], ['29-06-2007', '6 Months', '04-07-2007']]),
+        _table('Owner History', 'Sale Type History', ['Sale Type', 'Date Recorded'], [
+            ['Private to Garage', '05-03-2012'], ['Unknown', '01-02-2008'], ['Unknown', '04-07-2007']])])
+    keepers = cartell.keepers(report)
+    # The garage bought it from a private owner, so the keeper before it was one. The first stays unknown.
+    assert [(k['type'], k['inferred']) for k in keepers] == [('Unknown', False), ('Private', True), ('Garage', False)]
+
+
+def test_tax_history_counts_gaps_between_expiries():
+    report = _Stub({'tax_dates_list': [
+        {'tax_expiry_date': '2024-12-31', 'tax_recorded_date': '2024-01-07', 'tax_interval_months': 21},
+        {'tax_expiry_date': '2023-03-31', 'tax_recorded_date': '2023-01-08', 'tax_interval_months': 4},
+        {'tax_expiry_date': '2022-11-30', 'tax_recorded_date': '2022-10-02', 'tax_interval_months': 99}]})
+    tax = past.tax_history(report, date(2022, 1, 1), date(2025, 6, 1))
+    assert [(d['gap'], d['long'], d['untaxed']) for d in tax['discs']] == [(21, True, 9), (4, False, 0), (None, False, 0)]
+    assert [(y['year'], y['months'], y['state']) for y in tax['years']] == [
+        (2022, 12, 'full'), (2023, 3, 'part'), (2024, 12, 'full'), (2025, 0, 'none')]
+    assert tax['gaps'] == 1
+
+
+def test_full_report_tables_are_made_readable():
+    fuel = _table('Environmental', 'Fuel Efficiency', ['', 'MPG', 'L / 100KM'], [['Urban', 'N/A', '14.7'], ['Combined', 'N/A', '11.1']])
+    years = [_table('Timeline', str(y), ['Activity', 'Value', 'Date Recorded'], [['Vehicle Sold', f'01-01-{y}', f'02-01-{y}']])
+             for y in (2026, 2025, 2024)]
+    report = _Stub(tables=[fuel] + years)
+    chapters = dict(past.everything(report))
+    assert chapters['Environmental'][0]['rows'] == [['Urban', '19.2', '14.7'], ['Combined', '25.4', '11.1']]   # mpg worked out
+    assert fuel['rows'][0][1] == 'N/A'                                                  # the stored answer is untouched
+    [timeline] = chapters['Timeline']                                                   # one table, a heading row per year
+    assert [g['title'] for g in timeline['groups']] == ['2026', '2025', '2024'] and timeline['columns'][0] == 'Activity'
+    assert past.fuel_economy(report) == [('Urban', 14.7, 19.2), ('Combined', 11.1, 25.4)]
+    assert ('Fuel economy', [('Urban', '14.7 L/100km (19.2 mpg)'), ('Combined', '11.1 L/100km (25.4 mpg)')]) in past.technical(report)
+
+
+def test_specification_and_past_life_show_more_of_the_check(admin, car):
+    _check(car)
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert '<h2>Standard equipment</h2>' in page and '>Start/Stop<' in page and 'Options fitted to your car are not listed' in page
+    assert '272 bhp at 4,000 rpm' in page and 'Engine and gearbox' in page
+    assert '<h2>Tax history</h2>' in page and 'Taxed to 28 Feb 2027' in page
+    # The fact cards from the report page fill the side of the Past life tab too.
+    assert page.index('How it has been used') < page.index('<h2>Identity and owners</h2>') < page.index('<h2>Mileage readings</h2>')

@@ -234,6 +234,8 @@ def view_car(car_id):
         past=past.past_life(car, check['report'], worth) if check else None,
         life=past.life_chart(check['report'], [(log.date, log.mileage) for log in car.mileage_logs]) if check else None,
         tech=past.technical(check['report']) if check else [],
+        equipment=past.equipment(check['report']) if check else [],
+        check_details=past.details_of(check['report']) if check else {},
         my_reports=[(r, reports.KINDS[r.kind], reports.headline(r)) for r in car.reports
                     if r.kind in reports.KINDS and r.status != 'pending'],
         earlier_points=reports.earlier_readings(car, car.purchase_date or min(
