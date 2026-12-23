@@ -9,11 +9,21 @@
         <div class="card-header"><h5 class="mb-0"><i class="bi bi-person me-2"></i>Your details</h5></div>
         <div class="card-body">
             <dl class="row mb-0">
-                <dt class="col-sm-4">Username</dt><dd class="col-sm-8">{{ current_user.username }}</dd>
-                <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ current_user.email }}</dd>
+                <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ current_user.email }} <span class="text-muted small">(you log in with this)</span></dd>
                 <dt class="col-sm-4">Garage</dt><dd class="col-sm-8">{{ garage.name }}</dd>
-                <dt class="col-sm-4">Member since</dt><dd class="col-sm-8 mb-0">{{ current_user.date_added.strftime('%d %B %Y') }}</dd>
+                <dt class="col-sm-4">Member since</dt><dd class="col-sm-8">{{ current_user.date_added.strftime('%d %B %Y') }}</dd>
             </dl>
+            <form method="POST" action="{{ url_for('users.change_name') }}" class="row g-3 align-items-end">
+                {{ name_form.hidden_tag() }}
+                {% for field, hint in ((name_form.first_name, 'given-name'), (name_form.last_name, 'family-name')) %}
+                <div class="col-sm-5">
+                    {{ field.label(class="form-label") }}
+                    {{ field(class="form-control" + (" is-invalid" if field.errors else ""), autocomplete=hint) }}
+                    {% for error in field.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+                </div>
+                {% endfor %}
+                <div class="col-sm-2">{{ name_form.submit(class="btn btn-outline-primary w-100") }}</div>
+            </form>
         </div>
     </div>
 

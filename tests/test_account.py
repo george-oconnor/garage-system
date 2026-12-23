@@ -85,11 +85,11 @@ def test_policy_and_terms_are_public_and_reflect_config(app):
 def test_signup_needs_agreement_and_records_it(app):
     app.config['REGISTRATION_OPEN'] = True
     anon = app.test_client()
-    form = {'username': 'pat', 'email': 'pat@example.com', 'password': PASSWORD, 'confirm_password': PASSWORD}
+    form = {'first_name': 'Pat', 'last_name': 'Murphy', 'email': 'pat@example.com', 'password': PASSWORD, 'confirm_password': PASSWORD}
     r = anon.post('/register', data=form)
     assert 'Please agree to the terms' in r.get_data(as_text=True) and User.query.count() == 1
     anon.post('/register', data={**form, 'accept_terms': 'y'})
-    assert User.query.filter_by(username='pat').one().terms_accepted_at is not None
+    assert User.query.filter_by(email='pat@example.com').one().terms_accepted_at is not None
 
 
 def test_export_has_everything_of_mine_and_nothing_of_theirs(client, mary):
@@ -141,8 +141,8 @@ def test_delete_account_removes_everything_of_theirs_only(app, client, mary):
     assert lookup.user_id is None and lookup.garage_id is None
     # They are logged out, and can't log back in
     assert mary_client.get('/cars').status_code == 302
-    r = mary_client.post('/login', data={'username': 'mary', 'password': PASSWORD})
-    assert 'Invalid username or password' in r.get_data(as_text=True)
+    r = mary_client.post('/login', data={'email': 'mary@example.com', 'password': PASSWORD})
+    assert 'Invalid email or password' in r.get_data(as_text=True)
 
 
 def test_only_admin_cannot_delete_themselves(client):
@@ -154,7 +154,7 @@ def test_only_admin_cannot_delete_themselves(client):
 
 def test_shared_garage_survives_and_changes_hands(app, mary):
     mary_client, user_id, garage_id = mary
-    other = User(username='sam', email='sam@example.com', password='x', email_verified_at=datetime.utcnow())
+    other = User(first_name='sam', email='sam@example.com', password='x', email_verified_at=datetime.utcnow())
     _db.session.add(other)
     _db.session.flush()
     _db.session.add(GarageMember(garage_id=garage_id, user_id=other.id, role='member'))
@@ -202,8 +202,26 @@ def test_housekeeping_removes_unconfirmed_accounts_and_old_lookups(app, mary):
     _db.session.commit()
 
     assert purge_stale_data() == (1, 1)
-    names = {u.username for u in User.query}
+    names = {u.first_name for u in User.query}
     assert names == {'tester', 'mary', 'fresh'}                 # verified and recent accounts stay
     assert Garage.query.count() == 3
     assert [l.registration for l in VehicleLookup.query] == ['191C999']
     assert purge_stale_data() == (0, 0)
+
+
+def test_change_name(client, app):
+    page = client.get('/account').get_data(as_text=True)
+    assert 'name="nm-first_name"' in page and 'Username' not in page
+    r = client.post('/account/name', data={'nm-first_name': ' Georgina ', 'nm-last_name': 'Byrne'}, follow_redirects=True)
+    assert 'Name saved' in r.get_data(as_text=True)
+    user = User.query.filter_by(email='tester@example.com').one()
+    assert user.full_name == 'Georgina Byrne'
+    assert '>Georgina<' in client.get('/home').get_data(as_text=True)
+
+    assert client.post('/account/name', data={'nm-first_name': '', 'nm-last_name': 'Byrne'}).status_code == 400
+    assert User.query.filter_by(email='tester@example.com').one().first_name == 'Georgina'
+
+
+def test_account_without_a_name_falls_back_to_the_email(app):
+    user = User(email='noname@example.com', password='x')
+    assert user.display_name == 'noname' and user.full_name == ''

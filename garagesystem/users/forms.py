@@ -1,24 +1,35 @@
 from flask_wtf import FlaskForm
 from wtforms import StringField, PasswordField, BooleanField, SubmitField
-from wtforms.validators import DataRequired, Length, Email, EqualTo, Regexp, ValidationError
+from wtforms.validators import DataRequired, Length, Email, EqualTo, ValidationError
 
 # bcrypt only looks at the first 72 bytes of a password, so don't accept more
 # and let someone think the rest counts.
 PASSWORD_RULES = [DataRequired(), Length(min=8, max=72)]
 
 
+def _strip(value):
+    return value.strip() if isinstance(value, str) else value
+
+
+def _no_markup(form, field):
+    # A name goes into emails and pages; keep out anything that looks like a link or tag.
+    if any(ch in (field.data or '') for ch in '<>/\\@'):
+        raise ValidationError('Please use letters only.')
+
+
+NAME_RULES = [DataRequired(), Length(max=60), _no_markup]
+
+
 class LoginForm(FlaskForm):
-    username = StringField('Username or email', validators=[DataRequired(), Length(max=120)])
+    email = StringField('Email', validators=[DataRequired(), Length(max=120)])
     password = PasswordField('Password', validators=[DataRequired()])
     remember = BooleanField('Remember Me')
     submit = SubmitField('Login')
 
 
 class RegisterForm(FlaskForm):
-    username = StringField('Username', validators=[
-        DataRequired(), Length(min=3, max=50),
-        Regexp(r'^[A-Za-z0-9_.-]+$', message='Letters, numbers, dots, dashes and underscores only.'),
-    ])
+    first_name = StringField('First name', validators=NAME_RULES, filters=[_strip])
+    last_name = StringField('Last name', validators=NAME_RULES, filters=[_strip])
     email = StringField('Email', validators=[DataRequired(), Email(), Length(max=120)])
     password = PasswordField('Password', validators=PASSWORD_RULES)
     confirm_password = PasswordField(
@@ -32,12 +43,12 @@ class RegisterForm(FlaskForm):
     # An email that's already registered is deliberately NOT an error here:
     # the page behaves the same either way (see users.routes.register), so it
     # can't be used to find out who has an account.
-    def validate_username(self, field):
-        from garagesystem.models import User
-        from garagesystem import db
-        taken = User.query.filter(db.func.lower(User.username) == field.data.strip().lower()).first()
-        if taken:
-            raise ValidationError('Username already taken.')
+
+
+class NameForm(FlaskForm):
+    first_name = StringField('First name', validators=NAME_RULES, filters=[_strip])
+    last_name = StringField('Last name', validators=NAME_RULES, filters=[_strip])
+    submit = SubmitField('Save')
 
 
 class ChangePasswordForm(FlaskForm):

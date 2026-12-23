@@ -117,13 +117,15 @@ def get_schedule_item_or_404(car_id, item_id):
 
 # ── Accounts ────────────────────────────────────────────────
 
-def create_user_with_garage(username, email, password_hash, is_admin=False, verified=False):
+def create_user_with_garage(first_name, email, password_hash, is_admin=False, verified=False, last_name=''):
     """A new account always comes with its own garage, which it owns. It can't
     log in until its email is verified, unless created already verified."""
     from datetime import datetime
-    user = User(username=username, email=email.strip().lower(), password=password_hash, is_admin=is_admin,
+    first_name, last_name = (first_name or '').strip(), (last_name or '').strip()
+    user = User(first_name=first_name, last_name=last_name, email=email.strip().lower(),
+                password=password_hash, is_admin=is_admin,
                 email_verified_at=datetime.utcnow() if verified else None)
-    garage = Garage(name=f"{username}'s garage")
+    garage = Garage(name=f"{first_name}'s garage" if first_name else 'My garage')
     db.session.add_all([user, garage])
     db.session.add(GarageMember(user=user, garage=garage, role='owner'))
     return user
