@@ -1,0 +1,51 @@
+{# Draws the life chart into #lifeChart. Include after Chart.js. Needs: life. #}
+{% if life and life.line %}
+<script>
+(function () {
+    var canvas = document.getElementById('lifeChart');
+    if (!canvas || typeof Chart === 'undefined') return;
+    var life = {{ life | tojson }};
+    var built = false;
+    function build() {
+        if (built) return;
+        built = true;
+        var sets = [{
+            type: 'line', label: 'Mileage (km)', data: life.line,
+            borderColor: '#1c91d4', backgroundColor: 'rgba(28,145,212,0.12)', borderWidth: 2,
+            pointRadius: 3, pointHoverRadius: 5, tension: 0, fill: true, order: 3,
+        }];
+        life.marks.forEach(function (mark) {
+            var thin = mark.style === 'star' || mark.style === 'crossRot';
+            sets.push({
+                type: 'scatter', label: mark.label, data: mark.points, pointStyle: mark.style,
+                pointRadius: mark.style === 'star' ? 9 : 7, pointHoverRadius: 10,
+                borderWidth: thin ? 2 : 1.5, borderColor: thin ? mark.colour : '#000', backgroundColor: mark.colour, order: 1,
+            });
+        });
+        new Chart(canvas.getContext('2d'), {
+            data: { datasets: sets },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                interaction: { mode: 'nearest', intersect: true },
+                scales: {
+                    x: { type: 'time', time: { unit: 'year', tooltipFormat: 'dd MMM yyyy', displayFormats: { year: 'yyyy' } } },
+                    y: { beginAtZero: true, title: { display: true, text: 'km' },
+                         ticks: { callback: function (v) { return Number(v).toLocaleString(); } } }
+                },
+                plugins: {
+                    legend: { position: 'bottom', labels: { usePointStyle: true } },
+                    tooltip: { callbacks: { label: function (ctx) {
+                        var p = ctx.raw || {};
+                        if (ctx.dataset.type === 'line') return [p.source || 'Reading', Number(p.y).toLocaleString() + ' km'];
+                        return [p.what + (p.detail ? ' ' + p.detail : ''), 'at about ' + Number(p.y).toLocaleString() + ' km'];
+                    } } }
+                }
+            }
+        });
+    }
+    // On the car page the chart sits in a tab that starts hidden: draw it when the tab opens.
+    var tab = document.getElementById('past-tab');
+    if (canvas.offsetParent !== null || !tab) build(); else tab.addEventListener('shown.bs.tab', build);
+})();
+</script>
+{% endif %}

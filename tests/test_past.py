@@ -1,0 +1,204 @@
+"""The Past life tab, the history check page and Cartell's web copy of a report."""
+import json
+from datetime import date
+
+import pytest
+
+from garagesystem import db as _db
+from garagesystem.cars import cartell, past, reports
+from garagesystem.models import Car, CarReport, MileageLog
+
+PAGE = """
+<html><body><script>var t = '<table><tr><td>not a table</td></tr></table>';</script>
+<h2>Vehicle History</h2>
+<table><thead><tr><th colspan="2">Colour</th></tr></thead><tbody><tr><th>Change date</th><th>Value</th></tr>
+<tr><td>21-05-2012</td><td>BLACK</td></tr><tr><td>04-07-2007</td><td>SILVER</td></tr></tbody></table>
+<table><thead><tr><th colspan="2">Fuel Type</th></tr></thead><tbody><tr><td>Not Recorded</td></tr></tbody></table>
+<h2>Owner  History</h2>
+<table><thead><tr><th colspan="3">Sale History</th></tr></thead><tbody><tr><th>Date of Sale</th><th>Held</th><th>Date Recorded</th></tr>
+<tr><td class="">19-02-2026</td><td>10 Months</td><td>01-03-2026</td></tr>
+<tr><td class="">13-04-2012</td><td>166 Months</td><td>16-04-2012</td></tr>
+<tr><td class="alert">12-01-2007</td><td>52 Months</td><td>06-12-2007</td></tr>
+<tr><td class="">29-06-2007</td><td class="alert">-5 Months</td><td>04-07-2007</td></tr></tbody></table>
+<table><thead><tr><th colspan="2">Sale Type History</th></tr></thead><tbody><tr><th>Sale Type</th><th>Date Recorded</th></tr>
+<tr><td>Private to Private</td><td>01-03-2026</td></tr><tr><td>Garage to Private</td><td>16-04-2012</td></tr>
+<tr><td>Unknown to Garage</td><td>06-12-2007</td></tr><tr><td>Unknown</td><td>04-07-2007</td></tr></tbody></table>
+</body></html>
+"""
+
+DETAILS = {
+    'vehicle_identity': {'first_registration_date': '2007-06-29', 'first_registration_ireland_date': '2007-06-29',
+                         'last_sold_date': '2026-02-19', 'number_owners': 3},
+    'import_export_data': {'irish_data': {'mrrp': 60000}},
+    'mileage': {'mileage_data_items': [
+        {'source_of_mileage_observation': 'INITIAL READING', 'date_of_mileage_observation': '2007-06-29',
+         'mileage_observed': 0, 'mileage_unit': 'kms'},
+        {'source_of_mileage_observation': 'MOTORING WEBSITE', 'date_of_mileage_observation': '2012-03-03',
+         'mileage_observed': 83000, 'mileage_unit': 'kms'}]},
+    'nct_details': {'nct_pass_dates_list': [{'test_date': '2015-06-07', 'interval_months': 12},
+                                            {'test_date': '2014-06-16', 'interval_months': 13}]},
+    'tax_class_changes': {'tax_class_timeline': [{'tax_class_change_date': '2013-01-07', 'vehicle_taxation_class': 'HACKNEY'},
+                                                 {'tax_class_change_date': '2008-01-17', 'vehicle_taxation_class': 'PRIVATE'}]},
+    'tax_dates_list': [{'tax_expiry_date': '2027-02-28', 'tax_recorded_date': '2026-03-29', 'tax_interval_months': 14}],
+    'performance_data': {'power_bhp': 272, 'power_rpm': 4000, 'driving_axle': '4x4'},
+    'technical_data': {'engine_code': '368DT', 'number_gears': 6},
+    'equipment_data_list': [{'item': 'Start/Stop', 'item_value': 'No'}],
+    'previous_listings_list': [{'advert_heading': 'RANGE ROVER - 83000 k', 'first_seen_date': '2012-03-03',
+                                'advertised_price': 36900, 'source': 'Carzone'}],
+    'similar_listings_list': [{'advert_heading': 'Range Rover 2007', 'last_seen_date': '2026-11-16', 'advertised_price': 6450,
+                               'advert_status': 'Live', 'vehicle_details_page_url': 'javascript:alert(1)'}],
+    'cartell_intelligence_guide': {'vehicle_parc_qty': 29, 'average_previous_owners': 6.07},
+}
+
+
+def _check(car, page=True):
+    result = {'report_details': {
+        'car_history_check_report_id': 'IET-12A34B', 'car_history_check_report_public_url': 'https://www.cartell.ie/ssl/x?viewKey=k',
+        'report_summary': {'is_finance_outstanding': False, 'is_written_off': False, 'is_mileage_discrepancy': False},
+        'report_details': DETAILS}}
+    if page:
+        result['cartell_page'] = {'tried': '2026-12-23T20:00:00', 'tables': cartell.parse_page(PAGE)}
+    report = CarReport(car_id=car.id, kind='history_check', status='ready', mileage=320000, cost_cents=1440,
+                       raw_response=json.dumps({'success': True, 'result': result}))
+    _db.session.add(report)
+    _db.session.commit()
+    return report
+
+
+@pytest.fixture
+def car(app):
+    car = Car(garage_id=1, registration='07-C-24070', make='LAND ROVER', model='RANGE ROVER', year=2007)
+    _db.session.add(car)
+    _db.session.flush()
+    _db.session.add(MileageLog(car_id=car.id, date=date(2026, 12, 1), mileage=320000))
+    _db.session.commit()
+    return car
+
+
+@pytest.fixture
+def admin(client, user, app):
+    app.config.update(ONEAUTOAPI_API_KEY='k', ONEAUTOAPI_BASE_URL='https://sandbox.example', CAR_REPORTS_ENABLED=True)
+    user.is_admin = True
+    _db.session.commit()
+    return client
+
+
+def test_the_page_is_read_as_tables():
+    tables = cartell.parse_page(PAGE)
+    assert [(t['chapter'], t['title']) for t in tables] == [
+        ('Vehicle History', 'Colour'), ('Vehicle History', 'Fuel Type'),
+        ('Owner History', 'Sale History'), ('Owner History', 'Sale Type History')]
+    sales = tables[2]
+    assert sales['columns'] == ['Date of Sale', 'Held', 'Date Recorded']
+    assert sales['rows'][0] == ['19-02-2026', '10 Months', '01-03-2026']
+    assert sales['flags'] == [[2, 0], [3, 1]]            # what Cartell printed in red
+
+
+def test_keepers_come_from_the_sale_history(app, car):
+    report = _check(car)
+    keepers = cartell.keepers(report)
+    assert [(k['start'], k['end'], k['type']) for k in keepers] == [
+        (date(2007, 6, 29), date(2007, 12, 6), 'Unknown'),
+        (date(2007, 12, 6), date(2012, 4, 13), 'Garage'),     # the doubted sale date gives way to the day it was recorded
+        (date(2012, 4, 13), date(2026, 2, 19), 'Private'),
+        (date(2026, 2, 19), None, 'Private')]
+    assert [k['doubt'] for k in keepers] == [False, True, False, False]
+    assert keepers[2]['bought_from'] == 'a garage'
+    assert [(c['what'], c['value'], c['first']) for c in cartell.changes(report)] == [
+        ('Colour', 'Silver', True), ('Colour', 'Black', False)]
+    assert [f['title'] for f in cartell.flagged(report)] == ['Sale History', 'Sale History']
+
+
+def test_past_life_lays_it_all_out(app, car):
+    report = _check(car)
+    life = past.past_life(car, report, {'retail': 6000}, today=date(2026, 12, 23))
+    assert [k['when'] for k in life['keepers']][-1] == 'Feb 2026 to now' and life['keepers'][-1]['you']
+    assert round(sum(k['width'] for k in life['keepers'])) == 100            # the bar is filled end to end
+    assert [e['label'] for e in life['eras']] == ['Not on record', 'Private', 'Taxi (hackney)']
+    assert life['passes'] == 2 and [t['what'] for t in life['tests'] if t['year'] == 2015] == ['NCT']
+    numbers = {n['label']: (n['big'], n['sub']) for n in life['numbers']}
+    assert numbers['Price new'] == ('€60,000', 'worth about 10% of that now')
+    assert numbers['Owners'][0] == '3' and '4 keepers counting the trade' in numbers['Owners'][1]
+    assert numbers['Still on the road'][0] == '29'
+    assert life['similar'][0]['url'] == ''                                  # only https links are followed
+
+    chart = past.life_chart(report, [(date(2026, 12, 1), 320000)])
+    assert [(p['y'], p['source']) for p in chart['line']][1:] == [
+        (83000, 'Motoring website'), (320000, 'Your reading'), (320000, 'This check')]
+    sold = next(m for m in chart['marks'] if m['label'] == 'Registered or sold')
+    assert [p['x'] for p in sold['points']] == ['2007-06-29', '2007-12-06', '2012-04-13', '2026-02-19']
+    assert 0 < sold['points'][1]['y'] < 83000                               # sits on the line, between the readings
+    assert {m['label'] for m in chart['marks']} >= {'Test passed', 'Tax class changed', 'Colour or body changed', 'Advertised'}
+
+
+def test_car_page_shows_the_past_and_splits_the_reports(admin, car):
+    report = _check(car)
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Who has had it' in page and 'bought from a garage' in page and 'Cartell doubts the sale date' in page
+    assert 'How it has been used' in page and 'Taxi (hackney)' in page and 'Silver → Black' in page
+    assert 'id="lifeChart"' in page and 'Tests, year by year' in page
+    assert 'Driven wheels' in page and '>4x4<' in page                      # the technical data, on the Specification tab
+    owned, offered = page.index('<h2>Your reports</h2>'), page.index('Available</h2>')
+    assert owned < page.index(f'/cars/{car.id}/reports/{report.id}', owned) < offered
+    assert '3 owners · no finance owed · never written off' in page
+    assert 'You have one from' in page and 'Get it again' in page
+    assert 'Register details' in page and 'Refresh car details' not in page
+
+
+def test_history_check_page_shows_everything(admin, car):
+    report = _check(car)
+    page = admin.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
+    assert 'Its life in one picture' in page and 'id="lifeChart"' in page and 'chart.umd' in page
+    assert 'Everything in the report' in page and "Cartell's own copy" in page
+    assert '<caption>Sale Type History</caption>' in page and 'Unknown to Garage' in page
+    assert 'class="pl-flag"' in page and 'Cartell highlights 2 entries' in page
+    assert 'not a table' not in page
+
+
+def test_without_the_page_the_answer_is_still_laid_out(admin, car):
+    report = _check(car, page=False)
+    page = admin.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
+    assert 'could not be read just now' in page
+    assert '<caption>Tax discs</caption>' in page and '28 Feb 2027' in page
+    assert '<caption>Equipment</caption>' in page and 'Start/Stop' in page
+    assert 'The register counts 3 owners' in page                           # no sale history to draw
+
+
+def test_the_page_is_fetched_once_and_only_from_cartell(app, car, monkeypatch):
+    calls = []
+
+    class Reply:
+        status_code, text = 200, PAGE
+
+    def get(url, headers=None, timeout=None):
+        calls.append(url)
+        return Reply()
+    monkeypatch.setattr(cartell.requests, 'get', get)
+    app.config['CARTELL_PAGE_FETCH'] = True
+
+    report = _check(car, page=False)
+    cartell.ensure_page(report)
+    cartell.ensure_page(report)
+    assert calls == ['https://www.cartell.ie/ssl/x?viewKey=k']
+    assert len(cartell.keepers(_db.session.get(CarReport, report.id))) == 4
+
+    elsewhere = _check(car, page=False)
+    data = json.loads(elsewhere.raw_response)
+    data['result']['report_details']['car_history_check_report_public_url'] = 'https://cartell.ie.example.com/x'
+    elsewhere.raw_response = json.dumps(data)
+    cartell.ensure_page(elsewhere)
+    assert len(calls) == 1
+
+
+def test_a_page_that_will_not_load_is_left_for_a_day(app, car, monkeypatch):
+    calls = []
+
+    def get(url, headers=None, timeout=None):
+        calls.append(url)
+        raise cartell.requests.ConnectionError('down')
+    monkeypatch.setattr(cartell.requests, 'get', get)
+    app.config['CARTELL_PAGE_FETCH'] = True
+    report = _check(car, page=False)
+    cartell.ensure_page(report)
+    cartell.ensure_page(report)
+    assert len(calls) == 1 and reports.latest(car, 'history_check').result['cartell_page']['error'] == 'ConnectionError'

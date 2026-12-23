@@ -1,0 +1,138 @@
+{# A car's past from one history check. Needs: car, check (its summary), past, past_years.
+   The life chart is drawn by cars/_life_chart.html, included after Chart.js. #}
+{% macro verdict(bad, good_word, bad_word) %}{% if bad is none %}<span class="cp-meta">Not stated</span>{% elif bad %}<span class="cp-warn">{{ bad_word }}</span>{% else %}<span class="cp-good">{{ good_word }}</span>{% endif %}{% endmacro %}
+{% macro bar(items, ticks) %}
+<div class="pl-bar">
+    {% for i in items %}<span style="left: {{ i.left }}%; width: {{ i.width }}%; background: {{ i.colour }}" title="{{ i.label or i.type }}: {{ i.when }} ({{ i.length }})"></span>{% endfor %}
+</div>
+<div class="pl-ticks" aria-hidden="true">{% for t in ticks %}<span style="left: {{ t.left }}%">{{ t.year }}</span>{% endfor %}</div>
+{% endmacro %}
+
+<div class="cp-tiles" style="margin: 0">
+    <div class="cp-tile"><span class="cp-label">Finance owed</span><span class="cp-big">{{ verdict(check.finance, 'None', 'Yes') }}</span><span class="cp-src">checked {{ day_text(check.report.date_added) }}</span></div>
+    <div class="cp-tile"><span class="cp-label">Written off</span><span class="cp-big">{{ verdict(check.written_off, 'Never', 'Yes') }}</span><span class="cp-src">insurers' records</span></div>
+    <div class="cp-tile"><span class="cp-label">Mileage</span><span class="cp-big">{{ verdict(check.mileage_wrong, 'Consistent', 'Doesn\'t add up') }}</span><span class="cp-src">{% if check.readings %}across {{ check.readings }} readings{% endif %}</span></div>
+    <div class="cp-tile"><span class="cp-label">Tests passed</span><span class="cp-big">{{ past.passes }}</span><span class="cp-src">on record since {{ past.begin.year }}</span></div>
+</div>
+
+{% if past.flagged %}
+<details class="cp-note pl-marked">
+    <summary><strong>Cartell highlights {{ past.flagged | length }} {{ 'entry' if past.flagged | length == 1 else 'entries' }} in this report.</strong> It does that for a date that doesn't fit and for a long gap between tests or tax discs. They are things to look at, not findings against the car.</summary>
+    <ul>
+        {% for f in past.flagged %}
+        <li><span class="cp-label">{{ f.title }}</span> {% for c in f.cells %}{% if c.marked %}<strong class="cp-warn">{% endif %}{% if c.name %}{{ c.name }} {% endif %}{{ c.text }}{% if c.marked %}</strong>{% endif %}{{ '' if loop.last else ' · ' }}{% endfor %}</li>
+        {% endfor %}
+    </ul>
+</details>
+{% endif %}
+
+{% if past.numbers %}
+<div class="cp-tiles" style="margin: 0">
+    {% for n in past.numbers %}
+    <div class="cp-tile"><span class="cp-label">{{ n.label }}</span><span class="cp-big">{{ n.big }}</span>{% if n.sub %}<span class="cp-src">{{ n.sub }}</span>{% endif %}</div>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if life and life.line %}
+<div class="cp-card cp-pad">
+    <div class="cp-head"><h2>Its life in one picture</h2><span class="cp-src">Mileage, with what happened along the way. Point at a mark to see what it was.</span></div>
+    <div style="position: relative; height: 340px"><canvas id="lifeChart"></canvas></div>
+</div>
+{% endif %}
+
+<div class="cp-cols">
+<div class="cp-main">
+
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head">
+            <h2>Who has had it</h2>
+            <span class="pl-key">{% for t in past.keeper_types %}<span><i style="background: {{ past.keeper_colours[t] }}"></i>{{ t }}</span>{% endfor %}</span>
+        </div>
+        {% if past.keepers %}
+        {{ bar(past.keepers, past.ticks) }}
+        {% for k in past.keepers | reverse %}
+        <div class="cp-row">
+            <div class="d-flex align-items-center gap-3 cp-row-main">
+                <i class="pl-dot" style="background: {{ k.colour }}"></i>
+                <div class="cp-row-main">
+                    <p class="cp-title">{{ k.when }}{% if k.you %} <span class="cp-pill cp-pill-blue">You</span>{% endif %}</p>
+                    <p class="cp-meta">{{ k.type }}{% if loop.last %} · first registered{% elif k.bought_from %} · bought from {{ k.bought_from }}{% endif %}{% if k.doubt %} · <span class="cp-warn">Cartell doubts the sale date</span>{% endif %}</p>
+                </div>
+            </div>
+            <span class="cp-num fw-bold text-nowrap">{{ k.length }}</span>
+        </div>
+        {% endfor %}
+        <p class="cp-src mt-3">From Cartell's sale history. Garages and companies in the trade are listed too, so there are more keepers here than the {{ check.owners or 'registered' }} owners on the register.</p>
+        {% else %}
+        <p class="cp-meta">The register counts {{ check.owners or 'an unknown number of' }} owners. The date each one bought the car is on Cartell's own copy of the report{% if check.url %}, which could not be read just now. <a href="{{ check.url }}" target="_blank" rel="noopener">Open it on Cartell</a>{% endif %}.</p>
+        {% endif %}
+    </div>
+
+    {% if past_years %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Timeline</h2><span class="cp-src">Every date in the check</span></div>
+        {% for year, entries in past_years %}
+        <div class="cp-year">
+            <span class="cp-num">{{ year }}</span>
+            <ul>
+                {% for e in entries %}
+                <li class="pl-k-{{ e.kind }}"><span class="cp-src">{{ e.date.day }} {{ e.date.strftime('%b') }}</span><span><span class="cp-title">{{ e.what }}</span>{% if e.detail %} <span class="cp-meta">{{ e.detail }}</span>{% endif %}</span></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<div class="cp-side">
+
+    {% if past.eras or past.changes %}
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head"><h2>How it has been used</h2></div>
+        {% if past.eras %}
+        {{ bar(past.eras, past.ticks) }}
+        {% for e in past.eras | reverse %}
+        <div class="cp-row">
+            <div class="d-flex align-items-center gap-3 cp-row-main"><i class="pl-dot" style="background: {{ e.colour }}"></i>
+                <div class="cp-row-main"><p class="cp-title">{{ e.label }}</p><p class="cp-meta">{{ e.when }}</p></div></div>
+            <span class="cp-num fw-bold text-nowrap">{{ e.length }}</span>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% for what, steps in past.changes | groupby('what') %}
+        <div class="cp-row">
+            <div class="cp-row-main"><p class="cp-title">{{ what }}</p>
+                <p class="cp-meta">{% for s in steps %}{% if not loop.first %} → {% endif %}{{ s.value }}{% if not s.first %} ({{ day_text(s.date) }}){% endif %}{% endfor %}</p></div>
+            <span class="cp-pill{{ ' cp-pill-amber' if steps | length > 1 }}">{{ 'Changed' if steps | length > 1 else 'Original' }}</span>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Tests, year by year</h2><span class="cp-src">{{ past.passes }} passes on record</span></div>
+        <div class="pl-years">
+            {% for t in past.tests %}<span class="{{ 'on' if t.what }}" title="{{ t.year }}: {{ (t.what ~ ' passed') if t.what else 'no pass on record' }}"><b>{{ "'%02d" | format(t.year % 100) }}</b></span>{% endfor %}
+        </div>
+        <p class="cp-src mt-3">A new car is not tested for its first four years, and a grey year can also mean the test was passed late.</p>
+    </div>
+
+    {% if past.adverts or past.similar %}
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head"><h2>Adverts</h2></div>
+        {% for a in past.adverts %}
+        <div class="cp-row"><div class="cp-row-main"><p class="cp-title">This car, {{ a.when }}</p><p class="cp-meta">{{ a.title | capitalize }}{% if a.status %} · {{ a.status }}{% endif %}</p></div>
+            <span class="cp-num fw-bold text-nowrap">{{ a.price }}</span></div>
+        {% endfor %}
+        {% if past.similar %}<p class="cp-label mt-3 mb-1">Others like it</p>{% endif %}
+        {% for a in past.similar %}
+        <div class="cp-row"><div class="cp-row-main"><p class="cp-title">{% if a.url %}<a href="{{ a.url }}" target="_blank" rel="noopener nofollow">{{ a.title }}</a>{% else %}{{ a.title }}{% endif %}</p>
+            <p class="cp-meta">{{ a.status }}{% if a.when %} · seen {{ a.when }}{% endif %}</p></div>
+            <span class="cp-num fw-bold text-nowrap">{{ a.price }}</span></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+</div>
