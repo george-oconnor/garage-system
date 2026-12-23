@@ -5,6 +5,7 @@ from datetime import datetime, date
 from garagesystem import db, uploads
 from garagesystem.models import Car, MileageLog, MaintenanceSchedule
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
+from garagesystem.cars.facts import car_facts
 from garagesystem.cars.lookup import lookup_vehicle, lookups_remaining, monthly_allowance, provider_configured
 from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, AddMileageForm
 from garagesystem.cars.utils import (
@@ -197,7 +198,7 @@ def view_car(car_id):
 
     return render_template(
         'cars/view_car.html', title=str(car), car=car, mileage_form=mileage_form,
-        event_mileages=event_mileages, insights=insights,
+        event_mileages=event_mileages, insights=insights, facts=car_facts(car),
         schedule=schedule, schedule_form=ScheduleForm(prefix='sched'),
         presets=[p for p in SCHEDULE_PRESETS if p[0].lower() not in have],
         fuel_form=FuelLogForm(), open_tasks=sort_open_tasks(car.open_tasks, task_urgencies),

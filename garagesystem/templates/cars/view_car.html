@@ -158,6 +158,24 @@
                         {% if car.purchase_mileage %}
                         <tr><th class="ps-3 text-muted">Mileage at Purchase</th><td>{{ '{:,}'.format(car.purchase_mileage) }} km</td></tr>
                         {% endif %}
+                        {% if facts.first_registered %}
+                        <tr><th class="ps-3 text-muted">First Registered</th><td>{{ facts.first_registered.strftime('%d/%m/%Y') }}</td></tr>
+                        {% endif %}
+                        {% if facts.imported %}
+                        <tr><th class="ps-3 text-muted">Imported</th><td>Yes{% if facts.first_registered_ireland %}, registered in Ireland {{ facts.first_registered_ireland.strftime('%d/%m/%Y') }}{% endif %}</td></tr>
+                        {% endif %}
+                        {% if facts.owners %}
+                        <tr><th class="ps-3 text-muted">Owners</th><td>{{ facts.owners }} <span class="text-muted small">(including you and any garages)</span></td></tr>
+                        {% endif %}
+                        {% if facts.body_type %}
+                        <tr><th class="ps-3 text-muted">Body</th><td>{{ facts.body_type | title }}{% if facts.doors %}, {{ facts.doors }} doors{% endif %}{% if facts.seats %}, {{ facts.seats }} seats{% endif %}</td></tr>
+                        {% endif %}
+                        {% if facts.power_bhp %}
+                        <tr><th class="ps-3 text-muted">Power</th><td>{{ facts.power_bhp }} bhp{% if facts.drivetrain %} · {{ facts.drivetrain }}{% endif %}{% if facts.gears %} · {{ facts.gears }} gears{% endif %}</td></tr>
+                        {% endif %}
+                        {% if facts.co2_gkm is defined %}
+                        <tr><th class="ps-3 text-muted">CO₂</th><td>{{ facts.co2_gkm }} g/km</td></tr>
+                        {% endif %}
                         <tr><th class="ps-3 text-muted">Events</th><td>{{ car.event_count }}</td></tr>
                         <tr><th class="ps-3 text-muted">Total Spend</th><td><strong>€{{ '%.2f'|format(car.total_service_spend) }}</strong></td></tr>
                         <tr><th class="ps-3 text-muted">Added</th><td class="text-muted small">{{ car.date_added.strftime('%d/%m/%Y') }}</td></tr>
@@ -285,7 +303,7 @@
                                     {% if nct.overdue %}<span class="badge bg-danger ms-1">Overdue</span>{% endif %}
                                 </div>
                                 <div class="small text-muted">
-                                    {% if nct.status == 'first_due' %}First test due (estimated){% elif nct.manual %}Last Test: {{ nct.basis_date.strftime('%d/%m/%Y') }}{% else %}Based on {{ nct.basis_date.strftime('%d/%m/%Y') }}{% endif %}
+                                    {% if nct.status == 'first_due' %}First test due (estimated){% elif nct.from_lookup %}From the registration lookup{% elif nct.manual %}Last Test: {{ nct.basis_date.strftime('%d/%m/%Y') }}{% else %}Based on {{ nct.basis_date.strftime('%d/%m/%Y') }}{% endif %}
                                 </div>
                             {% endif %}
                             {% if nct.booked_date and nct.status != 'booked' %}

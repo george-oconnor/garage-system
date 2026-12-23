@@ -324,6 +324,8 @@ def compute_car_insights(car, today=None):
     nct_events = sorted((e for e in car.service_events if e.event_type == 'NCT'), key=lambda e: e.date)
     past_ncts = [e for e in nct_events if e.date <= today]
     upcoming_ncts = [e for e in nct_events if e.date > today]
+    from garagesystem.cars.facts import car_facts
+    lookup_nct_due = car_facts(car).get('nct_due_date')
     if past_ncts:
         last_nct = past_ncts[-1]
         if last_nct.nct_result == 'Fail':
@@ -346,6 +348,11 @@ def compute_car_insights(car, today=None):
                 'overdue': next_due_date < today,
                 'basis_date': last_nct.date,
             }
+    elif lookup_nct_due is not None:
+        # No test on record here, but the registration lookup said when the
+        # next one is due. That beats guessing from the year.
+        insights['nct'] = {'status': 'scheduled', 'due_date': lookup_nct_due,
+                           'overdue': lookup_nct_due < today, 'from_lookup': True}
     elif car.year:
         age = today.year - car.year
         if age < 4:
