@@ -75,10 +75,12 @@ def _test(insights, facts, today):
     return _tile(label, _left(days), sub, _tone(days), pct)
 
 
-def _renewal(label, renewal, today, add_href, estimate=None, fallback=None):
+def _renewal(label, renewal, today, add_href, estimate=None, fallback=None, cost=None):
     """A tax or insurance tile. `fallback` is (expiry date, where it came
     from) for when no event with a valid-until date has been logged."""
-    extra = f"About €{estimate['annual']:,} a year · estimate, {estimate['basis']}" if estimate else None
+    # What a year costs: the figure on record where a check gave one, otherwise our estimate.
+    extra = (f'€{cost:,.0f} a year' if cost else
+             f"About €{estimate['annual']:,} a year · estimate, {estimate['basis']}" if estimate else None)
     if renewal:
         days, expiry = renewal['days_left'], renewal['expiry_date']
         start = renewal['event'].date if renewal.get('event') is not None else None
@@ -113,13 +115,14 @@ def _service(car, insights, today):
                  _pct(days, (item.interval_months or 12) * 30.44 if item is not None else 365))
 
 
-def status_tiles(car, insights, facts, add_event_href, tax_estimate=None, check_tax=None, today=None):
-    """`check_tax` is the tax expiry date a history check reported, if any."""
+def status_tiles(car, insights, facts, add_event_href, tax_estimate=None, check_tax=None, today=None, tax_cost=None):
+    """`check_tax` is the tax expiry date a history check reported, if any,
+    and `tax_cost` what it said a year's tax costs."""
     today = today or date.today()
     return [
         _test(insights, facts, today),
         _renewal('Motor tax', insights.get('motor_tax'), today, add_event_href,
-                 estimate=tax_estimate, fallback=(check_tax, 'from the history check')),
+                 estimate=tax_estimate, fallback=(check_tax, 'from the history check'), cost=tax_cost),
         _service(car, insights, today),
         _renewal('Insurance', insights.get('insurance'), today, add_event_href),
     ]

@@ -25,9 +25,11 @@ def home():
     recent_events = (
         events_query()
         .order_by(ServiceEvent.date.desc())
-        .limit(10)
+        .limit(8)
         .all()
     )
+    from garagesystem.cars.routes import garage_overview
+    garage = garage_overview(cars)
     total_spend = sum(c.total_service_spend for c in cars)
     total_events = sum(c.event_count for c in cars)
 
@@ -49,7 +51,7 @@ def home():
     return render_template(
         'home.html',
         title='Dashboard',
-        cars=cars,
+        cars=cars, garage=garage, attention=sum(g['attention'] for g in garage), today=date.today(),
         recent_events=recent_events,
         total_spend=total_spend,
         total_events=total_events,

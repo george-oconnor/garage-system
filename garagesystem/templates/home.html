@@ -1,210 +1,117 @@
 {% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
 {% block content %}
+{% set type_pills = {'Service': 'blue', 'Maintenance': 'blue', 'Repair': 'amber', 'NCT': 'green', 'Inspection': 'green'} %}
+{% set task_pills = {'todo': ('To do', ''), 'parts': ('Waiting on parts', 'amber'), 'doing': ('In progress', 'blue')} %}
+{% macro day(d) %}{{ d.day }} {{ d.strftime('%b %Y') }}{% endmacro %}
+<div class="cp">
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h2 class="mb-0"><i class="bi bi-speedometer2 me-2 text-primary"></i>Dashboard</h2>
-    <a href="{{ url_for('cars.add_car_step1') }}" class="btn btn-primary">
-        <i class="bi bi-plus-circle me-1"></i>Add Car
-    </a>
-</div>
-
-<!-- Stats -->
-<div class="row g-3 mb-4">
-    <div class="col-sm-6 col-lg-3">
-        <div class="card stat-card primary h-100">
-            <div class="card-body d-flex align-items-center">
-                <div class="me-3 fs-1 text-primary opacity-50"><i class="bi bi-car-front"></i></div>
-                <div>
-                    <div class="fs-2 fw-bold">{{ cars|length }}</div>
-                    <div class="text-muted small text-uppercase">Cars</div>
-                </div>
-            </div>
-        </div>
+<section class="cp-hero gp-hero">
+    <div class="cp-hero-main">
+        <h1>Dashboard</h1>
+        <p class="cp-band-sub">
+            {% if cars %}{{ cars | length }} car{{ '' if cars | length == 1 else 's' }} · {{ total_events }} event{{ '' if total_events == 1 else 's' }} logged
+            {% else %}Welcome to {{ app_name }}{% endif %}
+        </p>
     </div>
-    <div class="col-sm-6 col-lg-3">
-        <div class="card stat-card success h-100">
-            <div class="card-body d-flex align-items-center">
-                <div class="me-3 fs-1 text-success opacity-50"><i class="bi bi-clipboard-check"></i></div>
-                <div>
-                    <div class="fs-2 fw-bold">{{ total_events }}</div>
-                    <div class="text-muted small text-uppercase">Service Events</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="col-sm-6 col-lg-3">
-        <a href="{{ url_for('board.view_board') }}" class="text-decoration-none text-reset">
-        <div class="card stat-card danger h-100 car-card">
-            <div class="card-body d-flex align-items-center">
-                <div class="me-3 fs-1 text-danger opacity-50"><i class="bi bi-easel"></i></div>
-                <div>
-                    <div class="fs-2 fw-bold">{{ board_summary.open }}</div>
-                    <div class="text-muted small text-uppercase">Jobs on the board</div>
-                    <div class="small">
-                        {% if board_summary.overdue %}<span class="text-danger fw-semibold">{{ board_summary.overdue }} overdue</span>{% endif %}
-                        {% if board_summary.overdue and board_summary.parts %} · {% endif %}
-                        {% if board_summary.parts %}<span class="text-muted">{{ board_summary.parts }} waiting on parts</span>{% endif %}
-                    </div>
-                </div>
-            </div>
-        </div>
-        </a>
-    </div>
-    <div class="col-sm-6 col-lg-3">
-        <div class="card stat-card warning h-100">
-            <div class="card-body d-flex align-items-center">
-                <div class="me-3 fs-1 text-warning opacity-50"><i class="bi bi-currency-euro"></i></div>
-                <div>
-                    <div class="fs-2 fw-bold">€{{ '%.2f'|format(total_spend) }}</div>
-                    <div class="text-muted small text-uppercase">Total Spend</div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-{% if pressing %}
-<!-- Whiteboard: most pressing -->
-<div class="d-flex justify-content-between align-items-center">
-    <h5 class="section-heading flex-grow-1"><i class="bi bi-easel me-2"></i>Next Up</h5>
-</div>
-<div class="card mb-4">
-    <ul class="list-group list-group-flush">
-        {% for t in pressing %}
-        {% set u = urgency.get(t.id) %}
-        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-            <div>
-                <a href="{{ url_for('board.view_task', task_id=t.id) }}" class="text-decoration-none text-dark fw-semibold">{{ t.title }}</a>
-                {% if t.car %}<span class="reg-plate reg-plate-sm ms-2">{{ t.car.registration | format_reg }}</span>{% endif %}
-                <div class="small {{ 'text-danger' if u == 'overdue' else ('text-warning-emphasis' if u == 'soon' else 'text-muted') }}">
-                    {% if t.due_date %}by {{ t.due_date.strftime('%d/%m/%Y') }}{% endif %}
-                    {% if t.due_date and t.due_mileage %} or {% endif %}
-                    {% if t.due_mileage %}at {{ '{:,}'.format(t.due_mileage) }} km{% endif %}
-                    {% if not t.due_date and not t.due_mileage %}{{ {'todo': 'To do', 'parts': 'Waiting on parts', 'doing': 'In progress'}[t.status] }}{% endif %}
-                </div>
-            </div>
-            {% if u == 'overdue' %}<span class="badge bg-danger">Overdue</span>{% elif u == 'soon' %}<span class="badge bg-warning text-dark">Soon</span>{% endif %}
-        </li>
-        {% endfor %}
-    </ul>
-    <div class="card-footer bg-white text-end">
-        {% if board_summary.low_stock %}
-        <a href="{{ url_for('shelf.view_shelf') }}" class="small text-danger text-decoration-none float-start"><i class="bi bi-box-seam me-1"></i>{{ board_summary.low_stock }} shelf item(s) low</a>
-        {% endif %}
-        <a href="{{ url_for('board.view_board') }}" class="small text-decoration-none">Open the whiteboard <i class="bi bi-arrow-right"></i></a>
-    </div>
-</div>
-{% endif %}
+    <a href="{{ url_for('cars.add_car_step1') }}" class="cp-btn cp-btn-main"><i class="bi bi-plus-lg me-1"></i>Add a car</a>
+</section>
 
 {% if cars %}
-<!-- Cars Grid -->
-<h5 class="section-heading"><i class="bi bi-car-front me-2"></i>Your Cars</h5>
-<div class="row g-3 mb-5">
-    {% for car in cars %}
-    <div class="col-md-6 col-lg-4">
-        <a href="{{ url_for('cars.view_car', car_id=car.id) }}" class="text-decoration-none">
-            <div class="card car-card h-100">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <span class="reg-plate">{{ car.registration | format_reg }}</span>
-                        {% if car.fuel_type %}
-                        <span class="badge bg-light text-dark border">{{ car.fuel_type }}</span>
-                        {% endif %}
+<div class="cp-tiles">
+    <div class="cp-tile cp-tile-go">
+        <div><span class="cp-label">Needs attention</span><span class="cp-big">{{ attention or 'Nothing' }}</span></div>
+        {% if attention %}<a class="cp-go" href="{{ url_for('cars.attention') }}" aria-label="See what needs attention">View<i class="bi bi-arrow-right ms-1"></i></a>{% endif %}
+    </div>
+    <div class="cp-tile cp-tile-go">
+        <div><span class="cp-label">Jobs to do</span><span class="cp-big">{{ board_summary.open }}</span></div>
+        <a class="cp-go" href="{{ url_for('board.view_board') }}" aria-label="Open the whiteboard">View<i class="bi bi-arrow-right ms-1"></i></a>
+    </div>
+    <div class="cp-tile cp-tile-go">
+        <div><span class="cp-label">Cars</span><span class="cp-big">{{ cars | length }}</span></div>
+        <a class="cp-go" href="{{ url_for('cars.cars_list') }}" aria-label="Open your garage">View<i class="bi bi-arrow-right ms-1"></i></a>
+    </div>
+    <div class="cp-tile"><span class="cp-label">Spent on them</span><span class="cp-big">€{{ '{:,.0f}'.format(total_spend) }}</span></div>
+</div>
+
+<div class="cp-cols">
+    <div class="cp-main">
+        <div class="cp-card cp-pad" style="padding-bottom: 12px">
+            <div class="cp-head"><h2>Recent events</h2></div>
+            {% for event in recent_events %}
+            <a class="cp-row" href="{{ url_for('events.view_event', event_id=event.id) }}">
+                <div class="d-flex align-items-center gap-3 cp-row-main">
+                    <div class="cp-date"><p class="cp-num">{{ '%02d' | format(event.date.day) }}</p><p class="cp-src">{{ event.date.strftime('%b') }}{% if event.date.year != today.year %} {{ event.date.strftime('%y') }}{% endif %}</p></div>
+                    <div class="cp-row-main">
+                        <p class="cp-title">{{ event.title }}{% if event.event_type == 'NCT' and event.nct_result %} <span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% endif %}</p>
+                        <p class="cp-meta"><span class="cp-pill cp-pill-{{ type_pills.get(event.event_type, '') }} me-1">{{ 'Test' if event.event_type == 'NCT' else event.event_type }}</span>
+                            {{ nice(event.car.make) }} {{ nice(event.car.model) }} · {{ event.car.registration | format_reg }}</p>
                     </div>
-                    <h6 class="card-title text-dark mb-1">{{ car.make }} {{ car.model }}</h6>
-                    <p class="text-muted small mb-2">
-                        {% if car.year %}{{ car.year }}{% endif %}
-                        {% if car.engine_size %} · {{ car.engine_size }}{% endif %}
-                        {% if car.transmission %} · {{ car.transmission }}{% endif %}
-                    </p>
-                    <div class="d-flex justify-content-between text-muted small">
-                        <span><i class="bi bi-clipboard-check me-1"></i>{{ car.event_count }} event(s)</span>
-                        {% if car.latest_mileage %}
-                        <span><i class="bi bi-speedometer2 me-1"></i>{{ '{:,}'.format(car.latest_mileage) }} km</span>
-                        {% endif %}
-                    </div>
-                    {% if car.total_service_spend > 0 %}
-                    <div class="mt-2 text-muted small">
-                        <i class="bi bi-currency-euro me-1"></i>{{ '%.2f'|format(car.total_service_spend) }} total spent
-                    </div>
-                    {% endif %}
                 </div>
+                {% if event.total_cost > 0 %}<span class="cp-num fw-bold text-nowrap">€{{ '{:,.2f}'.format(event.total_cost) }}</span>{% endif %}
+            </a>
+            {% else %}
+            <p class="cp-meta py-3 mb-0">Nothing logged yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="cp-side">
+        <div class="cp-card cp-pad" style="padding-bottom: 12px">
+            <div class="cp-head">
+                <h2>Next up</h2>
+                <a href="{{ url_for('board.view_board') }}">Whiteboard</a>
             </div>
-        </a>
-    </div>
-    {% endfor %}
-</div>
-{% endif %}
+            {% for t in pressing %}
+            {% set u = urgency.get(t.id) %}
+            {% set label, colour = task_pills.get(t.status, (t.status | capitalize, '')) %}
+            <a class="cp-row" href="{{ url_for('board.view_task', task_id=t.id) }}">
+                <div class="cp-row-main">
+                    <p class="cp-title">{{ t.title }}</p>
+                    <p class="cp-meta{{ ' cp-warn' if u == 'overdue' }}">
+                        {% if t.car %}{{ t.car.registration | format_reg }}{% if t.due_date or t.due_mileage %} · {% endif %}{% endif %}
+                        {% if t.due_date %}{{ 'Was due' if t.due_date < today else 'Due' }} {{ day(t.due_date) }}{% endif %}
+                        {% if t.due_mileage %}{% if t.due_date %} or {% endif %}at {{ '{:,}'.format(t.due_mileage) }} km{% endif %}
+                    </p>
+                </div>
+                {% if u == 'overdue' %}<span class="cp-pill cp-pill-red">Overdue</span>
+                {% elif u == 'soon' %}<span class="cp-pill cp-pill-amber">Soon</span>
+                {% else %}<span class="cp-pill{{ ' cp-pill-' ~ colour if colour }}">{{ label }}</span>{% endif %}
+            </a>
+            {% else %}
+            <p class="cp-meta py-3 mb-0">No jobs waiting.</p>
+            {% endfor %}
+            {% if board_summary.low_stock %}
+            <a class="cp-row cp-meta cp-warn" href="{{ url_for('shelf.view_shelf') }}">{{ board_summary.low_stock }} shelf item{{ '' if board_summary.low_stock == 1 else 's' }} running low</a>
+            {% endif %}
+        </div>
 
-{% if recent_events %}
-<!-- Recent Events -->
-<h5 class="section-heading"><i class="bi bi-clock-history me-2"></i>Recent Events</h5>
-<div class="card">
-    <div class="table-responsive">
-        <table class="table table-hover mb-0">
-            <thead class="table-dark">
-                <tr>
-                    <th>Date</th>
-                    <th>Car</th>
-                    <th>Event</th>
-                    <th>Type</th>
-                    <th class="text-end">Cost</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% set event_type_badges = {
-                    'Service': 'primary',
-                    'Repair': 'danger',
-                    'Maintenance': 'warning text-dark',
-                    'NCT': 'info text-dark',
-                    'Tax': 'secondary',
-                    'Insurance': 'secondary',
-                    'Inspection': 'info text-dark',
-                    'Modification': 'dark',
-                    'Purchase': 'success',
-                    'Other': 'secondary'
-                } %}
-                {% for event in recent_events %}
-                <tr>
-                    <td class="text-nowrap">{{ event.date.strftime('%d/%m/%Y') }}</td>
-                    <td>
-                        <a href="{{ url_for('cars.view_car', car_id=event.car.id) }}" class="text-decoration-none">
-                            <span class="reg-plate reg-plate-sm">{{ event.car.registration | format_reg }}</span>
-                        </a>
-                    </td>
-                    <td>
-                        <a href="{{ url_for('events.view_event', event_id=event.id) }}" class="text-decoration-none text-dark">
-                            {{ event.title }}
-                        </a>
-                    </td>
-                    <td>
-                        <span class="badge bg-{{ event_type_badges.get(event.event_type, 'secondary') }}">
-                            {{ event.event_type }}
-                        </span>
-                    </td>
-                    <td class="text-end">
-                        {% if event.total_cost > 0 %}
-                            <strong>€{{ '%.2f'|format(event.total_cost) }}</strong>
-                        {% else %}
-                            <span class="text-muted">—</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <div class="cp-card cp-pad" style="padding-bottom: 12px">
+            <div class="cp-head">
+                <h2>Your cars</h2>
+                <a href="{{ url_for('cars.cars_list') }}">Garage</a>
+            </div>
+            {% for g in garage %}
+            <a class="cp-row" href="{{ url_for('cars.view_car', car_id=g.car.id) }}">
+                <div class="cp-row-main">
+                    <p class="cp-title">{{ nice(g.car.make) }} {{ nice(g.car.model) }}</p>
+                    <p class="cp-meta">{{ g.car.registration | format_reg }}{% if g.car.latest_mileage %} · {{ '{:,}'.format(g.car.latest_mileage) }} km{% endif %}</p>
+                </div>
+                {% if g.attention %}<span class="cp-pill cp-pill-amber">{{ g.attention }} to sort</span>
+                {% else %}<span class="cp-pill cp-pill-green">Nothing due</span>{% endif %}
+            </a>
+            {% endfor %}
+        </div>
     </div>
 </div>
+
 {% else %}
-<div class="text-center py-5 text-muted">
-    <i class="bi bi-car-front fs-1 d-block mb-3 opacity-25"></i>
-    <h5 class="text-body">Welcome to {{ app_name }}</h5>
-    <p class="mx-auto" style="max-width: 30rem;">Start by adding a car. Type its registration and we'll work out
-        what we can; then add when its NCT, tax and insurance run out, and this page will show what's due next.</p>
-    <a href="{{ url_for('cars.add_car_step1') }}" class="btn btn-primary">
-        <i class="bi bi-plus-circle me-1"></i>Add Your First Car
-    </a>
+<div class="cp-card cp-empty" style="margin-top: -40px">
+    <i class="bi bi-car-front"></i>
+    <h2>Start with your first car</h2>
+    <a href="{{ url_for('cars.add_car_step1') }}" class="cp-do cp-do-lg"><i class="bi bi-plus-lg me-1"></i>Add your first car</a>
 </div>
 {% endif %}
 
+</div>
 {% endblock content %}

@@ -451,7 +451,7 @@ def day_text(value):
 def check_summary(car, report=None):
     """The headline findings of the car's newest history check, or None:
     {'report', 'finance', 'written_off', 'mileage_wrong', 'warnings' (each
-    True, False or None for not stated), 'owners', 'readings', 'tax_expiry',
+    True, False or None for not stated), 'owners', 'readings', 'tax_expiry', 'tax_annual',
     'retail', 'trade', 'url'}."""
     report = report or latest(car, 'history_check')
     if report is None or report.status != 'ready':
@@ -475,6 +475,8 @@ def check_summary(car, report=None):
         'owners': owners if isinstance(owners, int) else None,
         'readings': (details.get('mileage') or {}).get('mileage_data_qty'),
         'tax_expiry': _iso((details.get('tax_details') or {}).get('tax_expiry_date')),
+        'tax_annual': (lambda cost: cost if isinstance(cost, (int, float)) and cost > 0 else None)(
+            (details.get('tax_details') or {}).get('annual_tax_euro')),
         'retail': guide.get('retail_valuation_good'),
         'trade': guide.get('trade_valuation_good'),
         'guide': guide,

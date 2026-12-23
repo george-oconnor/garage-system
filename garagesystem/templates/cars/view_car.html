@@ -2,11 +2,6 @@
 {% block head %}{% include 'cars/_head.html' %}{% endblock head %}
 {% block content %}
 
-{% set event_type_badges = {
-    'Service': 'primary', 'Repair': 'danger', 'Maintenance': 'warning text-dark',
-    'NCT': 'info text-dark', 'Tax': 'secondary', 'Insurance': 'secondary',
-    'Inspection': 'info text-dark', 'Modification': 'dark', 'Purchase': 'success', 'Other': 'secondary'
-} %}
 {% set type_pills = {'Service': 'blue', 'Maintenance': 'blue', 'Repair': 'amber', 'NCT': 'green', 'Inspection': 'green'} %}
 {% set task_pills = {'todo': ('To do', ''), 'parts': ('Waiting on parts', 'amber'), 'doing': ('In progress', 'blue')} %}
 {% macro day(d) %}{{ d.day }} {{ d.strftime('%b %Y') }}{% endmacro %}
@@ -16,6 +11,27 @@
 {% set sched_attention = schedule | selectattr('1.status', 'in', ['overdue', 'due_soon']) | list | length %}
 {% set ready_reports = car.reports | selectattr('status', 'equalto', 'ready') | list %}
 {% set show_reports = report_kinds or car.reports %}
+{# What can be bought for this car, for the cards that stand empty until it is. #}
+{% set check_kind = report_kinds | selectattr('key', 'equalto', 'history_check') | first %}
+{% set value_kind = report_kinds | selectattr('key', 'equalto', 'valuation') | first %}
+{% macro price(kind) %}€{{ '%.2f' | format(kind.cost_cents / 100) }}{% endmacro %}
+
+{# One event as a row. `full` is the Events tab: the year is in the heading
+   above, and the note and any valid-until date are shown. #}
+{% macro event_row(event, full=false) %}
+<a class="cp-row" href="{{ url_for('events.view_event', event_id=event.id) }}">
+    <div class="d-flex align-items-center gap-3 cp-row-main">
+        <div class="cp-date"><p class="cp-num">{{ '%02d' | format(event.date.day) }}</p><p class="cp-src">{{ event.date.strftime('%b') }}{% if not full and event.date.year != today.year %} {{ event.date.strftime('%y') }}{% endif %}</p></div>
+        <div class="cp-row-main">
+            <p class="cp-title">{{ event.title }}{% if event.event_type == 'NCT' and event.nct_result %} <span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% endif %}</p>
+            <p class="cp-meta"><span class="cp-pill cp-pill-{{ type_pills.get(event.event_type, '') }} me-1">{{ 'Test' if event.event_type == 'NCT' else event.event_type }}</span>
+                {% if event.garage_name %}{{ event.garage_name }}{% elif event.provider_type == 'Self' %}Done yourself{% endif %}{% if event.mileage_at_event %}{% if event.garage_name or event.provider_type == 'Self' %} · {% endif %}{{ '{:,}'.format(event.mileage_at_event) }} km{% endif %}{% if full and event.expiry_date %} · valid until {{ day(event.expiry_date) }}{% endif %}</p>
+            {% if full and event.notes %}<p class="cp-meta ev-note">{{ event.notes[:140] }}{% if event.notes | length > 140 %}…{% endif %}</p>{% endif %}
+        </div>
+    </div>
+    {% if event.total_cost > 0 %}<span class="cp-num fw-bold text-nowrap">€{{ '{:,.2f}'.format(event.total_cost) }}</span>{% endif %}
+</a>
+{% endmacro %}
 
 <div class="cp">
 
@@ -39,7 +55,10 @@
             <a href="{{ url_for('events.add_event', car_id=car.id) }}" class="cp-btn cp-btn-main"><i class="bi bi-plus-lg me-1"></i>Add event</a>
             <button type="button" class="cp-btn" data-bs-toggle="modal" data-bs-target="#fuelModal">Log fill-up</button>
             <button type="button" class="cp-btn" data-bs-toggle="modal" data-bs-target="#mileageModal">Update mileage</button>
-            <div class="dropdown">
+            <button type="button" class="cp-btn d-none d-xl-inline-block" data-bs-toggle="modal" data-bs-target="#historyPdfModal">History PDF</button>
+            <a class="cp-btn d-none d-xl-inline-block" href="{{ url_for('cars.edit_car', car_id=car.id) }}">Edit car</a>
+            <button type="button" class="cp-btn cp-btn-danger d-none d-xl-inline-block" data-bs-toggle="modal" data-bs-target="#deleteCarModal">Delete car</button>
+            <div class="dropdown d-xl-none">
                 <button class="cp-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions"><i class="bi bi-three-dots"></i></button>
                 <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                     <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#historyPdfModal"><i class="bi bi-file-earmark-pdf me-2"></i>History PDF</button></li>
@@ -179,17 +198,7 @@
                 {% if car.event_count > 5 %}<a href="#history">All {{ car.event_count }} events</a>{% endif %}
             </div>
             {% for event in car.ordered_events[:5] %}
-            <a class="cp-row" href="{{ url_for('events.view_event', event_id=event.id) }}">
-                <div class="d-flex align-items-center gap-3 cp-row-main">
-                    <div class="cp-date"><p class="cp-num">{{ '%02d' | format(event.date.day) }}</p><p class="cp-src">{{ event.date.strftime('%b') }}{% if event.date.year != today.year %} {{ event.date.strftime('%y') }}{% endif %}</p></div>
-                    <div class="cp-row-main">
-                        <p class="cp-title">{{ event.title }}{% if event.event_type == 'NCT' and event.nct_result %} <span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% endif %}</p>
-                        <p class="cp-meta"><span class="cp-pill cp-pill-{{ type_pills.get(event.event_type, '') }} me-1">{{ 'Test' if event.event_type == 'NCT' else event.event_type }}</span>
-                            {% if event.garage_name %}{{ event.garage_name }}{% elif event.provider_type == 'Self' %}Done yourself{% endif %}{% if event.mileage_at_event %}{% if event.garage_name or event.provider_type == 'Self' %} · {% endif %}{{ '{:,}'.format(event.mileage_at_event) }} km{% endif %}</p>
-                    </div>
-                </div>
-                {% if event.total_cost > 0 %}<span class="cp-num fw-bold text-nowrap">€{{ '{:,.2f}'.format(event.total_cost) }}</span>{% endif %}
-            </a>
+            {{ event_row(event) }}
             {% else %}
             <p class="cp-meta py-3 mb-0">Nothing logged yet. <a href="{{ url_for('events.add_event', car_id=car.id) }}">Add the first event</a>, such as its last service or test.</p>
             {% endfor %}
@@ -247,9 +256,14 @@
                         <p class="cp-src mt-2">From the {{ worth.source }} · {{ day(worth.report.date_added) }}</p>
                     </div>
                 </div>
+                {% elif value_kind %}
+                <div><p class="cp-label">Worth about</p><p class="cp-num cp-blank">—</p>
+                    <a class="cp-src fw-semibold" href="{{ url_for('cars.order_report', car_id=car.id, kind=value_kind.key) }}">Get a valuation · {{ price(value_kind) }}</a></div>
                 {% endif %}
                 <div><p class="cp-label">Spent on it</p><p class="cp-num">€{{ '{:,.0f}'.format(car.total_service_spend) }}</p></div>
                 {% if insights.total_cost_per_km %}<div><p class="cp-label">Per km</p><p class="cp-num">€{{ '%.2f' | format(insights.total_cost_per_km) }}</p></div>{% endif %}
+                {% if check and check.tax_annual %}<div><p class="cp-label">Tax a year</p><p class="cp-num">€{{ '{:,.0f}'.format(check.tax_annual) }}</p></div>
+                {% elif tax_estimate %}<div><p class="cp-label">Tax a year</p><p class="cp-num">About €{{ '{:,}'.format(tax_estimate.annual) }}</p></div>{% endif %}
             </div>
         </div>
 
@@ -261,6 +275,14 @@
             <div class="d-flex justify-content-between py-1"><span>Mileage</span>{{ verdict(check.mileage_wrong, 'Consistent', 'Doesn\'t add up') }}</div>
             <p class="cp-src mt-3">History check · {{ day(check.report.date_added) }} · <a href="#past">its past life</a></p>
         </div>
+        {% elif check_kind %}
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Checks</h2></div>
+            {% for label in ('Finance owed', 'Written off', 'Mileage') %}
+            <div class="d-flex justify-content-between py-1"><span>{{ label }}</span><span class="cp-blank">Not checked</span></div>
+            {% endfor %}
+            <a class="cp-do mt-3" href="{{ url_for('cars.order_report', car_id=car.id, kind=check_kind.key) }}">Get the history check · {{ price(check_kind) }}</a>
+        </div>
         {% endif %}
     </div>
 </div>
@@ -268,45 +290,28 @@
 
 {# ====================== Events ====================== #}
 <div class="tab-pane fade" id="history" role="tabpanel" aria-labelledby="history-tab" tabindex="0">
-<div class="cp-card">
-                    {% if car.ordered_events %}
-                    <div class="list-group list-group-flush">
-                        {% for event in car.ordered_events %}
-                        <a href="{{ url_for('events.view_event', event_id=event.id) }}" class="list-group-item list-group-item-action px-3 py-2">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div class="me-2">
-                                    <span class="badge bg-{{ event_type_badges.get(event.event_type, 'secondary') }} me-2">{{ event.event_type }}</span>
-                                    {% if event.event_type == 'NCT' and event.nct_result %}
-                                    <span class="badge bg-{{ 'success' if event.nct_result == 'Pass' else 'danger' }} me-2">
-                                        <i class="bi bi-{{ 'check-circle' if event.nct_result == 'Pass' else 'x-circle' }} me-1"></i>{{ event.nct_result }}
-                                    </span>
-                                    {% endif %}
-                                    <span class="fw-semibold text-dark">{{ event.title }}</span>
-                                    {% if event.garage_name %}<small class="text-muted ms-2">@ {{ event.garage_name }}</small>{% endif %}
-                                    {% if event.expiry_date %}<small class="text-muted ms-2">valid until {{ event.expiry_date.strftime('%d/%m/%Y') }}</small>{% endif %}
-                                    {% if event.notes %}
-                                    <div class="text-muted small mt-1">{{ event.notes[:120] }}{% if event.notes|length > 120 %}…{% endif %}</div>
-                                    {% endif %}
-                                </div>
-                                <div class="text-end text-nowrap">
-                                    <div class="small text-muted">{{ event.date.strftime('%d/%m/%Y') }}</div>
-                                    {% if event.mileage_at_event %}<div class="small text-muted">{{ '{:,}'.format(event.mileage_at_event) }} km</div>{% endif %}
-                                    {% if event.total_cost > 0 %}<div class="fw-bold text-success small">€{{ '%.2f'|format(event.total_cost) }}</div>{% endif %}
-                                </div>
-                            </div>
-                        </a>
-                        {% endfor %}
-                    </div>
-                    {% else %}
-                    <div class="text-center py-5 text-muted">
-                        <i class="bi bi-clipboard-x fs-2 d-block mb-2 opacity-25"></i>
-                        <p class="mb-2">No service events recorded.</p>
-                        <a href="{{ url_for('events.add_event', car_id=car.id) }}" class="btn btn-primary btn-sm">
-                            <i class="bi bi-plus-circle me-1"></i>Add First Event
-                        </a>
-                    </div>
-                    {% endif %}
+{% if car.ordered_events %}
+<div class="cp-card cp-pad" style="padding-bottom: 12px">
+    <div class="cp-head">
+        <h2>Events</h2>
+        <a class="cp-do cp-do-sm" href="{{ url_for('events.add_event', car_id=car.id) }}"><i class="bi bi-plus-lg me-1"></i>Add event</a>
+    </div>
+    {% for year, in_year in car.ordered_events | groupby('date.year') | reverse %}
+    {% set spent = in_year | sum(attribute='total_cost') %}
+    <div class="ev-year">
+        <span class="cp-num">{{ year }}</span>
+        <span class="cp-meta">{{ in_year | length }} event{{ '' if in_year | length == 1 else 's' }}{% if spent > 0 %} · €{{ '{:,.2f}'.format(spent) }}{% endif %}</span>
+    </div>
+    {% for event in in_year %}{{ event_row(event, true) }}{% endfor %}
+    {% endfor %}
 </div>
+{% else %}
+<div class="cp-card cp-empty">
+    <i class="bi bi-clipboard-check"></i>
+    <h2>No events yet</h2>
+    <a class="cp-do cp-do-lg" href="{{ url_for('events.add_event', car_id=car.id) }}"><i class="bi bi-plus-lg me-1"></i>Add your first event</a>
+</div>
+{% endif %}
 </div>
 
 {# ====================== Schedule ====================== #}
@@ -316,45 +321,32 @@
 
 {# ====================== Fuel ====================== #}
 <div class="tab-pane fade" id="fuel" role="tabpanel" aria-labelledby="fuel-tab" tabindex="0">
-<div class="cp-card">
-                    <div class="d-flex flex-wrap align-items-center gap-3 px-3 py-3 border-bottom bg-light-subtle">
-                        {% if insights.fuel %}
-                        <div class="gs-mini-stat">
-                            <div class="gs-mini-label">Average</div>
-                            <div class="gs-mini-value">{% if insights.fuel.avg_l_per_100km %}{{ '%.1f'|format(insights.fuel.avg_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</div>
-                        </div>
-                        <div class="gs-mini-stat">
-                            <div class="gs-mini-label">Last tank</div>
-                            <div class="gs-mini-value">{% if insights.fuel.last_l_per_100km %}{{ '%.1f'|format(insights.fuel.last_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</div>
-                        </div>
-                        <div class="gs-mini-stat">
-                            <div class="gs-mini-label">Fuel cost</div>
-                            <div class="gs-mini-value">{% if insights.fuel.cost_per_km %}€{{ '%.3f'|format(insights.fuel.cost_per_km) }} <small>/km</small>{% else %}—{% endif %}</div>
-                        </div>
-                        <div class="gs-mini-stat">
-                            <div class="gs-mini-label">Spent</div>
-                            <div class="gs-mini-value">€{{ '%.2f'|format(insights.fuel.total_spend) }} <small>· {{ insights.fuel.fill_count }} fills</small></div>
-                        </div>
-                        {% endif %}
-                        <button type="button" class="btn btn-primary btn-sm ms-auto" data-bs-toggle="modal" data-bs-target="#fuelModal">
-                            <i class="bi bi-plus-circle me-1"></i>Log fill-up
-                        </button>
-                    </div>
-            {% if car.fuel_logs %}
-            {% set per_log = insights.fuel.per_log %}
+{% if car.fuel_logs %}
+{% set per_log = insights.fuel.per_log %}
+<div class="cp-card cp-pad">
+    <div class="cp-head">
+        <h2>Fuel</h2>
+        <button type="button" class="cp-do cp-do-sm" data-bs-toggle="modal" data-bs-target="#fuelModal"><i class="bi bi-plus-lg me-1"></i>Log fill-up</button>
+    </div>
+    <div class="cp-stats">
+        <div><p class="cp-label">Average</p><p class="cp-num">{% if insights.fuel.avg_l_per_100km %}{{ '%.1f' | format(insights.fuel.avg_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</p></div>
+        <div><p class="cp-label">Last tank</p><p class="cp-num">{% if insights.fuel.last_l_per_100km %}{{ '%.1f' | format(insights.fuel.last_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</p></div>
+        <div><p class="cp-label">Fuel cost</p><p class="cp-num">{% if insights.fuel.cost_per_km %}€{{ '%.3f' | format(insights.fuel.cost_per_km) }} <small>a km</small>{% else %}—{% endif %}</p></div>
+        <div><p class="cp-label">Spent</p><p class="cp-num">€{{ '{:,.2f}'.format(insights.fuel.total_spend) }} <small>· {{ insights.fuel.fill_count }} fill{{ '' if insights.fuel.fill_count == 1 else 's' }}</small></p></div>
+    </div>
             <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
-                <table class="table table-sm table-hover align-middle mb-0">
-                    <thead class="table-light sticky-top">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
                         <tr>
-                            <th class="ps-3">Date</th><th class="text-end">Odometer</th><th class="text-end">Litres</th>
-                            <th class="text-end">Cost</th><th class="text-end d-none d-md-table-cell">€/L</th>
-                            <th class="text-end">L/100km</th><th></th>
+                            <th class="cp-label">Date</th><th class="text-end cp-label">Odometer</th><th class="text-end cp-label">Litres</th>
+                            <th class="text-end cp-label">Cost</th><th class="text-end d-none d-md-table-cell cp-label">€/L</th>
+                            <th class="text-end cp-label">L/100km</th><th></th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for f in car.ordered_fuel_logs %}
                         <tr>
-                            <td class="ps-3 text-nowrap">
+                            <td class="text-nowrap">
                                 {{ f.date.strftime('%d/%m/%Y') }}
                                 {% if not f.full_tank %}<span class="badge bg-light text-dark border ms-1" title="Not filled to full">partial</span>{% endif %}
                                 {% if f.station %}<div class="small text-muted">{{ f.station }}</div>{% endif %}
@@ -378,11 +370,15 @@
                     </tbody>
                 </table>
             </div>
-            <div class="card-footer small text-muted">
-                Economy is measured between full fill-ups, so partial top-ups count towards the next full tank.
-            </div>
-            {% endif %}
+    <p class="cp-src mt-3 mb-0">Economy is measured between full fill-ups, so partial top-ups count towards the next full tank.</p>
 </div>
+{% else %}
+<div class="cp-card cp-empty">
+    <i class="bi bi-fuel-pump"></i>
+    <h2>No fill-ups yet</h2>
+    <button type="button" class="cp-do cp-do-lg" data-bs-toggle="modal" data-bs-target="#fuelModal"><i class="bi bi-plus-lg me-1"></i>Log your first fill-up</button>
+</div>
+{% endif %}
 </div>
 
 {# ====================== Specification ====================== #}
@@ -443,6 +439,14 @@
         <p class="cp-label {{ 'mt-4' if not loop.first }} mb-2">{{ heading }}</p>
         <div class="cp-facts">{% for label, value in rows %}{{ fact(label, value) }}{% endfor %}</div>
         {% endfor %}
+    </div>
+    {% elif check_kind %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head">
+            <h2>Technical data</h2>
+            <a class="cp-do cp-do-sm" href="{{ url_for('cars.order_report', car_id=car.id, kind=check_kind.key) }}">Get the history check · {{ price(check_kind) }}</a>
+        </div>
+        <div class="cp-facts">{% for label in ('Power', 'Torque', 'Top speed', 'Engine code', 'Fuel economy', 'Tyres') %}<div><p class="cp-label">{{ label }}</p><p class="cp-value cp-blank">—</p></div>{% endfor %}</div>
     </div>
     {% endif %}
 
