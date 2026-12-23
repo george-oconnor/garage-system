@@ -108,6 +108,8 @@ site the first account can always be created: it is the administrator.
   new sign-up, and emails the owner instead, so the form can't be used to find out
   who has an account.
 - Log in with username or email.
+- Changing a password, by reset link or on the Account page, emails the owner to
+  say so, with a link to reset it if it wasn't them.
 - Rate limits (`garagesystem/users/routes.py`): login 10 a minute per visitor and
   10 per 15 minutes per account, sign-up 5 an hour, password reset 5 an hour. The
   visitor is identified by Cloudflare's `CF-Connecting-IP` header, which is

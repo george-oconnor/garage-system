@@ -177,6 +177,9 @@ def test_change_password(mary):
                                                      'pw-confirm_password': 'another pass'})
     assert ok.status_code == 302
     assert bcrypt.check_password_hash(_db.session.get(User, user_id).password, 'another pass')
+    # The owner is told, once: the failed attempt sent nothing
+    notices = [m for m in mail.outbox if 'your password was changed' in m['subject']]
+    assert len(notices) == 1 and notices[0]['to'] == _db.session.get(User, user_id).email
 
 
 def test_account_pages_need_login(app):
