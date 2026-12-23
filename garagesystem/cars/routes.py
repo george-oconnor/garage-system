@@ -4,7 +4,7 @@ from datetime import datetime, date
 
 from garagesystem import db, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
-from garagesystem.cars import reports
+from garagesystem.cars import cartell, past, reports
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
@@ -216,6 +216,9 @@ def view_car(car_id):
     task_urgencies = {t.id: task_urgency(t) for t in car.open_tasks}
 
     check = reports.check_summary(car)
+    if check:
+        cartell.ensure_page(check['report'])
+    worth = reports.worth(car)
     tax_estimate = motor_tax_estimate(car, facts)
     build = reports.latest(car, 'build_sheet')
     since_bought = (car.latest_mileage - car.purchase_mileage
@@ -227,7 +230,12 @@ def view_car(car_id):
         tax_estimate=tax_estimate, tax_rates_as_of=RATES_AS_OF,
         tiles=status_tiles(car, insights, facts, url_for('events.add_event', car_id=car.id),
                            tax_estimate=tax_estimate, check_tax=check['tax_expiry'] if check else None),
-        check=check, worth=reports.worth(car), today=date.today(),
+        check=check, worth=worth, today=date.today(),
+        past=past.past_life(car, check['report'], worth) if check else None,
+        life=past.life_chart(check['report'], [(log.date, log.mileage) for log in car.mileage_logs]) if check else None,
+        tech=past.technical(check['report']) if check else [],
+        my_reports=[(r, reports.KINDS[r.kind], reports.headline(r)) for r in car.reports
+                    if r.kind in reports.KINDS and r.status != 'pending'],
         earlier_points=reports.earlier_readings(car, car.purchase_date or min(
             (log.date for log in car.mileage_logs), default=date.today())),
         past_years=reports.timeline_by_year(check['report']) if check else [],
@@ -402,6 +410,10 @@ def view_report(car_id, report_id):
         abort(404)
     if report.status == 'pending' and reports.can_order(current_user):
         reports.check_again(report)
+    is_check = report.kind == 'history_check' and report.status == 'ready'
+    if is_check:
+        cartell.ensure_page(report)
+    worth = reports.worth(car) if is_check else None
     return render_template(
         'cars/report.html', title=f'{kind.name}: {car}', car=car, report=report, kind=kind,
         result=report.result,
@@ -409,6 +421,10 @@ def view_report(car_id, report_id):
         schedule=reports.schedule_rows(report) if report.kind == 'schedule' else None,
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,
+        findings=reports.check_summary(car, report) if is_check else None,
+        past=past.past_life(car, report, worth) if is_check else None,
+        life=past.life_chart(report) if is_check else None,
+        everything=past.everything(report) if is_check else [],
         register=reports.register_sections(report) if report.kind == 'refresh' else None,
         past_years=reports.timeline_by_year(report) if report.kind == 'history_check' else None,
         built=reports.build_facts(report) if report.kind == 'build_sheet' else None,

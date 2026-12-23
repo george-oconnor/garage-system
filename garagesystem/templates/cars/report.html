@@ -129,35 +129,13 @@
 {% elif check is not none %}
 {% set summary = check.report_summary or {} %}
 {% set d = check.report_details or {} %}
-<div class="cp-tiles" style="margin: 0">
-    <div class="cp-tile"><span class="cp-label">Finance outstanding</span><span class="cp-big">{{ verdict(summary.is_finance_outstanding, 'None') }}</span></div>
-    <div class="cp-tile"><span class="cp-label">Written off</span><span class="cp-big">{{ verdict(summary.is_written_off, 'Never') }}</span></div>
-    <div class="cp-tile"><span class="cp-label">Mileage discrepancy</span><span class="cp-big">{{ verdict(summary.is_mileage_discrepancy, 'None') }}</span></div>
-    <div class="cp-tile"><span class="cp-label">Other warnings</span><span class="cp-big">{{ verdict(summary.is_warnings or summary.is_other_alerts, 'None') }}</span>
-        {% if summary.is_warnings or summary.is_other_alerts %}<span class="cp-src">The full Cartell report says what they are.</span>{% endif %}</div>
-</div>
-{% if check.car_history_check_report_public_url %}
+{% if past and findings %}
+{% with check = findings %}{% include 'cars/_past.html' %}{% endwith %}
+{% endif %}
 <div class="d-flex flex-wrap align-items-center gap-3">
-    <a class="cp-do" target="_blank" rel="noopener" href="{{ check.car_history_check_report_public_url }}">Open the full Cartell report</a>
-    {% if check.car_history_check_report_id %}<span class="cp-meta">Report {{ check.car_history_check_report_id }}</span>{% endif %}
+    {% if check.car_history_check_report_public_url %}<a class="cp-quiet" target="_blank" rel="noopener" href="{{ check.car_history_check_report_public_url }}">Open it on Cartell's site</a>{% endif %}
+    {% if check.car_history_check_report_id %}<span class="cp-meta">Cartell report {{ check.car_history_check_report_id }}</span>{% endif %}
 </div>
-{% endif %}
-{% if past_years %}
-<div class="cp-card cp-pad">
-    <div class="cp-head"><h2>Timeline</h2><span class="cp-src">Built from the dates in this report</span></div>
-    {% for year, entries in past_years %}
-    <div class="cp-year">
-        <span class="cp-num">{{ year }}</span>
-        <ul>
-            {% for e in entries %}
-            <li><span class="cp-src">{{ e.date.day }} {{ e.date.strftime('%b') }}</span><span><span class="cp-title">{{ e.what }}</span>{% if e.detail %} <span class="cp-meta">{{ e.detail }}</span>{% endif %}</span></li>
-            {% endfor %}
-        </ul>
-    </div>
-    {% endfor %}
-    {% if not d.owner_history_items %}<p class="cp-src mt-3">The report gives the number of owners ({{ (d.vehicle_identity or {}).number_owners or 'not known' }}) but not the date each one bought the car.</p>{% endif %}
-</div>
-{% endif %}
 <div class="cp-grid">
     {% set ident = d.vehicle_identity or {} %}{% set status = d.vehicle_status or {} %}{% set fin = d.finance_data or {} %}
     {% set imp = (d.import_export_data or {}).irish_data or {} %}{% set nct = d.nct_details or {} %}{% set tax = d.tax_details or {} %}
@@ -202,7 +180,41 @@
     </div>
     {% endif %}
 </div>
+
+{% if everything %}
+<div>
+    <h2 class="rp-title">Everything in the report</h2>
+    <p class="cp-src mb-3">{% if past and past.has_page %}Every table from Cartell's own copy of this report, as they print it.{% else %}Every list in the answer we were sent. Cartell's own copy, with the sale history, could not be read just now and will be tried again tomorrow.{% endif %}</p>
+    <div class="cp-stack" style="gap: 10px">
+    {% for chapter, tables in everything %}
+    <details class="cp-card pl-full"{{ ' open' if chapter in ('Owner History', 'Timeline') }}>
+        <summary>{{ chapter }}</summary>
+        <div class="pl-tables">
+        {% for t in tables %}
+        <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            {% if t.title %}<caption>{{ t.title }}</caption>{% endif %}
+            {% if t.columns %}<thead><tr>{% for c in t.columns %}<th scope="col" class="cp-label">{{ c }}</th>{% endfor %}</tr></thead>{% endif %}
+            <tbody>
+            {% for row in t.rows %}{% set r = loop.index0 %}
+            <tr>{% for cell in row %}<td{% if [r, loop.index0] in t.flags %} class="pl-flag" title="Cartell marks this as doubtful"{% endif %}>{{ cell }}</td>{% endfor %}</tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        {% endfor %}
+        </div>
+    </details>
+    {% endfor %}
+    </div>
+</div>
+{% endif %}
 {% endif %}
 </div>
 </div>
+{% if life %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+{% include 'cars/_life_chart.html' %}
+{% endif %}
 {% endblock content %}

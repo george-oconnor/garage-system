@@ -493,10 +493,23 @@
             {{ fact('Colour', (facts.colour ~ (' (you have ' ~ (car.color or 'none') ~ ')' if facts.colour | lower != (car.color or '') | lower else '')) if facts.colour) }}
             {{ fact('Power', (facts.power_bhp ~ ' bhp') if facts.power_bhp) }}
             {{ fact('Gears', facts.gears) }}
-            {{ fact('Drive', facts.drivetrain) }}
+            {{ fact('Drive', (check.drive if check and check.drive else facts.drivetrain)) }}
             {% if facts.co2_gkm is defined %}{{ fact('CO₂', facts.co2_gkm ~ ' g/km') }}{% endif %}
             {{ fact('Taxed as', facts.tax_basis) }}
         </div>
+    </div>
+    {% endif %}
+
+    {% if tech %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head">
+            <div><h2>Technical data</h2><p class="cp-src">For this model, from the history check · {{ day(check.report.date_added) }}</p></div>
+            <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">See everything</a>
+        </div>
+        {% for heading, rows in tech %}
+        <p class="cp-label {{ 'mt-4' if not loop.first }} mb-2">{{ heading }}</p>
+        <div class="cp-facts">{% for label, value in rows %}{{ fact(label, value) }}{% endfor %}</div>
+        {% endfor %}
     </div>
     {% endif %}
 
@@ -522,31 +535,10 @@
 {# ====================== Past life ====================== #}
 <div class="tab-pane fade" id="past" role="tabpanel" aria-labelledby="past-tab" tabindex="0">
 <div class="cp-stack">
-    {% if check %}
-    <div class="cp-tiles" style="margin: 0">
-        <div class="cp-tile"><span class="cp-label">Owners</span><span class="cp-big">{{ check.owners or facts.owners or '?' }}</span><span class="cp-src">including you</span></div>
-        <div class="cp-tile"><span class="cp-label">Finance owed</span><span class="cp-big">{{ verdict(check.finance, 'None', 'Yes') }}</span><span class="cp-src">checked {{ day(check.report.date_added) }}</span></div>
-        <div class="cp-tile"><span class="cp-label">Written off</span><span class="cp-big">{{ verdict(check.written_off, 'Never', 'Yes') }}</span><span class="cp-src">insurers' records</span></div>
-        <div class="cp-tile"><span class="cp-label">Mileage</span><span class="cp-big">{{ verdict(check.mileage_wrong, 'Consistent', 'Doesn\'t add up') }}</span><span class="cp-src">{% if check.readings %}across {{ check.readings }} readings{% endif %}</span></div>
-    </div>
-    <div class="cp-card cp-pad">
-        <div class="cp-head">
-            <div><h2>Timeline</h2><p class="cp-src">From the Cartell history check · {{ day(check.report.date_added) }}</p></div>
-            <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">The whole report</a>
-        </div>
-        {% for year, entries in past_years %}
-        <div class="cp-year">
-            <span class="cp-num">{{ year }}</span>
-            <ul>
-                {% for e in entries %}
-                <li><span class="cp-src">{{ e.date.day }} {{ e.date.strftime('%b') }}</span><span><span class="cp-title">{{ e.what }}</span>{% if e.detail %} <span class="cp-meta">{{ e.detail }}</span>{% endif %}</span></li>
-                {% endfor %}
-            </ul>
-        </div>
-        {% else %}
-        <p class="cp-meta mb-0">The check came back without any dated history.</p>
-        {% endfor %}
-    </div>
+    {% if check and past %}
+    {% include 'cars/_past.html' %}
+    <p class="cp-src mb-0">From the Cartell history check of {{ day(check.report.date_added) }}.
+        <a class="fw-semibold" href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">Open the whole report</a></p>
     {% else %}
     <div class="cp-card cp-pad">
         <div class="cp-head"><h2>Before you had it</h2></div>
@@ -569,29 +561,48 @@
 {# ====================== Reports ====================== #}
 {% if show_reports %}
 <div class="tab-pane fade" id="reports" role="tabpanel" aria-labelledby="reports-tab" tabindex="0">
-<div class="cp-card">
-            <ul class="list-group list-group-flush">
-                {% for r in reports_pending %}
-                <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">A report is being prepared. Check on it</a></li>
-                {% endfor %}
-                {% for kind in report_kinds %}
-                {% set last = report_latest[kind.key] %}
-                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                    <div class="small">
-                        {% if last %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ kind.name }}</a>
-                        {% else %}{{ kind.name }}{% endif %}
-                        {% if last %}<span class="text-muted d-block">{{ last.date_added.strftime('%d/%m/%Y') }}</span>{% endif %}
-                    </div>
-                    <a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">{{ 'Again' if last else 'Get' }} · €{{ '%.2f'|format(kind.cost_cents / 100) }}</a>
-                </li>
-                {% endfor %}
-                {% if not report_kinds %}
-                {% for kind_key, last in report_latest.items() if last %}
-                <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ last.kind | replace('_', ' ') | capitalize }}</a>
-                    <span class="text-muted">{{ last.date_added.strftime('%d/%m/%Y') }}</span></li>
-                {% endfor %}
-                {% endif %}
-            </ul>
+<div class="cp-stack">
+    {% for r in reports_pending %}
+    <div class="cp-note">A report is still being prepared. <a class="fw-semibold" href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">Check on it</a>.</div>
+    {% endfor %}
+
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head"><h2>Your reports</h2>{% if my_reports %}<span class="cp-src">{{ my_reports | length }} for this car</span>{% endif %}</div>
+        {% for r, kind, said in my_reports %}
+        <div class="cp-row">
+            <div class="cp-row-main">
+                <p class="cp-title"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">{{ kind.name }}</a>
+                    {% if r.status == 'failed' %}<span class="cp-pill cp-pill-red">Failed</span>{% endif %}</p>
+                <p class="cp-meta">{{ day(r.date_added) }}{% if r.mileage %} · at {{ '{:,}'.format(r.mileage) }} km{% endif %}{% if said %} · {{ said }}{% endif %}</p>
+            </div>
+            <a class="cp-quiet text-nowrap" href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">Open</a>
+        </div>
+        {% else %}
+        <p class="cp-meta">Nothing yet. Reports you get for this car are kept here, so you only pay for each one once.</p>
+        {% endfor %}
+    </div>
+
+    {% if report_kinds %}
+    <div>
+        <h2 class="rp-title">Available</h2>
+        <div class="rp-grid">
+            {% for kind in report_kinds %}
+            {% set last = report_latest[kind.key] %}
+            <div class="cp-card cp-pad rp-offer">
+                <div class="d-flex justify-content-between align-items-start gap-3">
+                    <h3>{{ kind.name }}</h3>
+                    <span class="cp-num rp-price">€{{ '%.2f' | format(kind.cost_cents / 100) }}</span>
+                </div>
+                <p class="cp-meta">{{ kind.blurb }}</p>
+                <div class="d-flex flex-wrap align-items-center gap-3 mt-auto">
+                    <a class="{{ 'cp-quiet' if last else 'cp-do' }}" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">{{ 'Get it again' if last else 'Get it' }}</a>
+                    {% if last %}<span class="cp-src">You have one from {{ day(last.date_added) }}</span>{% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
 </div>
 </div>
 {% endif %}
@@ -883,6 +894,7 @@
 {% set purchase_point = {'x': car.purchase_date.strftime('%Y-%m-%d'), 'y': car.purchase_mileage} if _has_purchase else none %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+{% include 'cars/_life_chart.html' %}
 <script>
 (function () {
     var canvas = document.getElementById('mileageChart');

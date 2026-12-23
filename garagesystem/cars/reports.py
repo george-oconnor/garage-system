@@ -18,6 +18,7 @@ from flask import current_app
 from sqlalchemy import func
 
 from garagesystem import db
+from garagesystem.cars import cartell
 from garagesystem.models import CarReport, MaintenanceSchedule, ServiceEvent
 
 MILES_TO_KM = 1.609344
@@ -35,8 +36,9 @@ class Kind:
 
 
 KINDS = {k.key: k for k in (
-    Kind('refresh', 'Refresh car details',
-         'Fetch the car again from the register: colour, NCT due date, owners, import status, power and CO₂.',
+    Kind('refresh', 'Register details',
+         "The car's record on the vehicle register today: colour, NCT due date, owners, import status, power and "
+         'CO₂. Fills in any of your own details you left blank.',
          18, '/cartell/vehicleidentity/', 'reg'),
     Kind('valuation', 'Valuation',
          'What the car is worth today at its current mileage, to buy from a dealer and to trade in.',
@@ -173,6 +175,7 @@ def order(car, kind, user, annual_km=None):
     if status == 'ready' and kind.key == 'refresh':
         apply_refresh(car, report)
     db.session.commit()
+    cartell.ensure_page(report)
     return report, error
 
 
@@ -394,6 +397,33 @@ def valuation_figures(report):
     return {'now': figures(result), 'future': None}
 
 
+def headline(report):
+    """One line saying what a report found, for the list of reports."""
+    if report.status == 'failed':
+        return 'Could not be fetched, and not charged'
+    if report.status != 'ready':
+        return 'Being prepared'
+    if report.kind in ('valuation', 'forecast'):
+        now = valuation_figures(report)['now'] or {}
+        figures = [f"€{now[k + '_average']:,.0f} {k}" for k in ('retail', 'trade')
+                   if isinstance(now.get(k + '_average'), (int, float))]
+        return ' · '.join(figures)
+    if report.kind == 'history_check':
+        summary = (report.result.get('report_details') or {}).get('report_summary') or {}
+        owners = ((((report.result.get('report_details') or {}).get('report_details') or {}).get('vehicle_identity')) or {}).get('number_owners')
+        said = [f'{owners} owners' if owners else '',
+                {True: 'finance owed', False: 'no finance owed'}.get(summary.get('is_finance_outstanding'), ''),
+                {True: 'written off', False: 'never written off'}.get(summary.get('is_written_off'), '')]
+        return ' · '.join(x for x in said if x)
+    if report.kind == 'schedule':
+        return f'{len(schedule_rows(report))} service items'
+    if report.kind == 'dealer_history':
+        return f'{len(history_rows(report))} dealer visits'
+    if report.kind == 'build_sheet':
+        return f"{len(build_facts(report)['options'])} factory options"
+    return ''
+
+
 def latest_value(car):
     """(report, figures) of the newest valuation of either kind, or (None, None)."""
     for report in car.reports:
@@ -418,12 +448,12 @@ def day_text(value):
     return f'{when.day} {when:%b %Y}' if when else ('' if value is None else value)
 
 
-def check_summary(car):
+def check_summary(car, report=None):
     """The headline findings of the car's newest history check, or None:
     {'report', 'finance', 'written_off', 'mileage_wrong', 'warnings' (each
     True, False or None for not stated), 'owners', 'readings', 'tax_expiry',
     'retail', 'trade', 'url'}."""
-    report = latest(car, 'history_check')
+    report = report or latest(car, 'history_check')
     if report is None or report.status != 'ready':
         return None
     outer = report.result.get('report_details') or {}
@@ -448,6 +478,7 @@ def check_summary(car):
         'retail': guide.get('retail_valuation_good'),
         'trade': guide.get('trade_valuation_good'),
         'guide': guide,
+        'drive': (details.get('performance_data') or {}).get('driving_axle'),
         'url': outer.get('car_history_check_report_public_url'),
     }
 
@@ -502,20 +533,18 @@ def worth(car):
     return None
 
 
-def earlier_readings(car, before):
-    """Odometer readings from before the owner's own records, for the mileage
-    chart: [{'x': ISO date, 'y': km, 'source'}], oldest first. They come from
-    the history check (adverts, the trade, first registration). One reading a
-    day, and a reading in km is preferred to the same one in miles."""
-    report = latest(car, 'history_check')
-    if report is None or report.status != 'ready':
-        return []
+def readings_of(report, before=None):
+    """A history check's odometer readings, oldest first:
+    [{'x': ISO date, 'y': km, 'source'}]. One reading a day, a reading in km
+    preferred to the same one in miles, and the check's own reading left out."""
     details = (report.result.get('report_details') or {}).get('report_details') or {}
     by_day = {}
     for item in (details.get('mileage') or {}).get('mileage_data_items') or []:
         source = (item.get('source_of_mileage_observation') or '').strip()
         when, value = _iso(item.get('date_of_mileage_observation')), item.get('mileage_observed')
-        if when is None or when >= before or not isinstance(value, (int, float)) or source.upper() == 'THIS CHECK':
+        if when is None or not isinstance(value, (int, float)) or source.upper() == 'THIS CHECK':
+            continue
+        if before is not None and when >= before:
             continue
         miles = 'mile' in (item.get('mileage_unit') or '').lower()
         if when in by_day and not (by_day[when]['miles'] and not miles):
@@ -523,6 +552,16 @@ def earlier_readings(car, before):
         by_day[when] = {'x': when.isoformat(), 'y': round(value * MILES_TO_KM) if miles else round(value), 'miles': miles,
                         'source': 'First registered' if source.upper() == 'INITIAL READING' else source.capitalize()}
     return [{k: v for k, v in by_day[day].items() if k != 'miles'} for day in sorted(by_day)]
+
+
+def earlier_readings(car, before):
+    """Odometer readings from before the owner's own records, for the mileage
+    chart. They come from the history check (adverts, the trade, first
+    registration)."""
+    report = latest(car, 'history_check')
+    if report is None or report.status != 'ready':
+        return []
+    return readings_of(report, before)
 
 
 def timeline_by_year(report):
@@ -624,6 +663,17 @@ def register_sections(report):
     return sections
 
 
+def timeline_kind(what):
+    """Which family a timeline entry belongs to, for its colour and for the
+    chart: reg, sold, test, tax, change, ad, km or check."""
+    if what.startswith('Passed'):
+        return 'test'
+    if what.endswith(' changed'):
+        return 'tax' if what.startswith('Tax class') else 'change'
+    return {'Sold': 'sold', 'Changed owner': 'sold', 'New owner': 'sold', 'Advertised for sale': 'ad',
+            'Mileage recorded': 'km', 'History checked': 'check'}.get(what, 'reg')
+
+
 def history_timeline(report):
     """The dated things a history check knows, newest first, as
     [{'date', 'what', 'detail'}]: registration, owners, sales adverts, tax
@@ -637,7 +687,7 @@ def history_timeline(report):
         except ValueError:
             return
         if (when, what, detail) not in [(e['date'], e['what'], e['detail']) for e in events]:
-            events.append({'date': when, 'what': what, 'detail': detail})
+            events.append({'date': when, 'what': what, 'detail': detail, 'kind': timeline_kind(what)})
 
     def items(value):
         return [i for i in value or [] if isinstance(i, dict)]
@@ -646,7 +696,16 @@ def history_timeline(report):
     add(identity.get('first_registration_date'), 'First registered')
     if identity.get('first_registration_ireland_date') != identity.get('first_registration_date'):
         add(identity.get('first_registration_ireland_date'), 'Registered in Ireland')
-    add(identity.get('last_sold_date'), 'Changed owner', 'the most recent sale on record')
+    keepers = cartell.keepers(report)
+    if keepers:
+        # Cartell's page has every sale; the first "keeper" is the car being registered.
+        for keeper in keepers[1:]:
+            add(keeper['start'], 'Sold', keeper['sale'].lower() + (' (date in doubt)' if keeper['doubt'] else ''))
+    else:
+        add(identity.get('last_sold_date'), 'Changed owner', 'the most recent sale on record')
+    for change in cartell.changes(report):
+        if not change['first']:
+            add(change['date'], f"{change['what']} changed", 'to ' + change['value'])
     irish = (details.get('import_export_data') or {}).get('irish_data') or {}
     add(irish.get('imported_date'), 'Imported', str(irish.get('imported_from_country') or '').title())
     add(irish.get('exported_date'), 'Exported', str(irish.get('exported_to_country') or '').title())

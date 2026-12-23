@@ -107,7 +107,8 @@ def test_valuation(admin, car, api):
     report = CarReport.query.one()
     assert (report.kind, report.status, report.cost_cents, report.mileage) == ('valuation', 'ready', 84, 80000)
     # ...and the car page now says what it's worth, with no further call
-    assert 'Worth about' in admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    car_page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Worth about' in car_page and ' retail · €' in car_page          # and the Reports tab says what it found
     assert len(api['calls']) == 1
 
 
@@ -311,7 +312,7 @@ def test_history_check_timeline(admin, car, api):
         (2012, 'Advertised for sale'), (2007, 'First registered')]
     page = admin.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
     assert 'Timeline' in page and '€36,900, Carzone' in page and 'to Hackney' in page and '305,000 kms (trade)' in page
-    assert 'not the date each one bought the car' in page
+    assert 'The date each one bought the car is on Cartell' in page
 
 
 def test_register_details_sit_apart_from_your_own(admin, car, api):
