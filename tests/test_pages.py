@@ -174,3 +174,20 @@ def test_empty_garage_and_the_front_page_keep_their_shape(client, db):
     front = client.get('/').get_data(as_text=True)
     assert 'gs-wide' not in front and 'container-lg' in front   # the public front page stays a centred column
 
+
+
+def test_needs_attention_has_its_own_page(client, db):
+    assert 'All clear' in client.get('/attention').get_data(as_text=True)    # an empty garage has nothing due
+
+    # A car with a service two years late.
+    late = make_car(registration='12D54321')
+    db.session.add(MaintenanceSchedule(car_id=late.id, name='Service', interval_months=12, is_service=True,
+                                       last_done_date=date.today() - timedelta(days=760)))
+    db.session.commit()
+    garage = client.get('/cars').get_data(as_text=True)
+    assert 'href="/attention"' in garage and 'aria-label="Open the whiteboard"' in garage   # both tiles carry a button
+    assert 'Open the whiteboard</a>' not in garage and 'services or insurance' not in garage  # and no line under the number
+    page = client.get('/attention').get_data(as_text=True)
+    assert '<h1>Needs Attention</h1>' in page and 'across 1 car' in page
+    assert f'href="/cars/{late.id}"' in page
+    assert 'Overdue' in page and f'href="/cars/{late.id}#schedule"' in page

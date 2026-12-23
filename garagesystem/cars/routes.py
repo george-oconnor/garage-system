@@ -66,11 +66,9 @@ def _sync_purchase_mileage_log(car):
     ))
 
 
-@cars.route('/cars')
-@login_required
-def cars_list():
-    all_cars = cars_query().order_by(Car.date_added.desc()).all()
-    # Each car with its four statuses (test, tax, service, insurance), as on its own page.
+def _garage(all_cars):
+    """Each car with its four statuses (test, tax, service, insurance), as
+    on its own page, and how many of them are overdue or due soon."""
     garage = []
     for car in all_cars:
         check = reports.check_summary(car)
@@ -78,6 +76,28 @@ def cars_list():
                              check_tax=check['tax_expiry'] if check else None)
         garage.append({'car': car, 'tiles': tiles, 'jobs': len(car.open_tasks),
                        'attention': sum(t['tone'] in ('bad', 'soon') for t in tiles)})
+    return garage
+
+
+@cars.route('/attention')
+@login_required
+def attention():
+    """Everything overdue or due soon, across the garage: the same things the
+    garage page counts, most pressing car first."""
+    garage = [g for g in _garage(cars_query().order_by(Car.date_added.desc()).all()) if g['attention']]
+    for g in garage:
+        g['due'] = [t for t in g['tiles'] if t['tone'] in ('bad', 'soon')]
+        g['due'].sort(key=lambda t: t['tone'] != 'bad')
+    garage.sort(key=lambda g: (-sum(t['tone'] == 'bad' for t in g['due']), -g['attention']))
+    return render_template('cars/attention.html', title='Needs Attention', garage=garage,
+                           total=sum(g['attention'] for g in garage))
+
+
+@cars.route('/cars')
+@login_required
+def cars_list():
+    all_cars = cars_query().order_by(Car.date_added.desc()).all()
+    garage = _garage(all_cars)
     totals = {'attention': sum(g['attention'] for g in garage), 'jobs': sum(g['jobs'] for g in garage),
               'spent': sum(car.total_service_spend for car in all_cars),
               'km': sum(car.latest_mileage or 0 for car in all_cars)}

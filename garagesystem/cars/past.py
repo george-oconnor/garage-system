@@ -177,8 +177,9 @@ def past_life(car, report, worth=None, today=None):
         numbers.append({'label': 'Owners', 'big': str(owners),
                         'sub': (f'Average across others like it is {usual + 1:.0f} owners'
                                 if isinstance(usual, (int, float)) else '')})
-    if isinstance(guide.get('vehicle_parc_qty'), int):
-        numbers.append({'label': 'Still on the road', 'big': str(guide['vehicle_parc_qty']), 'sub': 'like it in Ireland'})
+    # The answer also carries `vehicle_parc_qty`, "the number of vehicles of this type in operation
+    # in Ireland". Cartell's own report does not print it and nothing says how narrow "this type"
+    # is (29 for a 2007 Range Rover), so it is not shown.
 
     def listing(item, day_key):
         price = item.get('advertised_price')

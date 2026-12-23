@@ -271,3 +271,13 @@ i.pl-x-none { background: #dfe5ec; }
 .pl-tables.pl-one { grid-template-columns: minmax(0, 760px); }
 .pl-one td { white-space: nowrap; }
 .pl-full tr.pl-group th { padding: 18px 24px 6px; font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.0625rem; border-bottom-color: #c8d3df; }
+
+/* ---------- Tiles with a button, and the Needs Attention page ---------- */
+.cp-tile-go { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.cp-tile-go > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cp-go { display: inline-block; border-radius: 10px; padding: 8px 14px; font-weight: 600; font-size: .875rem; white-space: nowrap;
+    background: #e9f3fb; color: #06386a; }
+.cp-go:hover { background: #d5e9f7; color: #002041; text-decoration: none !important; }
+.at-dot { flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%; background: #d97706; }
+.at-dot.at-bad { background: #b42318; }
+@media (max-width: 575px) { .cp-go { padding: 7px 10px; } }
