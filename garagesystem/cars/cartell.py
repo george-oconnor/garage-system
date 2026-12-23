@@ -147,11 +147,22 @@ def _day(text):
         return None
 
 
+def swapped(sold, recorded):
+    """A sale date with its day and month the other way round, when that is
+    what makes it fit: a real date on the day the sale was recorded or up to
+    two months before. 12-01-2007 recorded on 06-12-2007 was 1 Dec 2007,
+    typed as month then day."""
+    if sold is None or recorded is None or sold.day > 12 or sold.day == sold.month:
+        return None
+    other = date(sold.year, sold.day, sold.month)
+    return other if timedelta(0) <= recorded - other <= timedelta(days=62) else None
+
+
 def keepers(report, today=None):
     """Everyone the car has passed through, oldest first, from the sale
     history: [{'start', 'end' (None for the current keeper), 'type' (Private,
     Garage, Company or Unknown), 'sale' ('Private to garage'), 'held',
-    'doubt'}]. Garages and companies in the trade are in here, which is why
+    'doubt', 'fixed' (the sale date with day and month put right)}]. Garages and companies in the trade are in here, which is why
     there are more keepers than registered owners."""
     sales = _table(report, 'Owner History', 'Sale History')
     if not sales:
@@ -163,15 +174,17 @@ def keepers(report, today=None):
         if len(row) < 3:
             continue
         sold, recorded = _day(row[0]), _day(row[2])
-        # A sale date Cartell doubts (before the car existed, say) gives way to the day it was recorded.
+        # A sale date Cartell doubts (before the car existed, say) is read with its day and month the
+        # other way round if that makes it fit; failing that it gives way to the day it was recorded.
         doubt = [index, 0] in sales['flags']
-        start = recorded if doubt and recorded else (sold or recorded)
+        fixed = swapped(sold, recorded) if doubt else None
+        start = fixed or (recorded if doubt and recorded else (sold or recorded))
         if start is None:
             continue
         sale = kinds.get(recorded, '')
         kind = sale.rsplit(' to ', 1)[-1].strip().capitalize() if sale else 'Unknown'
         seller = sale.split(' to ', 1)[0].strip().lower() if ' to ' in sale else ''
-        found.append({'start': start, 'sold': sold, 'recorded': recorded, 'held': row[1], 'doubt': doubt,
+        found.append({'start': start, 'sold': sold, 'recorded': recorded, 'held': row[1], 'doubt': doubt, 'fixed': fixed,
                       'bought_from': {'private': 'a private owner', 'garage': 'a garage', 'company': 'a company'}.get(seller, ''),
                       'type': kind if kind in ('Private', 'Garage', 'Company') else 'Unknown',
                       'sale': sale.capitalize() if sale and sale.lower() != 'unknown' else ''})
@@ -271,8 +284,14 @@ def _odd_sale(rows, row, flags, first):
     sold, recorded = _day(rows[row][0]), _day(rows[row][2])
     if [row, 0] in flags and sold:
         why = f', which is before the car was first registered ({_say(first)})' if first and sold < first else ''
-        used = f' It was recorded on {_say(recorded)}, so that is the date this page uses.' if recorded else ''
         knock = next((rows[i][1].strip().lower() for i in (row + 1, row - 1) if backwards(i)), '')
+        fixed = swapped(sold, recorded)
+        if fixed:
+            also = f' The same slip is why Cartell shows the keeper before as having the car for {_minus(knock)}.' if knock else ''
+            return {'head': 'A sale date with the day and month swapped',
+                    'text': f'Cartell has one sale as {_say(sold)}{why}. Read the other way round it is {_say(fixed)}, '
+                            f'which fits: the sale was recorded on {_say(recorded)}. This page uses {_say(fixed)}.{also}'}
+        used = f' It was recorded on {_say(recorded)}, so that is the date this page uses.' if recorded else ''
         also = (f' Because of it, Cartell also shows the keeper before as having the car for {_minus(knock)}.') if knock else ''
         return {'head': "A sale date that can't be right" if why else "A sale date that doesn't fit",
                 'text': f'One sale is dated {_say(sold)}{why}.{used}{also}'}

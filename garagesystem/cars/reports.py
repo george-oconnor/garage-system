@@ -715,7 +715,7 @@ def history_timeline(report):
     if keepers:
         # Cartell's page has every sale; the first "keeper" is the car being registered.
         for keeper in keepers[1:]:
-            add(keeper['start'], 'Sold', keeper['sale'].lower() + (' (date in doubt)' if keeper['doubt'] else ''))
+            add(keeper['start'], 'Sold', keeper['sale'].lower() + (' (date corrected)' if keeper.get('fixed') else ' (date in doubt)' if keeper['doubt'] else ''))
     else:
         add(identity.get('last_sold_date'), 'Changed owner', 'the most recent sale on record')
     for change in cartell.changes(report):
