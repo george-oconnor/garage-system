@@ -76,6 +76,13 @@ class Config:
     )
     VEHICLEDATAGLOBAL_PACKAGE = _config.get('VEHICLEDATAGLOBAL_PACKAGE') or 'ROIVehicleDetails'
 
+    # Optional: One Auto API (oneautoapi.com), Cartell's Irish data: adds colour
+    # and the NCT due date. Set VEHICLE_LOOKUP_PROVIDER to 'oneauto' to use it.
+    # Point ONEAUTOAPI_BASE_URL at https://sandbox.oneautoapi.com to try it for
+    # free; the sandbox answers every registration with the same made-up car.
+    ONEAUTOAPI_API_KEY = _config.get('ONEAUTOAPI_API_KEY') or ''
+    ONEAUTOAPI_BASE_URL = _config.get('ONEAUTOAPI_BASE_URL') or 'https://api.oneautoapi.com'
+
     # Paid lookups each account may make in any 30 days (administrators aren't
     # limited), and how long a result is reused for the same registration.
     VEHICLE_LOOKUPS_PER_MONTH = int(_config.get('VEHICLE_LOOKUPS_PER_MONTH', 3))
