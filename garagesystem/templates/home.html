@@ -20,16 +20,16 @@
 {% if cars %}
 <div class="cp-tiles">
     <div class="cp-tile cp-tile-go">
+        <div><span class="cp-label">Cars</span><span class="cp-big">{{ cars | length }}</span></div>
+        <a class="cp-go" href="{{ url_for('cars.cars_list') }}" aria-label="Open your garage">View<i class="bi bi-arrow-right ms-1"></i></a>
+    </div>
+    <div class="cp-tile cp-tile-go">
         <div><span class="cp-label">Needs attention</span><span class="cp-big">{{ attention or 'Nothing' }}</span></div>
         {% if attention %}<a class="cp-go" href="{{ url_for('cars.attention') }}" aria-label="See what needs attention">View<i class="bi bi-arrow-right ms-1"></i></a>{% endif %}
     </div>
     <div class="cp-tile cp-tile-go">
         <div><span class="cp-label">Jobs to do</span><span class="cp-big">{{ board_summary.open }}</span></div>
         <a class="cp-go" href="{{ url_for('board.view_board') }}" aria-label="Open the whiteboard">View<i class="bi bi-arrow-right ms-1"></i></a>
-    </div>
-    <div class="cp-tile cp-tile-go">
-        <div><span class="cp-label">Cars</span><span class="cp-big">{{ cars | length }}</span></div>
-        <a class="cp-go" href="{{ url_for('cars.cars_list') }}" aria-label="Open your garage">View<i class="bi bi-arrow-right ms-1"></i></a>
     </div>
     <div class="cp-tile"><span class="cp-label">Spent on them</span><span class="cp-big">€{{ '{:,.0f}'.format(total_spend) }}</span></div>
 </div>

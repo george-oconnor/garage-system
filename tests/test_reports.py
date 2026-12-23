@@ -349,7 +349,7 @@ def test_car_page_puts_the_check_and_the_past_in_their_own_places(admin, car, ap
     now = page[page.index('id="now"'):page.index('id="history"')]
     assert '<h2>Checks</h2>' in now and 'Worth about' in now and '€6,400' in now and 'Advertised for sale' not in now
     assert 'Runs out 28 Feb 2031 · from the history check' in page
-    assert '>€333 a year<' in page and 'Tax a year</p><p class="cp-num">€333<' in now   # on the tile and the Money card
+    assert 'class="cp-price">€333 a year<' in page and 'Tax a year</p><p class="cp-num">€333<' in now   # on the tile and the Money card
     assert 'Not checked' not in page
     past = page[page.index('id="past"'):page.index('id="reports"')]
     assert 'Advertised for sale' in past and '>2012<' in past and "Doesn&#39;t add up" in past and 'across 8 readings' in past
