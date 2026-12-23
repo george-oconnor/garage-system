@@ -144,7 +144,7 @@ def register():
     )
 
 
-@users.route('/verify/<token>')
+@users.route('/verify/<token>', methods=['GET', 'POST'])
 @limiter.limit('30 per hour')
 def verify_email(token):
     user = User.verify_verification_token(token)
@@ -152,6 +152,11 @@ def verify_email(token):
         flash('That confirmation link is invalid or has expired. Log in to be sent a new one.', 'warning')
         return redirect(url_for('users.login'))
     if not user.is_verified:
+        # Opening the link only asks. Mail scanners follow every link in a
+        # message, and one of those must not be able to confirm an address
+        # its owner never saw; it takes pressing the button.
+        if request.method != 'POST':
+            return render_template('users/confirm_email.html', title='Confirm your email', email=user.email)
         user.email_verified_at = datetime.utcnow()
         db.session.commit()
     if current_user.is_authenticated:

@@ -55,7 +55,14 @@ def test_signup_verify_login(anon, open_signup):
     assert 'confirm your email address first' in r.get_data(as_text=True)
     assert anon.get('/cars').status_code == 302
 
-    r = anon.get(_link('/verify/'), follow_redirects=True)
+    # Opening the link (as a mail scanner does) only asks; the button confirms
+    r = anon.get(_link('/verify/'))
+    assert r.status_code == 200 and 'Confirm my email' in r.get_data(as_text=True)
+    assert 'mary@example.com' in r.get_data(as_text=True)
+    assert not _db.session.get(User, user.id).is_verified
+    assert 'confirm your email address first' in _log_in(anon, follow_redirects=True).get_data(as_text=True)
+
+    r = anon.post(_link('/verify/'), follow_redirects=True)
     assert 'Email confirmed' in r.get_data(as_text=True)
     assert _db.session.get(User, user.id).is_verified
 
@@ -109,7 +116,9 @@ def test_bad_or_reused_verification_links(anon, open_signup):
     assert 'invalid or has expired' in anon.get('/verify/not-a-token', follow_redirects=True).get_data(as_text=True)
     assert 'invalid or has expired' in anon.get(link[:-3] + 'abc', follow_redirects=True).get_data(as_text=True)
     assert not User.query.filter_by(email='mary@example.com').one().is_verified
-    anon.get(link)
+    assert 'invalid or has expired' in anon.post('/verify/not-a-token', follow_redirects=True).get_data(as_text=True)
+    anon.post(link)
+    assert User.query.filter_by(email='mary@example.com').one().is_verified
     assert 'Email confirmed' in anon.get(link, follow_redirects=True).get_data(as_text=True)   # harmless twice
     # A password-reset token is not a verification token, or the other way round
     user = User.query.filter_by(email='mary@example.com').one()
