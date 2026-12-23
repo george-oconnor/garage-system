@@ -447,23 +447,82 @@ def check_summary(car):
         'tax_expiry': _iso((details.get('tax_details') or {}).get('tax_expiry_date')),
         'retail': guide.get('retail_valuation_good'),
         'trade': guide.get('trade_valuation_good'),
+        'guide': guide,
         'url': outer.get('car_history_check_report_public_url'),
     }
 
 
+def _value_scale(rows, shown):
+    """Figures laid along a red-to-yellow bar, lowest first:
+    [{'label', 'value', 'pct' along the bar, 'colour' there, 'shown'}]."""
+    rows = sorted(((label, value) for label, value in rows if isinstance(value, (int, float))), key=lambda r: r[1])
+    if len(rows) < 2:
+        return []
+    low, span = rows[0][1], (rows[-1][1] - rows[0][1]) or 1
+    red, orange, yellow = (217, 45, 32), (247, 144, 9), (250, 204, 21)
+
+    def colour(at):
+        start, end, part = (red, orange, at * 2) if at < .5 else (orange, yellow, at * 2 - 1)
+        return '#%02x%02x%02x' % tuple(round(a + (b - a) * part) for a, b in zip(start, end))
+
+    return [{'label': label, 'value': value, 'pct': round((value - low) / span * 100, 1),
+             'colour': colour((value - low) / span), 'shown': label == shown} for label, value in rows]
+
+
 def worth(car):
     """What the car is worth, from the newest valuation, or failing that the
-    price guide in a history check: {'retail', 'trade', 'report', 'source'}
+    price guide in a history check: {'retail', 'trade', 'report', 'source',
+    'what' (a sentence on where it came from), 'points' (see _value_scale)}
     or None."""
     report, figures = latest_value(car)
     if figures:
+        points = _value_scale([
+            ('Trade-in, low', figures.get('trade_low')), ('Trade-in, typical', figures.get('trade_average')),
+            ('Trade-in, high', figures.get('trade_high')), ('From a dealer, low', figures.get('retail_low')),
+            ('From a dealer, typical', figures.get('retail_average')), ('From a dealer, high', figures.get('retail_high')),
+        ], 'From a dealer, typical')
         return {'retail': figures.get('retail_average'), 'trade': figures.get('trade_average'),
-                'report': report, 'source': 'valuation'}
+                'report': report, 'source': 'valuation', 'points': points,
+                'what': 'Brego market data for this car at its mileage. The figure shown is the typical price '
+                        'to buy one from a dealer.'}
     check = check_summary(car)
     if check and check['retail']:
+        guide = check['guide']
+        points = _value_scale([
+            ('Trade-in, fair condition', guide.get('trade_valuation_fair')), ('Trade-in, good', guide.get('trade_valuation_good')),
+            ('Trade-in, excellent', guide.get('trade_valuation_excellent')),
+            ('From a dealer, fair condition', guide.get('retail_valuation_fair')),
+            ('From a dealer, good', guide.get('retail_valuation_good')),
+            ('From a dealer, excellent', guide.get('retail_valuation_excellent')),
+        ], 'From a dealer, good')
         return {'retail': check['retail'], 'trade': check['trade'], 'report': check['report'],
-                'source': 'history check'}
+                'source': 'history check', 'points': points,
+                'what': "Cartell's price guide, in the history check. The figure shown is the price to buy one "
+                        'from a dealer in good condition.'}
     return None
+
+
+def earlier_readings(car, before):
+    """Odometer readings from before the owner's own records, for the mileage
+    chart: [{'x': ISO date, 'y': km, 'source'}], oldest first. They come from
+    the history check (adverts, the trade, first registration). One reading a
+    day, and a reading in km is preferred to the same one in miles."""
+    report = latest(car, 'history_check')
+    if report is None or report.status != 'ready':
+        return []
+    details = (report.result.get('report_details') or {}).get('report_details') or {}
+    by_day = {}
+    for item in (details.get('mileage') or {}).get('mileage_data_items') or []:
+        source = (item.get('source_of_mileage_observation') or '').strip()
+        when, value = _iso(item.get('date_of_mileage_observation')), item.get('mileage_observed')
+        if when is None or when >= before or not isinstance(value, (int, float)) or source.upper() == 'THIS CHECK':
+            continue
+        miles = 'mile' in (item.get('mileage_unit') or '').lower()
+        if when in by_day and not (by_day[when]['miles'] and not miles):
+            continue
+        by_day[when] = {'x': when.isoformat(), 'y': round(value * MILES_TO_KM) if miles else round(value), 'miles': miles,
+                        'source': 'First registered' if source.upper() == 'INITIAL READING' else source.capitalize()}
+    return [{k: v for k, v in by_day[day].items() if k != 'miles'} for day in sorted(by_day)]
 
 
 def timeline_by_year(report):
