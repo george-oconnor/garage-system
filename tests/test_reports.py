@@ -195,7 +195,13 @@ def test_refresh_updates_facts_but_not_what_the_owner_typed(admin, car, api):
     _db.session.commit()
     api['answers'] = [Answer(IDENTITY)]
     page = admin.post(f'/cars/{car.id}/reports/order/refresh', follow_redirects=True).get_data(as_text=True)
-    assert 'refreshed' in page and 'From the registration lookup' in page and '01/01/2029' in page
+    # Straight to a page with everything the register said
+    assert 'refreshed' in page and 'Everything the vehicle register holds' in page
+    for shown in ('Nissan', 'Juke', 'Red', 'Automatic', 'SJNFAAZE1U0000001', '01/01/2029', 'Owners'):
+        assert shown in page, shown
+    assert 'Exported' not in page                      # the register left it empty
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'From the registration lookup' in page and '01/01/2029' in page and 'See everything the register says' in page
     car = _db.session.get(Car, car.id)
     assert (car.color, car.vin, car.transmission) == ('Burgundy', 'SJNFAAZE1U0000001', 'Automatic')
     # A registration the register doesn't know changes nothing and costs nothing

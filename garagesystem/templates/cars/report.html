@@ -23,6 +23,19 @@
 {% elif report.status == 'failed' %}
 <div class="alert alert-danger">This report could not be fetched{% if report.error %}: {{ report.error }}{% endif %}.</div>
 
+{% elif register is not none %}
+<p class="text-muted">Everything the vehicle register holds for this registration, as of {{ report.date_added.strftime('%d/%m/%Y') }}. Your own entries on the car were not changed.</p>
+<div class="row g-3">
+    {% for heading, pairs in register %}
+    <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h6 class="mb-0">{{ heading }}</h6></div>
+        <table class="table table-sm mb-0"><tbody>
+        {% for label, shown in pairs %}<tr><th class="text-muted fw-normal ps-3" style="width:45%">{{ label }}</th><td>{{ shown }}</td></tr>{% endfor %}
+        </tbody></table>
+    </div></div>
+    {% else %}<div class="col-12"><div class="alert alert-warning">The register returned no details.</div></div>
+    {% endfor %}
+</div>
+
 {% elif value %}
 {% if not value.now %}<div class="alert alert-warning">The provider had no valuation for this car.</div>{% else %}
 <div class="row g-3">
