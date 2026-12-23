@@ -58,7 +58,7 @@
                 <i class="pl-dot" style="background: {{ k.colour }}"></i>
                 <div class="cp-row-main">
                     <p class="cp-title">{{ k.when }}{% if k.you %} <span class="cp-pill cp-pill-blue">You</span>{% endif %}</p>
-                    <p class="cp-meta">{{ k.type }}{% if loop.last %} · first registered{% elif k.bought_from %} · bought from {{ k.bought_from }}{% endif %}{% if k.doubt %} · <span class="cp-warn">Cartell doubts the sale date</span> <button type="button" class="pl-q" data-tip="{{ k.doubt_why }}" aria-label="Why Cartell doubts the sale date">?</button>{% endif %}</p>
+                    <p class="cp-meta">{{ k.type }}{% if loop.last %} · first registered{% elif k.bought_from %} · bought from {{ k.bought_from }}{% endif %}{% if k.doubt %} · {% if k.fixed %}sale date corrected{% else %}<span class="cp-warn">Cartell doubts the sale date</span>{% endif %} <button type="button" class="pl-q" data-tip="{{ k.doubt_why }}" aria-label="{{ 'How the sale date was corrected' if k.fixed else 'Why Cartell doubts the sale date' }}">?</button>{% endif %}</p>
                 </div>
             </div>
             <span class="cp-num fw-bold text-nowrap">{{ k.length }}</span>

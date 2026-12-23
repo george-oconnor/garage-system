@@ -2,7 +2,7 @@
 the life chart, who kept it, how it was taxed, its tests, and its numbers."""
 from datetime import date
 
-from garagesystem.cars import cartell, reports
+from garagesystem.cars import cartell, inflation, reports
 
 KEEPER_COLOURS = {'Private': '#1c91d4', 'Garage': '#f59e0b', 'Company': '#7c3aed', 'Unknown': '#a8b4c2'}
 TAX_COLOURS = {'Private': '#1c91d4', 'Hackney': '#f59e0b', 'Goods': '#7c3aed'}
@@ -116,12 +116,18 @@ def past_life(car, report, worth=None, today=None):
         keeper['when'] = _months(keeper['start'], keeper['end'])
         keeper['you'] = index == len(keepers) - 1
         if keeper['doubt']:
-            sold, recorded = keeper.get('sold'), keeper.get('recorded')
+            sold, recorded, fixed = keeper.get('sold'), keeper.get('recorded'), keeper.get('fixed')
             why = ', which is before the car was first registered' if sold and first and sold < first else ''
-            keeper['doubt_why'] = (
-                (f"Cartell's records date this sale {reports.day_text(sold)}{why}, so it marks the date as one that "
-                 "does not fit. " if sold else 'Cartell marks the date of this sale as one that does not fit. ')
-                + (f'This page uses the day the sale was recorded instead: {reports.day_text(recorded)}.' if recorded else ''))
+            if fixed:
+                keeper['doubt_why'] = (
+                    f"Cartell has this sale as {reports.day_text(sold)}{why}. The day and month look swapped: read as "
+                    f"{reports.day_text(fixed)} it fits, since the sale was recorded on {reports.day_text(recorded)}. "
+                    f"This page uses {reports.day_text(fixed)}.")
+            else:
+                keeper['doubt_why'] = (
+                    (f"Cartell's records date this sale {reports.day_text(sold)}{why}, so it marks the date as one that "
+                     "does not fit. " if sold else 'Cartell marks the date of this sale as one that does not fit. ')
+                    + (f'This page uses the day the sale was recorded instead: {reports.day_text(recorded)}.' if recorded else ''))
     cartell.spans(keepers, today, begin)
 
     # How it was taxed
@@ -154,8 +160,12 @@ def past_life(car, report, worth=None, today=None):
         numbers.append({'label': 'Age', 'big': _length(first, today), 'sub': f'first registered {reports.day_text(first)}'})
     new_price = ((details.get('import_export_data') or {}).get('irish_data') or {}).get('mrrp')
     if isinstance(new_price, (int, float)) and new_price > 0:
-        share = f"worth about {round(worth['retail'] / new_price * 100)}% of that now" if worth and worth.get('retail') else ''
-        numbers.append({'label': 'Price new', 'big': f'€{new_price:,.0f}', 'sub': share})
+        # In today's money where the year is known, and the car's worth as a share of that.
+        today_price = inflation.todays_money(new_price, first.year) if first else None
+        against = today_price or new_price
+        sub = [f"€{round(today_price, -2):,.0f} in today's money" if today_price else '',
+               f"worth about {round(worth['retail'] / against * 100)}% of that now" if worth and worth.get('retail') else '']
+        numbers.append({'label': 'Price new', 'big': f'€{new_price:,.0f}', 'sub': ' · '.join(x for x in sub if x)})
     if first and car.latest_mileage and (today - first).days > 365:
         numbers.append({'label': 'Over its life', 'big': f'{round(car.latest_mileage / ((today - first).days / 365.25)):,} km',
                         'sub': 'a year, on average'})

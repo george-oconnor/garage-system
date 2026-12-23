@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from garagesystem import db as _db
-from garagesystem.cars import cartell, past, reports
+from garagesystem.cars import cartell, inflation, past, reports
 from garagesystem.models import Car, CarReport, MileageLog
 
 PAGE = """
@@ -103,11 +103,16 @@ def test_keepers_come_from_the_sale_history(app, car):
     report = _check(car)
     keepers = cartell.keepers(report)
     assert [(k['start'], k['end'], k['type']) for k in keepers] == [
-        (date(2007, 6, 29), date(2007, 12, 6), 'Unknown'),
-        (date(2007, 12, 6), date(2012, 4, 13), 'Garage'),     # the doubted sale date gives way to the day it was recorded
+        (date(2007, 6, 29), date(2007, 12, 1), 'Unknown'),
+        (date(2007, 12, 1), date(2012, 4, 13), 'Garage'),     # 12-01-2007 was 1 Dec 2007 with day and month swapped
         (date(2012, 4, 13), date(2026, 2, 19), 'Private'),
         (date(2026, 2, 19), None, 'Private')]
-    assert [k['doubt'] for k in keepers] == [False, True, False, False]
+    assert [k['doubt'] for k in keepers] == [False, True, False, False] and keepers[1]['fixed'] == date(2007, 12, 1)
+    # Swapping only happens when it makes the date fit the day the sale was recorded.
+    assert cartell.swapped(date(2007, 1, 12), date(2007, 12, 6)) == date(2007, 12, 1)
+    assert cartell.swapped(date(2007, 1, 12), date(2007, 8, 1)) is None        # 1 Dec is after it was recorded
+    assert cartell.swapped(date(2007, 1, 25), date(2007, 12, 6)) is None       # there is no month 25
+    assert cartell.swapped(date(2007, 5, 5), date(2007, 5, 8)) is None         # the same either way
     assert keepers[2]['bought_from'] == 'a garage'
     assert [(c['what'], c['value'], c['first']) for c in cartell.changes(report)] == [
         ('Colour', 'Silver', True), ('Colour', 'Black', False)]
@@ -118,9 +123,13 @@ def test_highlights_are_said_in_plain_words(app, car):
     first = date(2007, 6, 29)
     # The wrong sale date and the "minus 5 months" it causes are one thing, said once.
     [note] = cartell.explained(_check(car), first)
-    assert note['head'] == "A sale date that can't be right"
+    assert note['head'] == 'A sale date with the day and month swapped'
     assert '12 Jan 2007' in note['text'] and 'first registered (29 Jun 2007)' in note['text']
-    assert 'recorded on 6 Dec 2007' in note['text'] and 'minus 5 months' in note['text']
+    assert 'Read the other way round it is 1 Dec 2007' in note['text'] and 'recorded on 6 Dec 2007' in note['text']
+    assert 'This page uses 1 Dec 2007' in note['text'] and 'minus 5 months' in note['text']
+    # A date that swapping does not rescue is still said the old way.
+    odd = cartell._odd_sale([['12-01-2007', '2 Months', '06-08-2007']], 0, [[0, 0]], first)
+    assert odd['head'] == "A sale date that can't be right" and 'recorded on 6 Aug 2007' in odd['text']
     late = cartell._late_test([['15-07-2023', '22 months'], ['02-09-2021', '19 months']], 0, first)
     assert late['head'] == 'Long gap before the Jul 2023 NCT'
     assert '22 months after the pass before it on 2 Sep 2021' in late['text'] and 'tested every year' in late['text']
@@ -156,7 +165,8 @@ def test_past_life_lays_it_all_out(app, car):
     assert (date(2026, 5, 26), 'Passed the commercial test (CVRT)', 'valid to 15 Nov 2026') in events
     assert not [e for e in events if e[0] == date(2026, 11, 15)]
     numbers = {n['label']: (n['big'], n['sub']) for n in life['numbers']}
-    assert numbers['Price new'] == ('€60,000', 'worth about 10% of that now')
+    # €60,000 in 2007 is €76,900 at 2025 prices, and the car's worth is set against that.
+    assert numbers['Price new'] == ('€60,000', "€76,900 in today's money · worth about 8% of that now")
     assert numbers['Owners'][0] == '3' and '4 keepers counting the trade' in numbers['Owners'][1]
     assert numbers['Still on the road'][0] == '29'
     assert life['similar'][0]['url'] == ''                                  # only https links are followed
@@ -165,7 +175,7 @@ def test_past_life_lays_it_all_out(app, car):
     assert [(p['y'], p['source']) for p in chart['line']][1:] == [
         (83000, 'Motoring website'), (320000, 'Your reading'), (320000, 'This check')]
     sold = next(m for m in chart['marks'] if m['label'] == 'Registered or sold')
-    assert [p['x'] for p in sold['points']] == ['2007-06-29', '2007-12-06', '2012-04-13', '2026-02-19']
+    assert [p['x'] for p in sold['points']] == ['2007-06-29', '2007-12-01', '2012-04-13', '2026-02-19']
     assert 0 < sold['points'][1]['y'] < 83000                               # sits on the line, between the readings
     assert {m['label'] for m in chart['marks']} >= {'Test passed', 'Tax class changed', 'Colour or body changed', 'Advertised'}
 
@@ -173,13 +183,14 @@ def test_past_life_lays_it_all_out(app, car):
 def test_car_page_shows_the_past_and_splits_the_reports(admin, car):
     report = _check(car)
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert 'Who has had it' in page and 'bought from a garage' in page and 'Cartell doubts the sale date' in page
+    assert 'Who has had it' in page and 'bought from a garage' in page and 'sale date corrected' in page
     assert 'How it has been used' in page and 'Taxi (hackney)' in page and 'Silver → Black' in page
     assert 'id="lifeChart"' in page and '<h2>Test history</h2>' in page
     assert page.count('tooltip: { usePointStyle: true') == 1 and page.count('usePointStyle: true') == 4   # hover shows the mark's own shape
     assert 'Passed 26 May 2026' in page and 'Pass recorded' not in page and '29 months after the last' in page
     assert 'data-tip-title="Private · bought from a garage"' in page                # hover over a bar segment
-    assert 'class="pl-q" data-tip="Cartell&#39;s records date this sale 12 Jan 2007' in page
+    assert 'class="pl-q" data-tip="Cartell has this sale as 12 Jan 2007' in page and 'read as 1 Dec 2007 it fits' in page
+    assert 'Cartell doubts the sale date' not in page and 'in today&#39;s money' in page
     assert 'It has both kinds because its tax class changed' in page
     assert 'not an offer' not in page and 'Trade-in about' not in page and 'tick the ones an event covered' not in page
     assert 'Driven wheels' in page and '>4x4<' in page                      # the technical data, on the Specification tab
@@ -251,3 +262,9 @@ def test_a_page_that_will_not_load_is_left_for_a_day(app, car, monkeypatch):
     cartell.ensure_page(report)
     cartell.ensure_page(report)
     assert len(calls) == 1 and reports.latest(car, 'history_check').result['cartell_page']['error'] == 'ConnectionError'
+
+
+def test_old_prices_in_todays_money():
+    assert round(inflation.todays_money(60000, 2007)) == 76850
+    assert inflation.todays_money(60000, inflation.LATEST) is None and inflation.todays_money(60000, 1950) is None
+    assert inflation.todays_money(None, 2007) is None
