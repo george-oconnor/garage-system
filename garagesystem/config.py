@@ -81,6 +81,9 @@ class Config:
     VEHICLE_LOOKUPS_PER_MONTH = int(_config.get('VEHICLE_LOOKUPS_PER_MONTH', 3))
     # Nightly emails about what's newly due. Links in them point at SITE_URL,
     # or https://CANONICAL_HOST when that is blank.
+    # Google Analytics 4 measurement id ("G-XXXXXXXXXX"). Blank = no Analytics
+    # and no cookie banner. Loaded only after the visitor consents.
+    GA_MEASUREMENT_ID = (_config.get('GA_MEASUREMENT_ID') or os.environ.get('GA_MEASUREMENT_ID') or '').strip()
     REMINDER_EMAILS = bool(_config.get('REMINDER_EMAILS', True))
     SITE_URL = (_config.get('SITE_URL') or '').strip()
     VEHICLE_LOOKUP_CACHE_DAYS = int(_config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180))

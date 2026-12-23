@@ -129,6 +129,7 @@
         <small>{{ app_name }} &copy; {{ now.year }}
             <span class="mx-1">&middot;</span><a href="{{ url_for('main.privacy') }}">Privacy</a>
             <span class="mx-1">&middot;</span><a href="{{ url_for('main.terms') }}">Terms</a>
+            {% if analytics %}<span class="mx-1">&middot;</span><a href="#" data-cookie-settings>Cookie settings</a>{% endif %}
             <span class="mx-1">&middot;</span>Powered by <a href="https://georgeoc.com/?utm_source=toomanycars.ie&amp;utm_medium=referral&amp;utm_campaign=powered-by&amp;utm_content=footer" target="_blank" rel="noopener">georgeoc.com</a></small>
     </div>
 </footer>
@@ -142,5 +143,22 @@
     nav.addEventListener('hide.bs.collapse', function () { document.body.classList.remove('nav-open'); });
 })();
 </script>
+
+{% if analytics %}
+<div id="cookieBanner" class="cookie-banner" role="dialog" aria-live="polite" aria-label="Cookies" hidden>
+    <div class="cookie-banner-text">
+        <strong>Cookies</strong>
+        <p>We'd like to use Google Analytics to see how the site is used, so we can improve it. It sets
+            cookies, and only if you agree. The cookies that keep you logged in are always on.
+            <a href="{{ url_for('main.privacy') }}#cookies">More in the privacy policy</a>.</p>
+    </div>
+    <div class="cookie-banner-actions">
+        <button type="button" id="cookieDecline" class="btn btn-outline-light">No thanks</button>
+        <button type="button" id="cookieAccept" class="btn btn-light">Allow analytics</button>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='consent.js', v=static_version('consent.js')) }}"
+        data-ga-id="{{ analytics.id }}" data-page-path="{{ analytics.page_path }}" data-page-name="{{ analytics.page_name }}"></script>
+{% endif %}
 </body>
 </html>

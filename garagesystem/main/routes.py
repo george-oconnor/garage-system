@@ -76,6 +76,7 @@ def legal_details():
         'email_provider': cfg.get('LEGAL_EMAIL_PROVIDER') or (
             'Microsoft' if _backend() == 'graph' else 'Our email delivery provider'),
         'sentry': bool(cfg.get('SENTRY_DSN')),
+        'analytics': bool((cfg.get('GA_MEASUREMENT_ID') or '').strip()),
         'unverified_days': UNVERIFIED_ACCOUNT_DAYS,
         'lookup_days': max(int(cfg.get('VEHICLE_LOOKUP_CACHE_DAYS', 180)), 30),
     }

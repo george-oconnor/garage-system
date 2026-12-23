@@ -28,8 +28,8 @@ who is the data controller. For anything about your data, email
     <li><strong>Technical records:</strong> your IP address and browser details appear in our server logs
         and are used to limit repeated login and sign-up attempts.</li>
 </ul>
-<p>We don't ask for your name, address, phone number or payment details, and we don't use advertising or
-analytics trackers.</p>
+<p>We don't ask for your name, address, phone number or payment details, and we don't use advertising
+trackers{% if not legal.analytics %} or analytics trackers{% endif %}.</p>
 
 <h5>Why we hold it</h5>
 <ul>
@@ -57,6 +57,10 @@ can work:</p>
         and the message.</li>
     {% if legal.sentry %}<li><strong>Sentry</strong> receives error reports when something breaks. A report can
         include the page address and your IP address.</li>{% endif %}
+    {% if legal.analytics %}<li><strong>Google Analytics</strong>, only if you allow it in the cookie banner. It
+        tells us which pages are visited, roughly where visitors are and what kind of device they use, so
+        we can improve the site. We send Google the type of page you're on, not its exact address, so
+        nothing identifying your cars or account is included. Google also sees your IP address.</li>{% endif %}
     <li><strong>jsDelivr</strong> and <strong>Google</strong> serve some of the styling, icons, scripts
         and fonts the pages use, and <strong>Wikimedia</strong> serves the stock picture shown for a car
         without a photo of its own. Your browser fetches these directly, so they see your IP address,
@@ -78,10 +82,21 @@ offer under EU data protection law, such as adequacy decisions or standard contr
     <li>Server logs and error reports: kept for a limited time for security and fault-finding.</li>
 </ul>
 
-<h5>Cookies</h5>
+<h5 id="cookies">Cookies</h5>
+{% if legal.analytics %}
+<p><strong>Always on</strong>, because the site can't work without them: one that keeps you logged in, one
+for the "remember me" option if you tick it (up to a year), Cloudflare's own security cookies, and one
+that remembers your answer to the cookie banner (six months).</p>
+<p><strong>Only if you allow them:</strong> Google Analytics cookies (names starting <code>_ga</code>, kept
+for up to two years), which let Google tell one visit from another. Nothing is sent to Google until you
+choose "Allow analytics". You can change your mind at any time with the <strong>Cookie settings</strong>
+link at the bottom of every page; saying no removes those cookies. (Legal basis: your consent.)</p>
+<p>There are no advertising cookies.</p>
+{% else %}
 <p>We only use cookies the site can't work without: one that keeps you logged in, one for the
 "remember me" option if you tick it (up to a year), and Cloudflare's own security cookies. There are no
 advertising or analytics cookies, which is why there is no cookie banner.</p>
+{% endif %}
 
 <h5>Your rights</h5>
 <p>Under data protection law you can ask to see your data, have it corrected or deleted, take it
