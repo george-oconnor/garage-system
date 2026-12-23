@@ -66,7 +66,7 @@ def _sync_purchase_mileage_log(car):
     ))
 
 
-def _garage(all_cars):
+def garage_overview(all_cars):
     """Each car with its four statuses (test, tax, service, insurance), as
     on its own page, and how many of them are overdue or due soon."""
     garage = []
@@ -84,7 +84,7 @@ def _garage(all_cars):
 def attention():
     """Everything overdue or due soon, across the garage: the same things the
     garage page counts, most pressing car first."""
-    garage = [g for g in _garage(cars_query().order_by(Car.date_added.desc()).all()) if g['attention']]
+    garage = [g for g in garage_overview(cars_query().order_by(Car.date_added.desc()).all()) if g['attention']]
     for g in garage:
         g['due'] = [t for t in g['tiles'] if t['tone'] in ('bad', 'soon')]
         g['due'].sort(key=lambda t: t['tone'] != 'bad')
@@ -97,7 +97,7 @@ def attention():
 @login_required
 def cars_list():
     all_cars = cars_query().order_by(Car.date_added.desc()).all()
-    garage = _garage(all_cars)
+    garage = garage_overview(all_cars)
     totals = {'attention': sum(g['attention'] for g in garage), 'jobs': sum(g['jobs'] for g in garage),
               'spent': sum(car.total_service_spend for car in all_cars),
               'km': sum(car.latest_mileage or 0 for car in all_cars)}
@@ -249,7 +249,8 @@ def view_car(car_id):
         event_mileages=event_mileages, insights=insights, facts=facts,
         tax_estimate=tax_estimate, tax_rates_as_of=RATES_AS_OF,
         tiles=status_tiles(car, insights, facts, url_for('events.add_event', car_id=car.id),
-                           tax_estimate=tax_estimate, check_tax=check['tax_expiry'] if check else None),
+                           tax_estimate=tax_estimate, check_tax=check['tax_expiry'] if check else None,
+                           tax_cost=check['tax_annual'] if check else None),
         check=check, worth=worth, today=date.today(),
         past=past.past_life(car, check['report'], worth) if check else None,
         life=past.life_chart(check['report'], [(log.date, log.mileage) for log in car.mileage_logs]) if check else None,

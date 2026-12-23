@@ -146,7 +146,7 @@ def test_failure_costs_nothing_and_says_why(admin, car, api):
     assert 'No data found for this vehicle' in page
     report = CarReport.query.one()
     assert (report.status, report.cost_cents) == ('failed', 0)
-    assert 'Worth about' not in page
+    assert 'Get a valuation · €0.84' in page and 'cp-num cp-blank' in page     # still no figure, so the way to get one
 
 
 def test_slow_report_is_collected_later(admin, car, api):
@@ -330,9 +330,11 @@ def test_car_page_puts_the_check_and_the_past_in_their_own_places(admin, car, ap
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     for tab in ('Now', 'Events', 'Schedule', 'Fuel', 'Specification', 'Past life', 'Reports'):
         assert f'>{tab}' in page, tab
-    assert '<h2>Checks</h2>' not in page and 'Get the history check · €14.40' in page and 'Worth about' not in page
+    # With no check yet the cards stand empty and say how to fill them.
+    assert page.count('Not checked') == 3 and page.count('Get the history check · €14.40') == 3
+    assert 'Get a valuation · €0.84' in page and 'Technical data' in page
     rd = {'vehicle_identity': {'first_registration_date': '2007-06-29', 'last_sold_date': '2026-02-19', 'number_owners': 8},
-          'tax_details': {'tax_expiry_date': '2031-02-28'},
+          'tax_details': {'tax_expiry_date': '2031-02-28', 'annual_tax_euro': 333},
           'cartell_price_guide': {'retail_valuation_good': 6400, 'trade_valuation_good': 4600},
           'mileage': {'mileage_data_qty': 8},
           'previous_listings_list': [{'first_seen_date': '2012-03-03', 'advertised_price': 36900, 'source': 'Carzone'}]}
@@ -347,6 +349,8 @@ def test_car_page_puts_the_check_and_the_past_in_their_own_places(admin, car, ap
     now = page[page.index('id="now"'):page.index('id="history"')]
     assert '<h2>Checks</h2>' in now and 'Worth about' in now and '€6,400' in now and 'Advertised for sale' not in now
     assert 'Runs out 28 Feb 2031 · from the history check' in page
+    assert '>€333 a year<' in page and 'Tax a year</p><p class="cp-num">€333<' in now   # on the tile and the Money card
+    assert 'Not checked' not in page
     past = page[page.index('id="past"'):page.index('id="reports"')]
     assert 'Advertised for sale' in past and '>2012<' in past and "Doesn&#39;t add up" in past and 'across 8 readings' in past
     # A valuation, once bought, is what the car is worth

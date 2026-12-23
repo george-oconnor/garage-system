@@ -191,3 +191,22 @@ def test_needs_attention_has_its_own_page(client, db):
     assert '<h1>Needs Attention</h1>' in page and 'across 1 car' in page
     assert f'href="/cars/{late.id}"' in page
     assert 'Overdue' in page and f'href="/cars/{late.id}#schedule"' in page
+
+
+def test_car_page_tabs_match_the_rest(client, db):
+    car = _populated(db)
+    page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    # History PDF, Edit and Delete are plain buttons on a wide screen; the menu is for narrow ones.
+    hero = page[page.index('class="cp-actions"'):page.index('class="cp-photo"')]
+    assert hero.count('d-none d-xl-inline-block') == 3 and 'class="dropdown d-xl-none"' in hero
+    # Events: the same rows as the Now tab, under a heading for each year.
+    events = page[page.index('id="history"'):page.index('id="schedule"')]
+    assert events.count('class="cp-row"') == 3 and 'class="ev-year"' in events and 'list-group' not in events
+    fuel = page[page.index('id="fuel"'):page.index('id="spec"')]
+    assert '<h2>Fuel</h2>' in fuel and '2 fills' in fuel and 'Log your first fill-up' not in fuel
+
+    bare = make_car(registration='12D54321')
+    db.session.commit()
+    page = client.get(f'/cars/{bare.id}').get_data(as_text=True)
+    assert 'Log your first fill-up' in page and 'Add your first event' in page
+    assert 'Not checked' not in page          # only someone who can buy a check is shown the empty cards

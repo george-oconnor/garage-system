@@ -44,6 +44,10 @@ def test_tax_uses_your_own_date_then_the_history_check():
     assert (tax['big'], tax['sub']) == ('67 days', 'Runs out 28 Feb 2027') and 'About €333 a year' in tax['extra']
     from_check = tiles(check_tax=date(2027, 2, 28))['Motor tax']
     assert from_check['big'] == '67 days' and from_check['sub'].endswith('from the history check')
+    # What a year costs: the figure the check gave, ahead of our own estimate.
+    assert from_check['extra'] is None
+    assert tiles(check_tax=date(2027, 2, 28), tax_cost=333)['Motor tax']['extra'] == '€333 a year'
+    assert tiles({'motor_tax': logged}, tax_estimate={'annual': 710, 'basis': '2.0'}, tax_cost=333)['Motor tax']['extra'] == '€333 a year'
     assert tiles(check_tax=date(2026, 12, 1))['Motor tax']['tone'] == 'bad'
 
 

@@ -281,3 +281,18 @@ i.pl-x-none { background: #dfe5ec; }
 .at-dot { flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%; background: #d97706; }
 .at-dot.at-bad { background: #b42318; }
 @media (max-width: 575px) { .cp-go { padding: 7px 10px; } }
+
+/* ---------- Events by year, empty tabs, cards that stand empty, extra hero buttons ---------- */
+.ev-year { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 20px 0 8px; }
+.ev-year:first-of-type { padding-top: 4px; }
+.ev-year .cp-num { font-size: 1.25rem; font-weight: 700; }
+.ev-note { margin-top: 2px; overflow-wrap: anywhere; }
+.cp-empty { text-align: center; padding: 56px 24px; }
+.cp-empty > i { display: block; font-size: 2.75rem; line-height: 1; color: #a9b8c8; margin-bottom: 12px; }
+.cp-empty h2 { margin-bottom: 18px; }
+.cp-do-lg { padding: 14px 28px; font-size: 1.0625rem; border-radius: 12px; }
+.cp-do-sm { padding: 7px 14px; font-size: .875rem; color: #fff !important; }
+.cp-blank { color: #a9b8c8 !important; }
+.cp-btn-danger { color: #ffc9c2; border-color: rgba(255, 180, 171, .45); }
+.cp-btn-danger:hover { background: rgba(180, 35, 24, .45); color: #fff; }
+.cp-stats small { font-size: .875rem; font-weight: 500; color: var(--cp-mute); font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
