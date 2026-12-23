@@ -1,0 +1,83 @@
+"""What search engines and link previews see.
+
+Only a handful of pages are public and worth finding: the front page, sign-up
+(when open), login, and the two policies. Those get a canonical address, a
+description and share tags, and are listed in /sitemap.xml. Every other page
+is marked noindex, and robots.txt keeps crawlers out of it too.
+"""
+from flask import current_app, request, url_for
+from flask_login import current_user
+
+# endpoint -> description shown under the link in search results
+PUBLIC_PAGES = {
+    'main.index': ('{app} keeps the service history, NCT, motor tax, insurance, fuel and costs for every car '
+                   'you own in one place, and reminds you what\'s due next. Free, and made in Ireland.'),
+    'users.register': ('Create a free {app} account and keep track of the NCT, motor tax, insurance and '
+                       'servicing for every car you own.'),
+    'users.login': 'Log in to {app} to see what\'s due on your cars.',
+    'main.privacy': 'What {app} stores about you and your cars, why, who else handles it, and how to delete it.',
+    'main.terms': 'The terms for using {app}, the free car maintenance tracker.',
+}
+
+FRONT_PAGE_TITLE = '{app}: track NCT, tax, insurance and servicing for every car'
+
+
+def base_url():
+    """The site's own address, without a trailing slash."""
+    from garagesystem.reminders import site_url
+    return site_url() or request.url_root.rstrip('/')
+
+
+def _registration_open():
+    from garagesystem.users.utils import registration_open
+    return registration_open()
+
+
+def listed_endpoints():
+    """The public pages that currently exist, in sitemap order."""
+    pages = ['main.index']
+    if _registration_open():
+        pages.append('users.register')
+    pages += ['users.login', 'main.privacy', 'main.terms']
+    return pages
+
+
+def seo_context():
+    cfg = current_app.config
+    app_name = cfg.get('APP_NAME', 'Too Many Cars')
+    endpoint = request.endpoint
+    public = (
+        endpoint in PUBLIC_PAGES
+        and request.method == 'GET'
+        and not current_user.is_authenticated
+        and (endpoint != 'users.register' or _registration_open())
+    )
+    seo = {
+        'indexable': public and cfg.get('SYSTEM') != 'DEVELOPMENT',
+        'verification': (cfg.get('GOOGLE_SITE_VERIFICATION') or '').strip(),
+    }
+    if public:
+        base = base_url()
+        seo.update(
+            canonical=base + url_for(endpoint),
+            description=PUBLIC_PAGES[endpoint].format(app=app_name),
+            image=base + url_for('static', filename='share.png'),
+            full_title=FRONT_PAGE_TITLE.format(app=app_name) if endpoint == 'main.index' else None,
+        )
+    return {'seo': seo}
+
+
+def sitemap_xml():
+    base = base_url()
+    rows = ''.join(f'  <url><loc>{base}{url_for(endpoint)}</loc></url>\n' for endpoint in listed_endpoints())
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + rows + '</urlset>\n')
+
+
+def robots_txt():
+    if current_app.config.get('SYSTEM') == 'DEVELOPMENT':
+        return 'User-agent: *\nDisallow: /\n'
+    allowed = ['/$'] + [url_for(e) for e in listed_endpoints() if e != 'main.index'] + ['/static/']
+    lines = ['User-agent: *'] + [f'Allow: {path}' for path in allowed] + ['Disallow: /', '']
+    lines.append(f'Sitemap: {base_url()}/sitemap.xml')
+    return '\n'.join(lines) + '\n'

@@ -85,11 +85,14 @@ def legal_details():
 @main.route('/robots.txt')
 def robots():
     """Search engines may index the public pages and nothing else."""
-    if current_app.config.get('SYSTEM') == 'DEVELOPMENT':
-        body = 'User-agent: *\nDisallow: /\n'
-    else:
-        body = 'User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /terms\nAllow: /static/\nDisallow: /\n'
-    return current_app.response_class(body, mimetype='text/plain')
+    from garagesystem.seo import robots_txt
+    return current_app.response_class(robots_txt(), mimetype='text/plain')
+
+
+@main.route('/sitemap.xml')
+def sitemap():
+    from garagesystem.seo import sitemap_xml
+    return current_app.response_class(sitemap_xml(), mimetype='application/xml')
 
 
 @main.route('/privacy')
