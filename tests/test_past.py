@@ -114,6 +114,29 @@ def test_keepers_come_from_the_sale_history(app, car):
     assert [f['title'] for f in cartell.flagged(report)] == ['Sale History', 'Sale History']
 
 
+def test_highlights_are_said_in_plain_words(app, car):
+    first = date(2007, 6, 29)
+    # The wrong sale date and the "minus 5 months" it causes are one thing, said once.
+    [note] = cartell.explained(_check(car), first)
+    assert note['head'] == "A sale date that can't be right"
+    assert '12 Jan 2007' in note['text'] and 'first registered (29 Jun 2007)' in note['text']
+    assert 'recorded on 6 Dec 2007' in note['text'] and 'minus 5 months' in note['text']
+    late = cartell._late_test([['15-07-2023', '22 months'], ['02-09-2021', '19 months']], 0, first)
+    assert late['head'] == 'Long gap before the Jul 2023 NCT'
+    assert '22 months after the pass before it on 2 Sep 2021' in late['text'] and 'tested every year' in late['text']
+    tax = [['31-12-2024', '07-01-2024', '21 Months'], ['31-03-2023', '08-01-2023', '4 Months']]
+    gap = cartell._tax_gap(tax, 0, first)
+    assert gap['head'] == 'Gap in motor tax, 2023 to 2024'
+    assert 'ran out on 31 Mar 2023 and was next taken out on 7 Jan 2024, about 9 months later' in gap['text']
+    assert cartell._tax_gap(tax, 1, first)['head'] == 'First tax disc on record'
+
+
+def test_commercial_tests_read_like_ncts(app, car):
+    tests = past.test_history(_check(car), date(2007, 6, 29))
+    assert [(t['kind'], t['said'], t['gap'], t['long']) for t in tests[:3]] == [
+        ('cvrt', 'Passed', 29, True), ('cvrt', 'Passed', 5, False), ('nct', 'Passed', 22, True)]
+
+
 def test_past_life_lays_it_all_out(app, car):
     report = _check(car)
     life = past.past_life(car, report, {'retail': 6000}, today=date(2026, 12, 23))
@@ -154,7 +177,9 @@ def test_car_page_shows_the_past_and_splits_the_reports(admin, car):
     assert 'How it has been used' in page and 'Taxi (hackney)' in page and 'Silver → Black' in page
     assert 'id="lifeChart"' in page and '<h2>Test history</h2>' in page
     assert page.count('tooltip: { usePointStyle: true') == 1 and page.count('usePointStyle: true') == 4   # hover shows the mark's own shape
-    assert 'Pass recorded 26 May 2026 · valid to 15 Nov 2026' in page and 'Long gap' in page
+    assert 'Passed 26 May 2026' in page and 'Pass recorded' not in page and '29 months after the last' in page
+    assert 'data-tip-title="Private · bought from a garage"' in page                # hover over a bar segment
+    assert 'class="pl-q" data-tip="Cartell&#39;s records date this sale 12 Jan 2007' in page
     assert 'It has both kinds because its tax class changed' in page
     assert 'not an offer' not in page and 'Trade-in about' not in page and 'tick the ones an event covered' not in page
     assert 'Driven wheels' in page and '>4x4<' in page                      # the technical data, on the Specification tab
@@ -162,7 +187,7 @@ def test_car_page_shows_the_past_and_splits_the_reports(admin, car):
     assert owned < page.index(f'/cars/{car.id}/reports/{report.id}', owned) < offered
     assert '3 owners · no finance owed · never written off' in page
     assert 'You have one from' in page and 'Get it again' in page
-    assert 'Register details' in page and 'Refresh car details' not in page
+    assert 'Register details' in page and 'Refresh car details' not in page and 'Only you can change these' not in page
 
 
 def test_history_check_page_shows_everything(admin, car):
@@ -171,7 +196,10 @@ def test_history_check_page_shows_everything(admin, car):
     assert 'Its life in one picture' in page and 'id="lifeChart"' in page and 'chart.umd' in page
     assert 'Everything in the report' in page and "Cartell's own copy" in page
     assert '<caption>Sale Type History</caption>' in page and 'Unknown to Garage' in page
-    assert 'class="pl-flag"' in page and 'Cartell highlights 2 entries' in page
+    assert 'class="pl-flag"' in page and 'Cartell highlights 1 thing' in page
+    # The fact cards sit in the side column beside the test history, not in a row below it.
+    assert page.index('How it has been used') < page.index('<h2>Identity and owners</h2>') < page.index('<script>\n    // One hover box')
+    assert page.count('<h2>Mileage readings</h2>') == 1
     assert 'not a table' not in page
 
 

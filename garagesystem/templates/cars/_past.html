@@ -1,9 +1,10 @@
 {# A car's past from one history check. Needs: car, check (its summary), past, past_years.
+   `side_extra`, if set, is more cards for the side column (the report page's fact cards).
    The life chart is drawn by cars/_life_chart.html, included after Chart.js. #}
 {% macro verdict(bad, good_word, bad_word) %}{% if bad is none %}<span class="cp-meta">Not stated</span>{% elif bad %}<span class="cp-warn">{{ bad_word }}</span>{% else %}<span class="cp-good">{{ good_word }}</span>{% endif %}{% endmacro %}
 {% macro bar(items, ticks) %}
 <div class="pl-bar">
-    {% for i in items %}<span style="left: {{ i.left }}%; width: {{ i.width }}%; background: {{ i.colour }}" title="{{ i.label or i.type }}: {{ i.when }} ({{ i.length }})"></span>{% endfor %}
+    {% for i in items %}<span style="left: {{ i.left }}%; width: {{ i.width }}%; background: {{ i.colour }}" data-tip-colour="{{ i.colour }}" data-tip-title="{{ i.label or i.type }}{% if i.you %} · you{% elif i.bought_from %} · bought from {{ i.bought_from }}{% endif %}" data-tip="{{ i.when }} · {{ i.length }}" aria-label="{{ i.label or i.type }}: {{ i.when }} ({{ i.length }})"></span>{% endfor %}
 </div>
 <div class="pl-ticks" aria-hidden="true">{% for t in ticks %}<span style="left: {{ t.left }}%">{{ t.year }}</span>{% endfor %}</div>
 {% endmacro %}
@@ -15,12 +16,12 @@
     <div class="cp-tile"><span class="cp-label">Tests passed</span><span class="cp-big">{{ past.passes }}</span><span class="cp-src">on record since {{ past.begin.year }}</span></div>
 </div>
 
-{% if past.flagged %}
+{% if past.notes %}
 <details class="cp-note pl-marked">
-    <summary><strong>Cartell highlights {{ past.flagged | length }} {{ 'entry' if past.flagged | length == 1 else 'entries' }} in this report.</strong> It does that for a date that doesn't fit and for a long gap between tests or tax discs. They are things to look at, not findings against the car.</summary>
+    <summary><strong>Cartell highlights {{ past.notes | length }} {{ 'thing' if past.notes | length == 1 else 'things' }} in this report.</strong> None is a finding against the car. Each is a gap or a date worth a second look.</summary>
     <ul>
-        {% for f in past.flagged %}
-        <li><span class="cp-label">{{ f.title }}</span> {% for c in f.cells %}{% if c.marked %}<strong class="cp-warn">{% endif %}{% if c.name %}{{ c.name }} {% endif %}{{ c.text }}{% if c.marked %}</strong>{% endif %}{{ '' if loop.last else ' · ' }}{% endfor %}</li>
+        {% for n in past.notes %}
+        <li><strong>{{ n.head }}.</strong> {{ n.text }}</li>
         {% endfor %}
     </ul>
 </details>
@@ -57,7 +58,7 @@
                 <i class="pl-dot" style="background: {{ k.colour }}"></i>
                 <div class="cp-row-main">
                     <p class="cp-title">{{ k.when }}{% if k.you %} <span class="cp-pill cp-pill-blue">You</span>{% endif %}</p>
-                    <p class="cp-meta">{{ k.type }}{% if loop.last %} · first registered{% elif k.bought_from %} · bought from {{ k.bought_from }}{% endif %}{% if k.doubt %} · <span class="cp-warn">Cartell doubts the sale date</span>{% endif %}</p>
+                    <p class="cp-meta">{{ k.type }}{% if loop.last %} · first registered{% elif k.bought_from %} · bought from {{ k.bought_from }}{% endif %}{% if k.doubt %} · <span class="cp-warn">Cartell doubts the sale date</span> <button type="button" class="pl-q" data-tip="{{ k.doubt_why }}" aria-label="Why Cartell doubts the sale date">?</button>{% endif %}</p>
                 </div>
             </div>
             <span class="cp-num fw-bold text-nowrap">{{ k.length }}</span>
@@ -76,7 +77,7 @@
         </div>
         {% if past.test_list %}
         <div class="pl-years">
-            {% for t in past.tests %}<span class="{{ 'pl-t-' ~ t.kind if t.kind }}" title="{{ t.year }}: {{ (t.what ~ ' passed') if t.what else 'no pass on record' }}"><b>{{ "'%02d" | format(t.year % 100) }}</b></span>{% endfor %}
+            {% for t in past.tests %}<span class="{{ 'pl-t-' ~ t.kind if t.kind }}" data-tip-title="{{ t.year }}" data-tip="{{ (t.what ~ ' passed') if t.what else 'No pass on record' }}"><b>{{ "'%02d" | format(t.year % 100) }}</b></span>{% endfor %}
         </div>
         <p class="cp-src mt-2 mb-2">A square for each year, coloured when a pass is on record. A new car is not tested for its first four years.{% if past.test_kinds | length > 1 %} It has both kinds because its tax class changed: private cars take the NCT, goods vehicles the commercial test.{% endif %}</p>
         {% for t in past.test_list %}
@@ -85,10 +86,10 @@
                 <i class="pl-dot pl-t-{{ t.kind }}"></i>
                 <div class="cp-row-main">
                     <p class="cp-title">{{ t.name }}</p>
-                    <p class="cp-meta">{{ t.said }} {{ day_text(t.date) }}{% if t.until %} · valid to {{ day_text(t.until) }}{% endif %}</p>
+                    <p class="cp-meta">{{ t.said }} {{ day_text(t.date) }}</p>
                 </div>
             </div>
-            {% if t.gap %}<span class="text-nowrap">{% if t.long %}<span class="cp-pill cp-pill-amber">Long gap</span> {% endif %}<span class="cp-meta">{{ t.gap | int }} months after the last</span></span>{% endif %}
+            {% if t.gap %}<span class="text-nowrap">{% if t.long %}<span class="cp-pill cp-pill-amber">Long gap</span> {% endif %}<span class="cp-meta">{{ t.gap | int }} month{{ '' if t.gap | int == 1 else 's' }} after the last</span></span>{% endif %}
         </div>
         {% endfor %}
         {% else %}
@@ -153,5 +154,54 @@
         {% endfor %}
     </div>
     {% endif %}
+
+    {{ side_extra if side_extra }}
 </div>
 </div>
+
+<script>
+    // One hover box for the bars, the year squares and the "?" buttons:
+    // anything with data-tip. It also opens on a tap and on keyboard focus.
+    (function () {
+        const tip = document.createElement('div');
+        tip.className = 'pl-tip';
+        tip.setAttribute('role', 'tooltip');
+        document.body.appendChild(tip);
+        let shown = null;
+        function place(x) {
+            const box = shown.getBoundingClientRect();
+            const middle = x == null ? box.left + box.width / 2 : x;
+            const left = Math.max(8, Math.min(middle - tip.offsetWidth / 2, window.innerWidth - tip.offsetWidth - 8));
+            const above = box.top - tip.offsetHeight - 8;
+            tip.style.left = left + 'px';
+            tip.style.top = (above < 8 ? box.bottom + 8 : above) + 'px';
+        }
+        function show(el, x) {
+            if (shown !== el) {
+                shown = el;
+                tip.textContent = '';
+                if (el.dataset.tipTitle) {
+                    const head = document.createElement('strong');
+                    if (el.dataset.tipColour) {
+                        const dot = document.createElement('i');
+                        dot.style.background = el.dataset.tipColour;
+                        head.appendChild(dot);
+                    }
+                    head.appendChild(document.createTextNode(el.dataset.tipTitle));
+                    tip.appendChild(head);
+                }
+                tip.appendChild(document.createTextNode(el.dataset.tip));
+                tip.classList.add('on');
+            }
+            place(x);
+        }
+        function hide() { shown = null; tip.classList.remove('on'); }
+        const target = e => e.target.closest ? e.target.closest('[data-tip]') : null;
+        document.addEventListener('mouseover', e => { const el = target(e); if (el) show(el, e.clientX); else if (shown) hide(); });
+        document.addEventListener('mousemove', e => { if (shown && shown.parentElement.classList.contains('pl-bar')) place(e.clientX); });
+        document.addEventListener('focusin', e => { const el = target(e); if (el) show(el); });
+        document.addEventListener('focusout', hide);
+        document.addEventListener('click', e => { const el = target(e); if (el) show(el, e.clientX); else hide(); });
+        window.addEventListener('scroll', hide, { passive: true });
+    })();
+</script>
