@@ -331,6 +331,12 @@
                             <div class="fs-5 fw-bold text-muted">—</div>
                             <div class="small text-muted">Add a {{ kind }} event with a "valid until" date</div>
                         {% endif %}
+                        {% if kind == 'Tax' and tax_estimate %}
+                            <div class="small text-muted mt-1" title="Private car rate from motortax.ie, {{ tax_rates_as_of.strftime('%B %Y') }}. Your renewal notice has the real figure.">
+                                About <strong>€{{ '{:,}'.format(tax_estimate.annual) }}</strong> a year
+                                <span class="d-block">estimate, {{ tax_estimate.basis }}</span>
+                            </div>
+                        {% endif %}
                     </div>
                     {% endfor %}
 
