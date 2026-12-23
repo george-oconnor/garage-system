@@ -381,10 +381,6 @@
             <div class="card-footer small text-muted">
                 Economy is measured between full fill-ups, so partial top-ups count towards the next full tank.
             </div>
-            {% else %}
-            <div class="card-body text-muted small">
-                Log fill-ups to track fuel economy and the true running cost per km. The odometer reading also goes into the mileage log.
-            </div>
             {% endif %}
 </div>
 </div>
@@ -418,7 +414,7 @@
     {% if facts %}
     <div class="cp-card cp-pad">
         <div class="cp-head">
-            <div><h2>From the register</h2><p class="cp-src">What the vehicle register holds, not something you entered · as of {{ day(register_as_of) }}</p></div>
+            <div><h2>From the register</h2><p class="cp-src">Last check {{ day(register_as_of) }}</p></div>
             {% if report_latest and report_latest.refresh %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything</a>{% endif %}
         </div>
         <div class="cp-facts">
@@ -440,7 +436,7 @@
     {% if tech %}
     <div class="cp-card cp-pad">
         <div class="cp-head">
-            <div><h2>Technical data</h2><p class="cp-src">For this model, from the history check · {{ day(check.report.date_added) }}</p></div>
+            <div><h2>Technical data</h2><p class="cp-src">Last check {{ day(check.report.date_added) }}</p></div>
             <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">See everything</a>
         </div>
         {% for heading, rows in tech %}

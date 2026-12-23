@@ -156,7 +156,7 @@ def test_pages_use_the_whole_screen(client, db):
 def test_garage_page_shows_each_car_with_its_statuses(client, db):
     car = _populated(db)
     page = client.get('/cars').get_data(as_text=True)
-    assert '<h1>Your garage</h1>' in page and 'Needs attention' in page and 'Jobs to do' in page
+    assert '<h1>Your Garage</h1>' in page and 'Needs attention' in page and 'Jobs to do' in page
     card = page[page.index('class="cp-card gp-car"'):page.index('<!-- Delete modal')]
     for label in ('NCT', 'Motor tax', 'Next service', 'Insurance'):
         assert f'<span>{label}</span>' in card, label
