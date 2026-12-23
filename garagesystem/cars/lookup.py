@@ -37,6 +37,8 @@ def provider_configured():
     cfg = current_app.config
     if cfg.get('VEHICLE_LOOKUP_PROVIDER') == 'vehicledataglobal':
         return bool(cfg.get('VEHICLEDATAGLOBAL_API_KEY'))
+    if cfg.get('VEHICLE_LOOKUP_PROVIDER') == 'oneauto':
+        return bool(cfg.get('ONEAUTOAPI_API_KEY'))
     return bool(cfg.get('VEHICLE_LOOKUP_USERNAME'))
 
 
@@ -59,6 +61,8 @@ def _cached(registration, now):
     days = int(current_app.config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180))
     return (VehicleLookup.query
             .filter(VehicleLookup.registration == registration, VehicleLookup.success.is_(True),
+                    # Another provider's answer has different gaps (no colour, say)
+                    VehicleLookup.provider == (current_app.config.get('VEHICLE_LOOKUP_PROVIDER') or 'regcheck'),
                     VehicleLookup.data_json.isnot(None), VehicleLookup.date_added >= now - timedelta(days=days))
             .order_by(VehicleLookup.date_added.desc()).first())
 

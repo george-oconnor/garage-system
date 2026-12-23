@@ -182,3 +182,71 @@ def test_regcheck_response_is_read_in_full(app, monkeypatch):
     assert error is None
     assert data['vin'] == 'SJNFCAF16U2000000' and data['make'] == 'NISSAN' and data['colour'] == ''
     assert utils.normalize_fuel_type(data['fuel_type']) == 'Hybrid Petrol'
+
+
+ONEAUTO_RESULT = {
+    'vehicle_registration_mark': '171XX3', 'manufacturer_desc': 'NISSAN', 'model_desc': 'LEAF',
+    'derivative_desc': 'E TEKNA 5DR AUTO', 'first_registration_date': '2017-01-27', 'fuel_type_desc': 'ELECTRIC',
+    'engine_capacity_cc': 0, 'vehicle_identification_number': 'abcde123456f78910', 'transmission_desc': 'Automatic',
+    'colour': 'RED', 'manufactured_year': 2017, 'nct_due_date': '2025-01-01',
+}
+
+
+def _oneauto(app, monkeypatch, status, body):
+    from garagesystem.cars import utils
+    calls = []
+
+    class Reply:
+        status_code = status
+        text = __import__('json').dumps(body)
+
+        def json(self):
+            return body
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        calls.append((url, params, headers))
+        return Reply()
+    monkeypatch.setattr(utils.requests, 'get', fake_get)
+    app.config.update(VEHICLE_LOOKUP_PROVIDER='oneauto', ONEAUTOAPI_API_KEY='k' * 40,
+                      ONEAUTOAPI_BASE_URL='https://sandbox.oneautoapi.com')
+    return calls
+
+
+def test_oneauto_lookup_fills_colour_vin_and_transmission(app, monkeypatch):
+    from garagesystem.cars import utils
+    from garagesystem.cars.lookup import provider_configured
+    calls = _oneauto(app, monkeypatch, 200, {'success': True, 'result': ONEAUTO_RESULT})
+    with app.app_context():
+        assert provider_configured()
+        data, error, raw = utils.lookup_vehicle_api('171-XX-3')
+    assert calls == [('https://sandbox.oneautoapi.com/cartell/vehicleidentity/',
+                      {'vehicle_registration_mark': '171XX3'}, {'x-api-key': 'k' * 40})]
+    assert error is None and raw
+    assert (data['make'], data['model'], data['colour'], data['year']) == ('NISSAN', 'LEAF', 'Red', '2017')
+    assert data['vin'] == 'ABCDE123456F78910' and data['engine_size'] == '' and data['nct_due_date'] == '2025-01-01'
+    assert utils.normalize_fuel_type(data['fuel_type']) == 'Electric'
+    assert utils.normalize_transmission(data['transmission']) == 'Automatic'
+
+
+def test_oneauto_failures(app, monkeypatch):
+    from garagesystem.cars import utils
+    with app.app_context():
+        _oneauto(app, monkeypatch, 403, {'success': False, 'error': 'Forbidden'})
+        assert utils.lookup_vehicle_api('171XX3')[:2] == (None, 'API returned HTTP 403')      # not the person's fault
+        _oneauto(app, monkeypatch, 404, {'success': False, 'error': 'Vehicle not found'})
+        assert utils.lookup_vehicle_api('171XX3')[1] == 'Vehicle not found by One Auto API'
+        _oneauto(app, monkeypatch, 200, {'success': True, 'result': {}})
+        assert utils.lookup_vehicle_api('171XX3')[1] == 'Vehicle not found by One Auto API'
+        app.config['ONEAUTOAPI_API_KEY'] = ''
+        assert utils.lookup_vehicle_api('171XX3') == (None, None, None)
+
+
+def test_cache_is_kept_per_provider(app, client, provider):
+    from garagesystem.cars.lookup import lookup_vehicle
+    user = User.query.filter_by(email='tester@example.com').one()
+    lookup_vehicle('191-C-999', user, 1)
+    lookup_vehicle('191-C-999', user, 1)
+    assert len(provider) == 1                       # second answer came from the cache
+    app.config.update(VEHICLE_LOOKUP_PROVIDER='oneauto', ONEAUTOAPI_API_KEY='k')
+    lookup_vehicle('191-C-999', user, 1)
+    assert len(provider) == 2                       # a different provider asks again

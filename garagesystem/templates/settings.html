@@ -29,7 +29,7 @@
                             <div class="form-check">
                                 <input class="form-check-input" type="radio" name="vehicle_lookup_provider"
                                        id="provider_regcheck" value="regcheck"
-                                       {% if config['VEHICLE_LOOKUP_PROVIDER'] != 'vehicledataglobal' %}checked{% endif %}>
+                                       {% if config['VEHICLE_LOOKUP_PROVIDER'] not in ('vehicledataglobal', 'oneauto') %}checked{% endif %}>
                                 <label class="form-check-label" for="provider_regcheck">
                                     regcheck.org.uk
                                 </label>
@@ -40,6 +40,15 @@
                                        {% if config['VEHICLE_LOOKUP_PROVIDER'] == 'vehicledataglobal' %}checked{% endif %}>
                                 <label class="form-check-label" for="provider_vdg">
                                     VehicleDataGlobal
+                                </label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="vehicle_lookup_provider"
+                                       id="provider_oneauto" value="oneauto"
+                                       {% if config['VEHICLE_LOOKUP_PROVIDER'] == 'oneauto' %}checked{% endif %}>
+                                <label class="form-check-label" for="provider_oneauto">
+                                    One Auto API
+                                    <span class="text-muted small">(key {{ 'set' if config['ONEAUTOAPI_API_KEY'] else 'not set' }} in config.json)</span>
                                 </label>
                             </div>
                         </div>

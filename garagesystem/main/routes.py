@@ -71,8 +71,9 @@ def legal_details():
         'address': cfg.get('LEGAL_ADDRESS'),
         'hosting': cfg.get('LEGAL_HOSTING'),
         'updated': cfg.get('LEGAL_UPDATED'),
-        'lookup_provider': ('Vehicle Data Global' if cfg.get('VEHICLE_LOOKUP_PROVIDER') == 'vehicledataglobal'
-                            else 'RegCheck (regcheck.org.uk)'),
+        'lookup_provider': {'vehicledataglobal': 'Vehicle Data Global',
+                            'oneauto': 'One Auto API (oneautoapi.com) and its data supplier Cartell',
+                            }.get(cfg.get('VEHICLE_LOOKUP_PROVIDER'), 'RegCheck (regcheck.org.uk)'),
         'email_provider': cfg.get('LEGAL_EMAIL_PROVIDER') or (
             'Microsoft' if _backend() == 'graph' else 'Our email delivery provider'),
         'sentry': bool(cfg.get('SENTRY_DSN')),

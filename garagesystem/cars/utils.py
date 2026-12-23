@@ -578,7 +578,83 @@ def lookup_vehicle_api(registration):
     provider = current_app.config.get('VEHICLE_LOOKUP_PROVIDER', 'regcheck')
     if provider == 'vehicledataglobal':
         return _lookup_vehicledataglobal(registration)
+    if provider == 'oneauto':
+        return _lookup_oneauto(registration)
     return _lookup_regcheck(registration)
+
+
+def _lookup_oneauto(registration):
+    """
+    Look up via One Auto API's Vehicle Identity service for Ireland (Cartell
+    data): GET /cartell/vehicleidentity/?vehicle_registration_mark=..., key in
+    the x-api-key header, answer as {"success": bool, "result": {...}} or
+    {"success": false, "error": "..."}.
+    Requires ONEAUTOAPI_API_KEY in config. The sandbox host answers every
+    registration with the same made-up car.
+    Returns (data_dict, error_str, raw_text), or (None, None, None) if unconfigured.
+    """
+    api_key = current_app.config.get('ONEAUTOAPI_API_KEY', '')
+    if not api_key:
+        return None, None, None
+
+    base = (current_app.config.get('ONEAUTOAPI_BASE_URL') or 'https://api.oneautoapi.com').rstrip('/')
+    reg_clean = registration.upper().replace('-', '').replace(' ', '')
+    try:
+        response = requests.get(
+            f'{base}/cartell/vehicleidentity/',
+            params={'vehicle_registration_mark': reg_clean},
+            headers={'x-api-key': api_key},
+            timeout=15,
+        )
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        result = body.get('result') if isinstance(body, dict) else None
+
+        if response.status_code not in (200, 206) or not isinstance(result, dict):
+            detail = str(body.get('error') or '') if isinstance(body, dict) else ''
+            current_app.logger.warning(
+                f'oneauto: HTTP {response.status_code} for {reg_clean}: {detail[:200]}')
+            # Their own way of saying "no such vehicle" is an answer; anything
+            # else (bad key, no credit, their fault) is not.
+            if response.status_code in (200, 404) or 'not found' in detail.lower() or 'no data' in detail.lower():
+                return None, 'Vehicle not found by One Auto API', response.text
+            return None, f'API returned HTTP {response.status_code}', response.text
+        if not (result.get('manufacturer_desc') or result.get('model_desc')):
+            return None, 'Vehicle not found by One Auto API', response.text
+
+        def _s(field):
+            value = result.get(field)
+            return str(value).strip() if value not in (None, '') else ''
+
+        cc = result.get('engine_capacity_cc')
+        year = result.get('manufactured_year') or _s('first_registration_date')[:4]
+        description = ' '.join(x for x in (_s('manufacturer_desc'), _s('model_desc'), _s('derivative_desc')) if x)
+        return {
+            'make':         _s('manufacturer_desc'),
+            'model':        _s('model_desc'),
+            'variant':      _s('derivative_desc'),
+            'colour':       _s('colour').title(),
+            'fuel_type':    _s('fuel_type_desc'),
+            'engine_size':  normalize_engine_size(cc) if cc else '',     # 0 for an electric car
+            'transmission': _s('transmission_desc'),
+            'vin':          _s('vehicle_identification_number').upper(),
+            'year':         str(year) if year else '',
+            'description':  description,
+            'nct_due_date': _s('nct_due_date'),
+            'first_registration_date': _s('first_registration_date'),
+        }, None, response.text
+
+    except requests.exceptions.Timeout:
+        current_app.logger.warning(f'oneauto timed out for {reg_clean}')
+        return None, 'One Auto API timed out — try again in a moment.', None
+    except requests.exceptions.ConnectionError:
+        current_app.logger.warning(f'oneauto connection error for {reg_clean}')
+        return None, 'Could not connect to One Auto API.', None
+    except Exception as exc:
+        current_app.logger.warning(f'oneauto lookup failed for {reg_clean}: {exc}')
+        return None, 'One Auto API lookup failed — please fill in the details manually.', None
 
 
 def _lookup_regcheck(registration):

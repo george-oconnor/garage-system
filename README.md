@@ -49,6 +49,9 @@ database at `instance/garage.db` and a development secret key.
 | `VEHICLE_LOOKUPS_PER_MONTH` | Paid lookups each account may make in any 30 days (default 3; administrators aren't limited) |
 | `VEHICLE_LOOKUP_CACHE_DAYS` | How long a lookup result is reused for the same registration (default 180) |
 | `VEHICLE_LOOKUP_USERNAME` | regcheck.org.uk username (optional) |
+| `VEHICLE_LOOKUP_PROVIDER` | `regcheck` (default), `oneauto` or `vehicledataglobal` |
+| `ONEAUTOAPI_API_KEY` | One Auto API key, for the `oneauto` provider (adds colour and NCT due date) |
+| `ONEAUTOAPI_BASE_URL` | Defaults to the live API; `https://sandbox.oneautoapi.com` is free and always returns the same made-up car |
 | `VEHICLEDATAGLOBAL_API_KEY`, `_ENDPOINT`, `_PACKAGE` | VehicleDataGlobal lookup (optional) |
 | `REGISTRATION_OPEN` | `true` to let the public sign up. Off by default; see **Accounts and sign-up** |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile bot check on the sign-up form |
