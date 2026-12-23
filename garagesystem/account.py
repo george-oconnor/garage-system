@@ -39,6 +39,9 @@ def export_data(user):
             for l in VehicleLookup.query.filter_by(user_id=user.id).order_by(VehicleLookup.date_added)
         ],
     }
+    data['reminder_emails_sent'] = [
+        {'about': r.source_key, 'stage': r.stage, 'sent_at': r.sent_at.isoformat()} for r in user.reminders_sent
+    ]
     if garage is None:
         return data
     data['garage'] = _row(garage)

@@ -208,8 +208,9 @@ def create_app():
     @app.cli.command('nightly')
     def nightly():
         """The daily housekeeping, for cron: remove what the privacy policy
-        says is removed, and refresh every garage's whiteboard so what's due
-        is up to date even if nobody opened the site."""
+        says is removed, refresh every garage's whiteboard so what's due is
+        up to date even if nobody opened the site, and email people about
+        what has newly come due."""
         from garagesystem.account import purge_stale_data
         from garagesystem.board.utils import sync_auto_tasks
         from garagesystem.models import Garage
@@ -224,6 +225,13 @@ def create_app():
                 failed += 1
                 app.logger.exception('nightly: whiteboard refresh failed for garage %s', gid)
         print(f'==> Whiteboards refreshed: {raised} new card(s), {failed} garage(s) failed')
+        from garagesystem.reminders import send_reminders
+        sent = send_reminders()
+        if sent['skipped']:
+            print(f"==> Reminder emails not sent: {sent['skipped']}")
+        else:
+            print(f"==> Reminder emails: {sent['emails']} sent covering {sent['items']} item(s), {sent['failed']} failed")
+        failed += sent['failed']
         if failed:
             raise SystemExit(1)
 

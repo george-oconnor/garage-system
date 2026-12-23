@@ -80,8 +80,8 @@ Add with `crontab -e` (as george):
 - `scripts/backup.py` writes a checked copy of the database and a tarball of
   the uploads to `~/backups/garage-system`, keeping 14 of each.
 - `flask nightly` removes what the privacy policy says is removed (accounts
-  never confirmed after 7 days, old lookup records) and refreshes every
-  garage's whiteboard.
+  never confirmed after 7 days, old lookup records), refreshes every
+  garage's whiteboard and sends the reminder emails.
 
 ## Off-site backups
 
@@ -114,4 +114,3 @@ sudo supervisorctl start garage-system
 ## Not done yet
 
 - The live app still runs from the same folder as the git checkout.
-- Reminder emails: what's due shows on the dashboard and whiteboard only.

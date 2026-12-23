@@ -144,6 +144,26 @@ icon are `static/logo.svg`.
   If what is stored or who it is shared with changes, change the policy too.
   See `garagesystem/account.py`.
 
+## Reminder emails
+
+`flask nightly` (run by cron) emails each garage member about what has newly
+come due on their cars: servicing, NCT, motor tax, insurance and schedule items.
+The rules are the whiteboard's own (`car_due_specs`), so the two never disagree.
+
+- One email per person per night, listing everything new.
+- Each thing is mentioned at most twice: when it's coming up, and when it goes
+  overdue. Renewing or logging it starts a new cycle. What was sent is kept in
+  `reminder_sent`.
+- A reminder dismissed or finished on the whiteboard isn't emailed. Low shelf
+  stock stays on the whiteboard only.
+- People turn them off on the Account page or with the link in every email
+  (`/reminders/off/<token>`, no login needed).
+- Nothing is sent unless an email provider is configured and the site knows its
+  own address: `CANONICAL_HOST`, or `SITE_URL` to override. `"REMINDER_EMAILS": false`
+  in `instance/config.json` switches them off for everyone.
+
+Code: `garagesystem/reminders.py`. Tests: `tests/test_reminders.py`.
+
 ## Registration lookups
 
 The lookup providers charge per call, so each account gets
