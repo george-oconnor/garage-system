@@ -81,7 +81,7 @@
             <div class="cp-head"><h2>The year ahead</h2></div>
             <div class="sc-year">
                 {% for m in plan.months %}
-                <div title="{{ m.label }} {{ m.year }}{% for t in m.things %}{{ ': ' if loop.first else ', ' }}{{ t.name }}{% endfor %}">
+                <div tabindex="0" data-tip-title="{{ m.name }}" data-tip="{{ '' if m.things else 'Nothing due' }}" data-tip-rows='{{ m.tips | tojson }}'{% if m.things %} class="sc-has"{% endif %}>
                     <span class="cp-src">{{ m.label }}</span>
                     <span class="sc-dots">{% for t in m.things[:4] %}<i class="sc-t-{{ t.tone }}"></i>{% endfor %}</span>
                 </div>

@@ -296,3 +296,12 @@ i.pl-x-none { background: #dfe5ec; }
 .cp-btn-danger { color: #ffc9c2; border-color: rgba(255, 180, 171, .45); }
 .cp-btn-danger:hover { background: rgba(180, 35, 24, .45); color: #fff; }
 .cp-stats small { font-size: .875rem; font-weight: 500; color: var(--cp-mute); font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+
+/* ---------- Hover cards with a line per thing (the months ahead) ---------- */
+.pl-tip-row { display: grid; grid-template-columns: 10px auto; column-gap: 8px; align-items: center; margin-top: 6px; }
+.pl-tip-row i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); }
+.pl-tip-row b { font-weight: 600; }
+.pl-tip-row span { grid-column: 2; color: #a9d6f0; }
+.sc-year > div { outline: none; transition: background .12s, box-shadow .12s; }
+.sc-year > div.sc-has { cursor: pointer; }
+.sc-year > div:hover, .sc-year > div:focus-visible { background: #e9f3fb; box-shadow: inset 0 0 0 1px #b9d9ee; }

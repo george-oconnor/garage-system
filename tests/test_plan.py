@@ -71,6 +71,10 @@ def test_the_year_ahead_includes_the_test_and_renewals(db):
     assert [t['name'] for t in view['later']] == ['Timing belt']
     assert len(view['months']) == 12 and view['months'][0]['label'] == 'Dec'
     assert [t['name'] for t in view['months'][3]['things']] == ['NCT']
+    # Each month carries what its hover card lists: a dot, the name, the day and how far off.
+    assert view['months'][3]['name'] == 'March 2027'
+    assert view['months'][3]['tips'] == [{'colour': '#1f8a55', 'name': 'NCT', 'detail': '1 Mar · in 2 months'}]
+    assert view['months'][1]['tips'] == [{'colour': '#d97706', 'name': 'Insurance renewal', 'detail': '2 Jan · in 10 days'}]
     # A history check's tax date stands in only while no tax event is on file.
     rows = [(i, schedule_item_status(i, car, 10000, TODAY)) for i in car.schedule_items]
     filled = plan.schedule_view(car, {}, rows, check_tax=date(2027, 2, 28), today=TODAY)
@@ -85,6 +89,9 @@ def test_schedule_tab_and_its_quick_actions(client, db):
                  "Maker's interval", 'Same as the last service', f'schedule={items["Service"].id}'):
         assert text in page, text
     assert 'From the manufacturer&#39;s schedule' not in page
+    # The months ahead open a hover card, not the browser's own tooltip; the car has no check, and the box is still there.
+    assert page.count('data-tip-rows=') == 12 and 'data-tip-title="' in page and "className = 'pl-tip'" in page
+    assert 'Third-party</em>' not in client.get(f'/cars/{car.id}/events/new').get_data(as_text=True)
 
     # Several untracked items get their "last done" in one go.
     said = client.post(f'/cars/{car.id}/schedule/last-done', data={'item': [items['Air Filter'].id]},
