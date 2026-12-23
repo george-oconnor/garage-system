@@ -54,9 +54,16 @@ def test_history(report, first=None):
         found.append({'date': when, 'kind': 'nct', 'name': TEST_NAMES['nct'], 'said': 'Passed', 'until': None,
                       'gap': gap, 'long': bool(gap and gap > allowed + 3)})
     for recorded, until in reports.commercial_tests(details):
-        found.append({'date': recorded, 'kind': 'cvrt', 'name': TEST_NAMES['cvrt'], 'said': 'Pass recorded', 'until': until,
+        found.append({'date': recorded, 'kind': 'cvrt', 'name': TEST_NAMES['cvrt'], 'said': 'Passed', 'until': until,
                       'gap': None, 'long': False})
-    return sorted(found, key=lambda t: t['date'], reverse=True)
+    found.sort(key=lambda t: t['date'], reverse=True)
+    # A commercial test is yearly. Its gap is counted from the test before
+    # it, whichever kind that was, so both kinds read the same way.
+    for test, before in zip(found, found[1:]):
+        if test['kind'] == 'cvrt':
+            test['gap'] = round((test['date'] - before['date']).days / 30.44)
+            test['long'] = test['gap'] > 12 + 3
+    return found
 
 
 def life_chart(report, own=()):
@@ -108,6 +115,13 @@ def past_life(car, report, worth=None, today=None):
         keeper['length'] = _length(keeper['start'], keeper['end'] or today)
         keeper['when'] = _months(keeper['start'], keeper['end'])
         keeper['you'] = index == len(keepers) - 1
+        if keeper['doubt']:
+            sold, recorded = keeper.get('sold'), keeper.get('recorded')
+            why = ', which is before the car was first registered' if sold and first and sold < first else ''
+            keeper['doubt_why'] = (
+                (f"Cartell's records date this sale {reports.day_text(sold)}{why}, so it marks the date as one that "
+                 "does not fit. " if sold else 'Cartell marks the date of this sale as one that does not fit. ')
+                + (f'This page uses the day the sale was recorded instead: {reports.day_text(recorded)}.' if recorded else ''))
     cartell.spans(keepers, today, begin)
 
     # How it was taxed
@@ -172,6 +186,7 @@ def past_life(car, report, worth=None, today=None):
         'adverts': [listing(i, 'first_seen_date') for i in details.get('previous_listings_list') or [] if isinstance(i, dict)],
         'similar': [listing(i, 'last_seen_date') for i in details.get('similar_listings_list') or [] if isinstance(i, dict)],
         'has_page': bool(cartell.tables(report)), 'flagged': cartell.flagged(report),
+        'notes': cartell.explained(report, first),
     }
 
 

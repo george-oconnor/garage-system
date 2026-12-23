@@ -171,7 +171,7 @@ def keepers(report, today=None):
         sale = kinds.get(recorded, '')
         kind = sale.rsplit(' to ', 1)[-1].strip().capitalize() if sale else 'Unknown'
         seller = sale.split(' to ', 1)[0].strip().lower() if ' to ' in sale else ''
-        found.append({'start': start, 'recorded': recorded, 'held': row[1], 'doubt': doubt,
+        found.append({'start': start, 'sold': sold, 'recorded': recorded, 'held': row[1], 'doubt': doubt,
                       'bought_from': {'private': 'a private owner', 'garage': 'a garage', 'company': 'a company'}.get(seller, ''),
                       'type': kind if kind in ('Private', 'Garage', 'Company') else 'Unknown',
                       'sale': sale.capitalize() if sale and sale.lower() != 'unknown' else ''})
@@ -208,6 +208,104 @@ def flagged(report):
             found.append({'chapter': table['chapter'], 'title': table['title'] or table['chapter'],
                           'cells': [{'name': name.lower(), 'text': cell, 'marked': [row, column] in table['flags']}
                                     for column, (name, cell) in enumerate(zip(names, cells)) if cell]})
+    return found
+
+
+def _say(day):
+    return f'{day.day} {day:%b %Y}'
+
+
+def _about(start, end):
+    months = max(1, round((end - start).days / 30.44))
+    return f"{months} month{'' if months == 1 else 's'}"
+
+
+def _minus(text):
+    """'-5 Months' as words: 'minus 5 months'."""
+    return text.strip().lower().replace('-', 'minus ')
+
+
+def _before(rows, column, when):
+    """The newest date in a column that is earlier than `when`."""
+    earlier = [d for d in (_day(r[column]) for r in rows if len(r) > column) if d and d < when]
+    return max(earlier) if earlier else None
+
+
+def _late_test(rows, row, first):
+    when = _day(rows[row][0])
+    if when is None:
+        return None
+    before = _before(rows, 0, when)
+    rule = ''
+    if first:
+        rule = (' A car over ten years old is tested every year.' if (when - first).days >= 3653
+                else ' A car under ten years old is tested every two years.')
+    if before is None:
+        return {'head': f'NCT pass, {when:%b %Y}',
+                'text': f'It passed on {_say(when)}. Cartell gives the interval as {rows[row][1].lower()}.{rule}'}
+    return {'head': f'Long gap before the {when:%b %Y} NCT',
+            'text': f'It passed on {_say(when)}, {_about(before, when)} after the pass before it on {_say(before)}.{rule}'}
+
+
+def _tax_gap(rows, row, first):
+    expires, recorded = _day(rows[row][0]), _day(rows[row][1])
+    if expires is None or recorded is None:
+        return None
+    before = _before(rows, 0, expires)
+    if before is None:
+        since = f', about {_about(first, recorded)} after the car was first registered' if first and recorded > first else ''
+        return {'head': 'First tax disc on record',
+                'text': f'The earliest tax on record was taken out on {_say(recorded)}{since}. Nothing before that is on record.'}
+    if recorded <= before:
+        return None
+    years = str(before.year) if before.year == recorded.year else f'{before.year} to {recorded.year}'
+    return {'head': f'Gap in motor tax, {years}',
+            'text': f'Tax ran out on {_say(before)} and was next taken out on {_say(recorded)}, about {_about(before, recorded)} '
+                    'later. The car may have been off the road, or untaxed, in between.'}
+
+
+def _odd_sale(rows, row, flags, first):
+    def backwards(index):
+        return 0 <= index < len(rows) and [index, 1] in flags and rows[index][1].strip().startswith('-')
+
+    sold, recorded = _day(rows[row][0]), _day(rows[row][2])
+    if [row, 0] in flags and sold:
+        why = f', which is before the car was first registered ({_say(first)})' if first and sold < first else ''
+        used = f' It was recorded on {_say(recorded)}, so that is the date this page uses.' if recorded else ''
+        knock = next((rows[i][1].strip().lower() for i in (row + 1, row - 1) if backwards(i)), '')
+        also = (f' Because of it, Cartell also shows the keeper before as having the car for {_minus(knock)}.') if knock else ''
+        return {'head': "A sale date that can't be right" if why else "A sale date that doesn't fit",
+                'text': f'One sale is dated {_say(sold)}{why}.{used}{also}'}
+    if backwards(row):
+        if any([i, 0] in flags for i in (row - 1, row + 1)):
+            return {}    # said with the sale date that caused it
+        return {'head': 'Sale dates out of order',
+                'text': f'One keeper shows as having the car for {_minus(rows[row][1])}, which means two sale dates are out of order.'}
+    return None
+
+
+def explained(report, first=None):
+    """What Cartell highlights, said in plain words: [{'head', 'text'}].
+    It highlights a long gap between tests or between tax discs, and a sale
+    date that does not fit. `first` is the day the car was first registered.
+    Anything it highlights that is not one of those is shown as it prints it."""
+    found = []
+    for table in tables(report):
+        rows, flags, title = table['rows'], table['flags'], (table['title'] or '').lower()
+        for row in sorted({r for r, c in flags}):
+            cells, note = rows[row], None
+            if title == 'nct pass dates' and len(cells) >= 2:
+                note = _late_test(rows, row, first)
+            elif title == 'tax dates' and len(cells) >= 3:
+                note = _tax_gap(rows, row, first)
+            elif title == 'sale history' and len(cells) >= 3:
+                note = _odd_sale(rows, row, flags, first)
+            if note is None:
+                names = table['columns'] if len(table['columns']) == len(cells) else [''] * len(cells)
+                note = {'head': (table['title'] or table['chapter']).capitalize(),
+                        'text': ' · '.join(f'{name.lower()} {cell}'.strip() for name, cell in zip(names, cells) if cell)}
+            if note:
+                found.append(note)
     return found
 
 

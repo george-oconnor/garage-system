@@ -248,3 +248,18 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
     .sc-log { grid-column: 2; grid-row: 1; align-self: start; }
     .sc-due { grid-column: 1 / -1; text-align: left; }
 }
+
+/* ---------- Hover box for bar segments, year squares and "?" buttons ---------- */
+.pl-tip { position: fixed; z-index: 1080; left: 0; top: 0; max-width: min(300px, calc(100vw - 16px)); padding: 8px 12px; border-radius: 8px;
+    background: rgba(0, 32, 65, .96); color: #fff; font-size: .8125rem; line-height: 1.45; pointer-events: none;
+    box-shadow: 0 6px 20px rgba(0, 32, 65, .25); opacity: 0; visibility: hidden; transition: opacity .12s; }
+.pl-tip.on { opacity: 1; visibility: visible; }
+.pl-tip strong { display: block; font-weight: 600; }
+.pl-tip strong i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); }
+.pl-bar span { cursor: pointer; }
+.pl-bar span:hover { filter: brightness(1.12); box-shadow: inset 0 0 0 2px #002041; z-index: 1; }
+.pl-years span[data-tip] { cursor: default; }
+.pl-q { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; margin-left: 2px; border-radius: 50%;
+    border: 1px solid #b9c5d2; background: #fff; color: #33475b; font-size: .6875rem; font-weight: 700; line-height: 1; cursor: help; vertical-align: 1px; }
+.pl-q:hover, .pl-q:focus-visible { background: #002041; border-color: #002041; color: #fff; outline: none; }
+.pl-marked li { margin-bottom: 8px; }
