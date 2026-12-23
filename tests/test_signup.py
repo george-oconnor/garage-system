@@ -124,6 +124,22 @@ def test_password_reset_confirms_the_address(anon, open_signup):
     assert _log_in(anon, password='brand new pass').headers['Location'].endswith('/home')
 
 
+def test_password_reset_is_followed_by_a_notice(anon, open_signup):
+    anon.post('/register', data=FORM)
+    anon.post('/reset_password', data={'email': 'mary@example.com'})
+    link = _link('/reset_password/')
+    before = len(mail.outbox)
+    # A failed attempt (passwords don't match) changes nothing and sends nothing
+    anon.post(link, data={'password': 'brand new pass', 'confirm_password': 'different'})
+    assert len(mail.outbox) == before
+    anon.post(link, data={'password': 'brand new pass', 'confirm_password': 'brand new pass'})
+    assert len(mail.outbox) == before + 1
+    notice = mail.outbox[-1]
+    assert notice['to'] == 'mary@example.com'
+    assert 'your password was changed' in notice['subject']
+    assert '/reset_password' in notice['body'] and 'brand new pass' not in notice['body']
+
+
 def test_turnstile_is_required_when_configured(app, anon, open_signup, monkeypatch):
     app.config.update(TURNSTILE_SITE_KEY='site', TURNSTILE_SECRET_KEY='secret')
     assert 'cf-turnstile' in anon.get('/register').get_data(as_text=True)

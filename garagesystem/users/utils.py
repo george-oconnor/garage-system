@@ -25,6 +25,19 @@ def send_password_reset_email(user, reset_url):
     ))
 
 
+def send_password_changed_email(user):
+    """Tell the account's owner their password was just changed, so a change
+    they didn't make doesn't go unnoticed. Sent after a reset by emailed link
+    and after a change on the Account page."""
+    return send_email(user.email, f'{_app_name()}: your password was changed', (
+        f'Hi {user.username},\n\n'
+        f'The password for your {_app_name()} account was just changed.\n\n'
+        'If that was you, there is nothing more to do.\n\n'
+        'If it was not you, someone else may have access to your account or your email. '
+        f'Set a new password straight away: {url_for("users.reset_request", _external=True)}\n'
+    ))
+
+
 def send_verification_email(user):
     """Send the link that confirms the account's email address, unless one
     went out in the last few minutes. Sets user.verification_sent_at; the

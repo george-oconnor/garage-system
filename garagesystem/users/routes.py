@@ -13,7 +13,8 @@ from garagesystem.users.forms import (
     ChangePasswordForm, DeleteAccountForm, LoginForm, RegisterForm, RequestResetForm, ResetPasswordForm,
 )
 from garagesystem.users.utils import (
-    registration_open, safe_next, send_already_registered_email, send_password_reset_email,
+    registration_open, safe_next, send_already_registered_email, send_password_changed_email,
+    send_password_reset_email,
     send_verification_email, turnstile_enabled, turnstile_passed,
 )
 
@@ -192,6 +193,7 @@ def reset_token(token):
         if not user.is_verified:
             user.email_verified_at = datetime.utcnow()
         db.session.commit()
+        send_password_changed_email(user)
         # Drop the current session so the new password takes effect immediately
         # and any other active session (e.g. the one that made this reset feel necessary) is cleared.
         logout_user()
@@ -231,6 +233,7 @@ def change_password():
         else:
             current_user.password = bcrypt.generate_password_hash(form.password.data).decode('utf-8')
             db.session.commit()
+            send_password_changed_email(current_user)
             flash('Password changed.', 'success')
             return redirect(url_for('users.account'))
     return _account_page(password_form=form, status=400)
