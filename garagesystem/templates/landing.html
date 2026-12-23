@@ -1,9 +1,17 @@
 {% extends "layout.html" %}
 {% block head %}
-<meta name="description" content="{{ app_name }} keeps the service history, NCT, tax, insurance, fuel and costs for every car you own in one place, and tells you what's due next.">
-<meta property="og:title" content="{{ app_name }}: {{ app_tagline }}">
-<meta property="og:description" content="Service history, NCT, tax, insurance, fuel and costs for every car you own, in one place.">
-<meta property="og:type" content="website">
+<script type="application/ld+json">
+{{ {
+    "@context": "https://schema.org",
+    "@graph": [
+        {"@type": "WebSite", "name": app_name, "url": seo.canonical},
+        {"@type": "WebApplication", "name": app_name, "url": seo.canonical,
+         "applicationCategory": "LifestyleApplication", "operatingSystem": "Any",
+         "description": seo.description, "inLanguage": "en-IE",
+         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}
+    ]
+} | tojson }}
+</script>
 {% endblock head %}
 
 {% macro cta(extra='') %}

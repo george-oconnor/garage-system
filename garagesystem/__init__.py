@@ -176,6 +176,11 @@ def create_app():
         }
 
     @app.context_processor
+    def inject_seo():
+        from garagesystem.seo import seo_context
+        return seo_context()
+
+    @app.context_processor
     def inject_analytics():
         from garagesystem.analytics import analytics_context
         return analytics_context()

@@ -166,6 +166,20 @@ The rules are the whiteboard's own (`car_due_specs`), so the two never disagree.
 
 Code: `garagesystem/reminders.py`. Tests: `tests/test_reminders.py`.
 
+## Being found (search engines and link previews)
+
+`garagesystem/seo.py` decides what search engines see:
+
+- The public pages (front page, sign-up when open, login, privacy, terms) get a
+  canonical address, a description and share tags, and are listed in `/sitemap.xml`.
+  Add a new public page to `PUBLIC_PAGES` and `listed_endpoints()`.
+- Every other page carries `<meta name="robots" content="noindex">`, and
+  `/robots.txt` allows only the public pages.
+- The front page also carries structured data (a free web application) and the
+  share image `static/share.png` (1200x630, shown when a link is posted).
+- `"GOOGLE_SITE_VERIFICATION"` in `instance/config.json` adds Search Console's
+  verification tag.
+
 ## Analytics and cookie consent
 
 Google Analytics 4 is off until `GA_MEASUREMENT_ID` (`G-XXXXXXXXXX`) is set in

@@ -81,6 +81,8 @@ class Config:
     VEHICLE_LOOKUPS_PER_MONTH = int(_config.get('VEHICLE_LOOKUPS_PER_MONTH', 3))
     # Nightly emails about what's newly due. Links in them point at SITE_URL,
     # or https://CANONICAL_HOST when that is blank.
+    # The content of Google Search Console's "HTML tag" verification meta tag.
+    GOOGLE_SITE_VERIFICATION = (_config.get('GOOGLE_SITE_VERIFICATION') or '').strip()
     # Google Analytics 4 measurement id ("G-XXXXXXXXXX"). Blank = no Analytics
     # and no cookie banner. Loaded only after the visitor consents.
     GA_MEASUREMENT_ID = (_config.get('GA_MEASUREMENT_ID') or os.environ.get('GA_MEASUREMENT_ID') or '').strip()

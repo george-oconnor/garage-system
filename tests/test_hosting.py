@@ -39,7 +39,7 @@ def test_robots(app):
     app.config['SYSTEM'] = 'PRODUCTION'
     r = anon.get('/robots.txt')
     body = r.get_data(as_text=True)
-    assert r.mimetype == 'text/plain' and 'Allow: /$' in body and 'Allow: /privacy' in body and body.rstrip().endswith('Disallow: /')
+    assert r.mimetype == 'text/plain' and 'Allow: /$' in body and 'Allow: /privacy' in body and '\nDisallow: /\n' in body
 
 
 def test_nightly_refreshes_every_garage_and_purges(app, client):
