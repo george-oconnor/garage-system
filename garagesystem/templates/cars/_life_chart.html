@@ -22,6 +22,22 @@
                 borderWidth: thin ? 2 : 1.5, borderColor: thin ? mark.colour : '#000', backgroundColor: mark.colour, order: 1,
             });
         });
+        // Untaxed and untested stretches: short bars in two lanes at the foot of the chart, on a
+        // hidden scale of their own so they stay put whatever the mileage. Each has a point at
+        // both ends and the middle to hover on.
+        (life.gaps || []).forEach(function (group, lane) {
+            var y = 1.5 + lane * 3, points = [];
+            group.spans.forEach(function (span) {
+                var a = new Date(span.from).getTime(), b = new Date(span.to).getTime();
+                [a, (a + b) / 2, b].forEach(function (x) { points.push({ x: x, y: y, what: group.label, detail: span.detail }); });
+                points.push({ x: b, y: null });
+            });
+            sets.push({
+                type: 'line', label: group.label, data: points, yAxisID: 'lane', lane: true, pointStyle: 'line',
+                borderColor: group.colour, backgroundColor: group.colour, borderWidth: 5, borderCapStyle: 'butt',
+                pointRadius: 0, pointHoverRadius: 0, pointHitRadius: 12, fill: false, clip: false, order: 0,
+            });
+        });
         new Chart(canvas.getContext('2d'), {
             data: { datasets: sets },
             options: {
@@ -30,12 +46,16 @@
                 scales: {
                     x: { type: 'time', time: { unit: 'year', tooltipFormat: 'dd MMM yyyy', displayFormats: { year: 'yyyy' } } },
                     y: { beginAtZero: true, title: { display: true, text: 'km' },
-                         ticks: { callback: function (v) { return Number(v).toLocaleString(); } } }
+                         ticks: { callback: function (v) { return Number(v).toLocaleString(); } } },
+                    lane: { display: false, min: 0, max: 100 }
                 },
                 plugins: {
                     legend: { position: 'bottom', labels: { usePointStyle: true } },
-                    tooltip: { usePointStyle: true, callbacks: { label: function (ctx) {
+                    tooltip: { usePointStyle: true, callbacks: { title: function (items) {
+                        return items.length && items[0].dataset.lane ? items[0].dataset.label : (items.length ? items[0].label : '');
+                    }, label: function (ctx) {
                         var p = ctx.raw || {};
+                        if (ctx.dataset.lane) return p.detail;
                         if (ctx.dataset.type === 'line') return [p.source || 'Reading', Number(p.y).toLocaleString() + ' km'];
                         return [p.what + (p.detail ? ' ' + p.detail : ''), 'at about ' + Number(p.y).toLocaleString() + ' km'];
                     } } }

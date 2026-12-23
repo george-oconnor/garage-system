@@ -30,9 +30,17 @@
         {% set commercial = cvrt_due and (goods or not nct_due or (not class and cvrt_due > nct_due)) %}
         {% set due = cvrt_due if commercial else nct_due %}{% set other = nct_due if commercial else cvrt_due %}
         <div class="cp-facts">
+            {# The date is the newest one the check holds and can be behind: it lists this car as
+               current weeks after that date. So a date that has passed is not called "due". #}
+            {% set state = (status.roadworthiness_test_status or '') | lower %}
+            {% set behind = due and due < now.date().isoformat() %}
+            {% set mine = insights.nct.basis_date if insights is defined and insights and insights.nct and insights.nct.basis_date else none %}
+            {% set tips = [] %}
+            {% if behind and state == 'current' %}{% set _ = tips.append('The check lists the test as current, but the newest test in its records ran to ' ~ day_text(due) ~ '. A pass since then has most likely not reached those records yet.' ~ (' You logged one on ' ~ day_text(mine) ~ '.' if mine and mine.isoformat() > due else '')) %}{% endif %}
+            {% if other and other != due %}{% set _ = tips.append(('This is the commercial test (CVRT)' ~ (', which the car takes because it is taxed as ' ~ class | lower if goods else '') ~ '. The check also holds an NCT date of ' ~ day_text(other) ~ ', from when it was tested as a private car.') if commercial else ('This is the NCT' ~ (', which the car takes because it is taxed as ' ~ class | lower if class else '') ~ '. The check also holds a commercial test (CVRT) date of ' ~ day_text(other) ~ ', from when it was tested as a goods vehicle.')) %}{% endif %}
             {% if due %}
-            <div><p class="cp-label">Test due{% if other and other != due %} <button type="button" class="pl-q" aria-label="About the other test date" data-tip="{% if commercial %}This is the commercial test (CVRT){{ ', which the car takes because it is taxed as ' ~ class | lower if goods }}. The check also holds an NCT date of {{ day_text(other) }}, from when it was tested as a private car.{% else %}This is the NCT{{ ', which the car takes because it is taxed as ' ~ class | lower if class }}. The check also holds a commercial test (CVRT) date of {{ day_text(other) }}, from when it was tested as a goods vehicle.{% endif %}">?</button>{% endif %}</p>
-                <p class="cp-value">{{ day_text(due) }}</p><p class="cp-meta">{{ 'Commercial test (CVRT)' if commercial else 'NCT' }}</p></div>
+            <div><p class="cp-label">{{ 'Last test valid to' if behind and state == 'current' else 'Test ran out' if behind else 'Test due' }}{% if tips %} <button type="button" class="pl-q" aria-label="About this date" data-tip="{{ tips | join(' ') }}">?</button>{% endif %}</p>
+                <p class="cp-value{{ ' cp-warn' if behind and state != 'current' }}">{{ day_text(due) }}</p><p class="cp-meta">{{ 'Commercial test (CVRT)' if commercial else 'NCT' }}</p></div>
             {% endif %}
             {% for label, value in [('Test status', (status.roadworthiness_test_status or '') | capitalize), ('Taxed', yes(status.is_taxed)),
                                     ('Tax expires', day_text(tax.tax_expiry_date)),
