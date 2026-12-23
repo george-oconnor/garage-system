@@ -1,6 +1,5 @@
 {% extends "layout.html" %}
 {% block head %}{% include 'cars/_head.html' %}{% endblock head %}
-{% block page_width %}container-fluid cp-wide{% endblock %}
 {% macro euro(n) %}{% if n is number %}€{{ '{:,}'.format(n | int) }}{% else %}—{% endif %}{% endmacro %}
 {% macro verdict(flag, good='No', bad='Yes') %}{% if flag is sameas true %}<span class="cp-warn">{{ bad }}</span>{% elif flag is sameas false %}<span class="cp-good">{{ good }}</span>{% else %}<span class="cp-meta">Not known</span>{% endif %}{% endmacro %}
 {% macro facts(pairs) %}
