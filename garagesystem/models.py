@@ -21,12 +21,15 @@ class User(db.Model, UserMixin):
     verification_sent_at = db.Column(db.DateTime, nullable=True)
     # When they ticked the terms and privacy policy box at sign-up.
     terms_accepted_at = db.Column(db.DateTime, nullable=True)
+    # Email me when something comes due. Off = whiteboard and dashboard only.
+    reminder_emails = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     memberships = db.relationship(
         'GarageMember', backref='user', lazy=True,
         cascade='all, delete-orphan', order_by='GarageMember.id'
     )
+    reminders_sent = db.relationship('ReminderSent', backref='user', lazy=True, cascade='all, delete-orphan')
 
     def __repr__(self):
         return f'User({self.username})'
@@ -525,3 +528,19 @@ class TaskPart(db.Model):
 
     def __repr__(self):
         return f'TaskPart({self.description})'
+
+
+class ReminderSent(db.Model):
+    """A reminder email that went out, so the same thing isn't sent twice.
+    See garagesystem.reminders."""
+    __table_args__ = (db.UniqueConstraint('user_id', 'source_key', 'stage'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    # Same form as Task.source_key: "<subject>|<cycle>", e.g. "tax:3|2027-01-31".
+    source_key = db.Column(db.String(120), nullable=False)
+    stage = db.Column(db.String(10), nullable=False)   # soon | overdue
+    sent_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return f'ReminderSent(user={self.user_id}, {self.source_key}, {self.stage})'

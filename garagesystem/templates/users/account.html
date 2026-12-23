@@ -18,6 +18,23 @@
     </div>
 
     <div class="card shadow-sm mb-4">
+        <div class="card-header"><h5 class="mb-0"><i class="bi bi-envelope me-2"></i>Reminder emails</h5></div>
+        <div class="card-body">
+            <p class="text-muted">An email when a service, NCT, motor tax, insurance or schedule item is coming
+                up, and another if it goes overdue. Everything still shows on your whiteboard either way.</p>
+            <form method="POST" action="{{ url_for('users.set_reminders') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" role="switch" id="reminder_emails"
+                           name="reminder_emails" {{ 'checked' if current_user.reminder_emails }}>
+                    <label class="form-check-label" for="reminder_emails">Email me at {{ current_user.email }}</label>
+                </div>
+                <button type="submit" class="btn btn-primary">Save</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
         <div class="card-header"><h5 class="mb-0"><i class="bi bi-key me-2"></i>Change password</h5></div>
         <div class="card-body">
             <form method="POST" action="{{ url_for('users.change_password') }}">

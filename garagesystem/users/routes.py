@@ -8,6 +8,7 @@ from garagesystem.models import User
 from garagesystem.tenancy import create_user_with_garage
 from garagesystem.account import delete_account, deletion_blocker, export_zip, purge_stale_data
 from garagesystem.tenancy import current_garage
+from garagesystem.reminders import user_from_unsubscribe_token
 from garagesystem.users.forms import (
     ChangePasswordForm, DeleteAccountForm, LoginForm, RegisterForm, RequestResetForm, ResetPasswordForm,
 )
@@ -266,3 +267,31 @@ def delete_account_route():
             flash('Your account and its data have been deleted.', 'success')
             return redirect(url_for('users.login'))
     return _account_page(delete_form=form, status=400)
+
+
+# ── Reminder emails ─────────────────────────────────────────
+
+@users.route('/account/reminders', methods=['POST'])
+@login_required
+def set_reminders():
+    current_user.reminder_emails = request.form.get('reminder_emails') == 'on'
+    db.session.commit()
+    flash('Reminder emails are on.' if current_user.reminder_emails else 'Reminder emails are off.', 'success')
+    return redirect(url_for('users.account'))
+
+
+@users.route('/reminders/off/<token>', methods=['GET', 'POST'])
+@limiter.limit('30 per hour')
+def unsubscribe_reminders(token):
+    """The link at the bottom of every reminder email. Works without logging
+    in. Opening it only asks; the button does it, so a mail scanner following
+    the link doesn't unsubscribe anyone."""
+    user = user_from_unsubscribe_token(token)
+    if user is None:
+        return render_template('users/unsubscribe.html', title='Reminder emails', state='invalid'), 404
+    if request.method == 'POST':
+        user.reminder_emails = False
+        db.session.commit()
+        return render_template('users/unsubscribe.html', title='Reminder emails', state='done')
+    return render_template('users/unsubscribe.html', title='Reminder emails',
+                           state='ask' if user.reminder_emails else 'done')

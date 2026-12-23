@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="row justify-content-center mt-5">
+<div class="col-md-6">
+    <div class="card shadow-sm">
+        <div class="card-body p-4 text-center">
+            {% if state == 'ask' %}
+            <h4 class="mb-3">Turn off reminder emails?</h4>
+            <p class="text-muted">You'll stop getting emails about what's due on your cars. Everything will
+                still show on your whiteboard.</p>
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-primary">Turn off reminder emails</button>
+            </form>
+            {% elif state == 'done' %}
+            <h4 class="mb-3">Reminder emails are off</h4>
+            <p class="text-muted mb-0">You won't get any more. You can turn them back on from your
+                <a href="{{ url_for('users.account') }}">account page</a>.</p>
+            {% else %}
+            <h4 class="mb-3">That link didn't work</h4>
+            <p class="text-muted mb-0">Log in and use your <a href="{{ url_for('users.account') }}">account page</a>
+                to change your reminder emails.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+</div>
+{% endblock content %}

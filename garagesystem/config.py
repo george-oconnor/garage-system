@@ -79,6 +79,10 @@ class Config:
     # Paid lookups each account may make in any 30 days (administrators aren't
     # limited), and how long a result is reused for the same registration.
     VEHICLE_LOOKUPS_PER_MONTH = int(_config.get('VEHICLE_LOOKUPS_PER_MONTH', 3))
+    # Nightly emails about what's newly due. Links in them point at SITE_URL,
+    # or https://CANONICAL_HOST when that is blank.
+    REMINDER_EMAILS = bool(_config.get('REMINDER_EMAILS', True))
+    SITE_URL = (_config.get('SITE_URL') or '').strip()
     VEHICLE_LOOKUP_CACHE_DAYS = int(_config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180))
 
     # Which provider to use: 'regcheck' or 'vehicledataglobal'
@@ -134,7 +138,7 @@ class Config:
     LEGAL_ADDRESS = _config.get('LEGAL_ADDRESS') or ''              # optional
     LEGAL_HOSTING = _config.get('LEGAL_HOSTING') or ''              # e.g. "Hetzner (Germany)"
     LEGAL_EMAIL_PROVIDER = _config.get('LEGAL_EMAIL_PROVIDER') or ''  # e.g. "Postmark"
-    LEGAL_UPDATED = _config.get('LEGAL_UPDATED') or '22 December 2026'
+    LEGAL_UPDATED = _config.get('LEGAL_UPDATED') or '23 December 2026'
 
     APP_NAME = _config.get('APP_NAME') or 'Too Many Cars'
     APP_TAGLINE = _config.get('APP_TAGLINE') or 'Every car you own, in one place'
