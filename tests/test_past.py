@@ -153,6 +153,7 @@ def test_car_page_shows_the_past_and_splits_the_reports(admin, car):
     assert 'Who has had it' in page and 'bought from a garage' in page and 'Cartell doubts the sale date' in page
     assert 'How it has been used' in page and 'Taxi (hackney)' in page and 'Silver → Black' in page
     assert 'id="lifeChart"' in page and '<h2>Test history</h2>' in page
+    assert page.count('tooltip: { usePointStyle: true') == 1 and page.count('usePointStyle: true') == 4   # hover shows the mark's own shape
     assert 'Pass recorded 26 May 2026 · valid to 15 Nov 2026' in page and 'Long gap' in page
     assert 'It has both kinds because its tax class changed' in page
     assert 'not an offer' not in page and 'Trade-in about' not in page and 'tick the ones an event covered' not in page
