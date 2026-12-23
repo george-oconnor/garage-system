@@ -41,13 +41,19 @@ def test_failed_and_overdue_tests_are_red():
 def test_tax_uses_your_own_date_then_the_history_check():
     logged = {'expiry_date': date(2027, 2, 28), 'days_left': 67, 'event': NS(date=date(2026, 3, 1))}
     tax = tiles({'motor_tax': logged}, tax_estimate={'annual': 333, 'basis': '3,630 cc'})['Motor tax']
-    assert (tax['big'], tax['sub']) == ('67 days', 'Runs out 28 Feb 2027') and 'About €333 a year' in tax['extra']
+    assert (tax['big'], tax['sub']) == ('67 days', 'Runs out 28 Feb 2027') and tax['price']['text'] == 'About €333 a year' and '3,630 cc' in tax['price']['note']
     from_check = tiles(check_tax=date(2027, 2, 28))['Motor tax']
     assert from_check['big'] == '67 days' and from_check['sub'].endswith('from the history check')
     # What a year costs: the figure the check gave, ahead of our own estimate.
-    assert from_check['extra'] is None
-    assert tiles(check_tax=date(2027, 2, 28), tax_cost=333)['Motor tax']['extra'] == '€333 a year'
-    assert tiles({'motor_tax': logged}, tax_estimate={'annual': 710, 'basis': '2.0'}, tax_cost=333)['Motor tax']['extra'] == '€333 a year'
+    assert from_check['price'] is None
+    assert tiles(check_tax=date(2027, 2, 28), tax_cost=333)['Motor tax']['price']['text'] == '€333 a year'
+    assert tiles({'motor_tax': logged}, tax_estimate={'annual': 710, 'basis': '2.0'}, tax_cost=333)['Motor tax']['price']['text'] == '€333 a year'
+    # Insurance: the premium is what the logged renewal cost, called yearly when it ran about a year.
+    cover = {'expiry_date': date(2027, 3, 1), 'days_left': 68, 'event': NS(date=date(2026, 3, 1), total_cost=812.5)}
+    assert tiles({'insurance': cover})['Insurance']['price'] == {'text': '€812 a year', 'amount': 812.5, 'yearly': True, 'note': ''}
+    short = {**cover, 'event': NS(date=date(2026, 12, 1), total_cost=240)}
+    assert tiles({'insurance': short})['Insurance']['price']['text'] == '€240'
+    assert tiles({'insurance': {**cover, 'event': NS(date=date(2026, 3, 1), total_cost=0)}})['Insurance']['price'] is None
     assert tiles(check_tax=date(2026, 12, 1))['Motor tax']['tone'] == 'bad'
 
 

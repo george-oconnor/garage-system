@@ -45,9 +45,11 @@ def _ago(days):
     return 'Today' if days == 0 else ('Yesterday' if days == 1 else f'{days} days ago')
 
 
-def _tile(label, big, sub='', tone='none', pct=None, href=None, link=None, extra=None):
+def _tile(label, big, sub='', tone='none', pct=None, href=None, link=None, price=None):
+    """`price` is what the thing costs, shown at the top right of the tile:
+    {'text', 'amount', 'yearly', 'note' (where an estimate comes from)}."""
     return {'label': label, 'big': big, 'sub': sub, 'tone': tone, 'pct': pct, 'href': href, 'link': link,
-            'extra': extra}
+            'price': price}
 
 
 def _test(insights, facts, today):
@@ -79,19 +81,28 @@ def _renewal(label, renewal, today, add_href, estimate=None, fallback=None, cost
     """A tax or insurance tile. `fallback` is (expiry date, where it came
     from) for when no event with a valid-until date has been logged."""
     # What a year costs: the figure on record where a check gave one, otherwise our estimate.
-    extra = (f'€{cost:,.0f} a year' if cost else
-             f"About €{estimate['annual']:,} a year · estimate, {estimate['basis']}" if estimate else None)
+    price = None
+    if cost:
+        price = {'text': f'€{cost:,.0f} a year', 'amount': cost, 'yearly': True, 'note': ''}
+    elif estimate:
+        price = {'text': f"About €{estimate['annual']:,} a year", 'amount': estimate['annual'], 'yearly': True,
+                 'note': f"An estimate, based on: {estimate['basis']}"}
     if renewal:
         days, expiry = renewal['days_left'], renewal['expiry_date']
         start = renewal['event'].date if renewal.get('event') is not None else None
+        # Insurance: the premium is what the renewal you logged cost, a year's worth when it ran about a year.
+        paid = getattr(renewal.get('event'), 'total_cost', None)
+        if price is None and label == 'Insurance' and paid and paid > 0:
+            yearly = bool(start and 330 <= (expiry - start).days <= 400)
+            price = {'text': f'€{paid:,.0f}' + (' a year' if yearly else ''), 'amount': paid, 'yearly': yearly, 'note': ''}
         sub = ('Ran out ' if days < 0 else 'Runs out ') + _day(expiry)
         return _tile(label, _left(days), sub, _tone(days),
-                     _pct(days, (expiry - start).days if start else 365), extra=extra)
+                     _pct(days, (expiry - start).days if start else 365), price=price)
     if fallback and fallback[0]:
         days = (fallback[0] - today).days
         sub = ('Ran out ' if days < 0 else 'Runs out ') + f'{_day(fallback[0])} · {fallback[1]}'
-        return _tile(label, _left(days), sub, _tone(days), _pct(days, 365), extra=extra)
-    return _tile(label, 'Not set', href=add_href, link='Add your renewal date', extra=extra)
+        return _tile(label, _left(days), sub, _tone(days), _pct(days, 365), price=price)
+    return _tile(label, 'Not set', href=add_href, link='Add your renewal date', price=price)
 
 
 def _service(car, insights, today):

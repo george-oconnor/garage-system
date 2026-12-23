@@ -79,11 +79,10 @@
 <div class="cp-tiles">
     {% for t in tiles %}
     <div class="cp-tile cp-tone-{{ t.tone }}">
-        <span class="cp-label">{{ t.label }}</span>
+        <span class="cp-tile-top"><span class="cp-label">{{ t.label }}</span>{% if t.price %}<span class="cp-price"{% if t.price.note %} tabindex="0" data-tip="{{ t.price.note }}"{% endif %}>{{ t.price.text }}</span>{% endif %}</span>
         <span class="cp-big">{{ t.big }}</span>
         {% if t.sub %}<span class="cp-sub">{{ t.sub }}</span>{% endif %}
         {% if t.link %}<a class="cp-sub" href="{{ t.href }}">{{ t.link }}</a>{% endif %}
-        {% if t.extra %}<span class="cp-src">{{ t.extra }}</span>{% endif %}
         {% if t.pct is not none %}<div class="cp-bar"><span style="width: {{ t.pct }}%"></span></div>{% endif %}
     </div>
     {% endfor %}
@@ -264,6 +263,8 @@
                 {% if insights.total_cost_per_km %}<div><p class="cp-label">Per km</p><p class="cp-num">€{{ '%.2f' | format(insights.total_cost_per_km) }}</p></div>{% endif %}
                 {% if check and check.tax_annual %}<div><p class="cp-label">Tax a year</p><p class="cp-num">€{{ '{:,.0f}'.format(check.tax_annual) }}</p></div>
                 {% elif tax_estimate %}<div><p class="cp-label">Tax a year</p><p class="cp-num">About €{{ '{:,}'.format(tax_estimate.annual) }}</p></div>{% endif %}
+                {% set premium = (tiles | selectattr('label', 'equalto', 'Insurance') | first).price %}
+                {% if premium %}<div><p class="cp-label">Insurance{{ ' a year' if premium.yearly }}</p><p class="cp-num">€{{ '{:,.0f}'.format(premium.amount) }}</p></div>{% endif %}
             </div>
         </div>
 

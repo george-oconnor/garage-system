@@ -30,6 +30,8 @@ def test_logged_in_front_page_is_the_dashboard(client):
         assert '<h1>Dashboard</h1>' in page and 'Add a car' in page and 'Create a free account' not in page
         # The same look as the garage: tiles with buttons, then cards.
         assert 'href="/attention"' in page and '<h2>Your cars</h2>' in page and 'stat-card' not in page
+        tiles = page[page.index('class="cp-tiles"'):page.index('class="cp-cols"')]
+        assert tiles.index('>Cars<') < tiles.index('>Needs attention<') < tiles.index('>Jobs to do<') < tiles.index('>Spent on them<')
 
 
 def test_new_account_is_welcomed(client):
