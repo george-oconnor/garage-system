@@ -132,7 +132,7 @@
         </div>
         {% endif %}
         <div class="card mb-3">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-info-circle me-2"></i>Details</h6></div>
+            <div class="card-header"><h6 class="mb-0"><i class="bi bi-info-circle me-2"></i>Your details</h6></div>
             <div class="card-body p-0">
                 <table class="table table-sm table-borderless mb-0">
                     <tbody>
@@ -158,8 +158,25 @@
                         {% if car.purchase_mileage %}
                         <tr><th class="ps-3 text-muted">Mileage at Purchase</th><td>{{ '{:,}'.format(car.purchase_mileage) }} km</td></tr>
                         {% endif %}
+                        <tr><th class="ps-3 text-muted">Events</th><td>{{ car.event_count }}</td></tr>
+                        <tr><th class="ps-3 text-muted">Total Spend</th><td><strong>€{{ '%.2f'|format(car.total_service_spend) }}</strong></td></tr>
+                        <tr><th class="ps-3 text-muted">Added</th><td class="text-muted small">{{ car.date_added.strftime('%d/%m/%Y') }}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        {% if facts %}
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h6 class="mb-0"><i class="bi bi-building me-2"></i>From the register</h6>
+                <span class="small text-muted">as of {{ register_as_of.strftime('%d/%m/%Y') }}</span>
+            </div>
+            <div class="card-body p-0">
+                <table class="table table-sm table-borderless mb-0">
+                    <tbody>
                         {% if facts.first_registered %}
-                        <tr><th class="ps-3 text-muted">First Registered</th><td>{{ facts.first_registered.strftime('%d/%m/%Y') }}</td></tr>
+                        <tr><th class="ps-3 text-muted" style="width:45%">First Registered</th><td>{{ facts.first_registered.strftime('%d/%m/%Y') }}</td></tr>
                         {% endif %}
                         {% if facts.imported %}
                         <tr><th class="ps-3 text-muted">Imported</th><td>Yes{% if facts.first_registered_ireland %}, registered in Ireland {{ facts.first_registered_ireland.strftime('%d/%m/%Y') }}{% endif %}</td></tr>
@@ -176,16 +193,18 @@
                         {% if facts.co2_gkm is defined %}
                         <tr><th class="ps-3 text-muted">CO₂</th><td>{{ facts.co2_gkm }} g/km</td></tr>
                         {% endif %}
-                        {% if report_latest and report_latest.refresh %}
-                        <tr><td colspan="2" class="ps-3 small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything the register says</a></td></tr>
+                        {% if facts.colour and facts.colour | lower != (car.color or '') | lower %}
+                        <tr><th class="ps-3 text-muted">Colour</th><td>{{ facts.colour }} <span class="text-muted small">(you have {{ car.color or 'none' }})</span></td></tr>
                         {% endif %}
-                        <tr><th class="ps-3 text-muted">Events</th><td>{{ car.event_count }}</td></tr>
-                        <tr><th class="ps-3 text-muted">Total Spend</th><td><strong>€{{ '%.2f'|format(car.total_service_spend) }}</strong></td></tr>
-                        <tr><th class="ps-3 text-muted">Added</th><td class="text-muted small">{{ car.date_added.strftime('%d/%m/%Y') }}</td></tr>
                     </tbody>
                 </table>
             </div>
+            <div class="card-footer small text-muted">
+                What the vehicle register holds, not something you entered.
+                {% if report_latest and report_latest.refresh %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything</a>{% endif %}
+            </div>
         </div>
+        {% endif %}
 
         {% set value_report, value = car_value %}
         {% if report_kinds or value or car.reports %}

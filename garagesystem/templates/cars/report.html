@@ -114,7 +114,8 @@
 
 {% elif report.kind == 'build_sheet' %}
 <div class="row g-3">
-    <div class="col-lg-5"><div class="card"><div class="card-header"><h6 class="mb-0">As built</h6></div>
+    <div class="col-12"><p class="text-muted mb-0">How the car left the factory. It may differ from the car today: a respray or a changed gearbox shows on the register, not here.</p></div>
+    <div class="col-lg-5"><div class="card"><div class="card-header"><h6 class="mb-0">As built at the factory</h6></div>
         {{ rows([('Built', result.manufactured_date), ('Delivered', result.delivered_date), ('Paint', result.oem_colour_desc),
                  ('Interior', result.oem_interior_trim_desc), ('Engine', result.oem_engine_desc),
                  ('Gearbox', result.oem_transmission_type_desc), ('Drive', result.oem_drivetrain_desc), ('Wheels', result.oem_wheel_desc)]) }}
@@ -145,6 +146,18 @@
         {% if check.car_history_check_report_id %}<span class="small text-muted ms-2">Report {{ check.car_history_check_report_id }}</span>{% endif %}</div>
     {% endif %}
 </div></div>
+{% if timeline %}
+<div class="card mb-3"><div class="card-header"><h6 class="mb-0">Timeline</h6></div>
+    <table class="table table-sm mb-0"><tbody>
+    {% for e in timeline %}
+    <tr>{% if loop.changed(e.date.year) %}<th class="ps-3" style="width:4.5rem">{{ e.date.year }}</th>{% else %}<th></th>{% endif %}
+        <td class="text-muted text-nowrap" style="width:5rem">{{ e.date.strftime('%d %b') }}</td>
+        <td>{{ e.what }}{% if e.detail %} <span class="text-muted">{{ e.detail }}</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody></table>
+    <div class="card-footer small text-muted">Built from the dates in this report.{% if not d.owner_history_items %} The report gives the number of owners ({{ (d.vehicle_identity or {}).number_owners or 'not known' }}) but not the date each one bought the car.{% endif %}</div>
+</div>
+{% endif %}
 <div class="row g-3">
     {% set ident = d.vehicle_identity or {} %}{% set status = d.vehicle_status or {} %}{% set fin = d.finance_data or {} %}
     {% set imp = (d.import_export_data or {}).irish_data or {} %}{% set nct = d.nct_details or {} %}{% set tax = d.tax_details or {} %}
@@ -163,7 +176,7 @@
     <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h6 class="mb-0">NCT and tax</h6></div>
         {{ rows([('NCT due', nct.nct_due_date), ('Test status', status.roadworthiness_test_status),
                  ('Taxed', 'Yes' if status.is_taxed else ('No' if status.is_taxed is sameas false else none)),
-                 ('Tax expires', tax.tax_expiry_date), ('Annual tax', ('€%d' % tax.annual_tax_euro) if tax.annual_tax_euro is number else none),
+                 ('Commercial test (CVRT) expires', (d.cvrt_details or {}).cvrt_expiry_date), ('Tax expires', tax.tax_expiry_date), ('Annual tax', ('€%d' % tax.annual_tax_euro) if tax.annual_tax_euro is number else none),
                  ('Tax class', tax.vehicle_taxation_class or status.vehicle_taxation_class_desc)]) }}
     </div></div>
     <div class="col-lg-6"><div class="card h-100"><div class="card-header"><h6 class="mb-0">Mileage readings</h6></div>

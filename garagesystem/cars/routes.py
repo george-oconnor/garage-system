@@ -206,6 +206,7 @@ def view_car(car_id):
         report_kinds=reports.KINDS.values() if reports.can_order(current_user) else (),
         report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
         reports_pending=[r for r in car.reports if r.status == 'pending'],
+        register_as_of=(reports.latest(car, 'refresh').date_added if reports.latest(car, 'refresh') else car.date_added),
         schedule=schedule, schedule_form=ScheduleForm(prefix='sched'),
         presets=[p for p in SCHEDULE_PRESETS if p[0].lower() not in have],
         fuel_form=FuelLogForm(), open_tasks=sort_open_tasks(car.open_tasks, task_urgencies),
@@ -378,6 +379,7 @@ def view_report(car_id, report_id):
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,
         register=reports.register_sections(report) if report.kind == 'refresh' else None,
+        timeline=reports.history_timeline(report) if report.kind == 'history_check' else None,
     )
 
 

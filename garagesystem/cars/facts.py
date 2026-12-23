@@ -48,6 +48,7 @@ def car_facts(car):
         'owners': _whole(result.get('number_owners')),
         'imported': result.get('is_imported') if isinstance(result.get('is_imported'), bool) else None,
         'body_type': text('body_type_desc'),
+        'colour': (text('colour') or '').title() or None,
         'power_bhp': _whole(result.get('power_bhp')),
         'co2_gkm': result.get('co2_gkm') if isinstance(result.get('co2_gkm'), int) else None,
         'seats': _whole(result.get('number_seats')),

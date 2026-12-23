@@ -201,7 +201,7 @@ def test_refresh_updates_facts_but_not_what_the_owner_typed(admin, car, api):
         assert shown in page, shown
     assert 'Exported' not in page                      # the register left it empty
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert 'From the registration lookup' in page and '01/01/2029' in page and 'See everything the register says' in page
+    assert 'From the registration lookup' in page and '01/01/2029' in page and '>See everything</a>' in page
     car = _db.session.get(Car, car.id)
     assert (car.color, car.vin, car.transmission) == ('Burgundy', 'SJNFAAZE1U0000001', 'Automatic')
     # A registration the register doesn't know changes nothing and costs nothing
@@ -224,7 +224,8 @@ def test_history_check_page(admin, car, api):
     assert 'still preparing' in page or 'Acme Finance' in page
     page = admin.get(f'/cars/{car.id}/reports/{CarReport.query.one().id}').get_data(as_text=True)
     assert 'Acme Finance' in page and 'IET-12A34B' in page and '50,000' in page and 'https://www.cartell.ie/x' in page
-    assert api['calls'][0][1] == {'vehicle_registration_mark': '251D561', 'current_mileage': 80000}
+    # Cartell wants the reading in miles
+    assert api['calls'][0][1] == {'vehicle_registration_mark': '251D561', 'current_mileage': 49710}
 
 
 def test_members_can_read_reports_their_garage_already_has(client, user, car, api):
@@ -280,3 +281,45 @@ def test_nothing_on_record_is_said_plainly(admin, car, api):
     api['answers'] = [Answer({}, 204)]
     page = admin.post(f'/cars/{car.id}/reports/order/dealer_history', follow_redirects=True).get_data(as_text=True)
     assert 'nothing on record for this car' in page and CarReport.query.one().cost_cents == 0
+
+
+def test_history_check_timeline(admin, car, api):
+    rd = {'vehicle_identity': {'first_registration_date': '2007-06-29', 'first_registration_ireland_date': '2007-06-29',
+                               'last_sold_date': '2026-02-19', 'number_owners': 8},
+          'tax_class_changes': {'tax_class_timeline': [{'tax_class_change_date': '2013-01-07',
+                                                        'vehicle_taxation_class': 'HACKNEY'}]},
+          'nct_details': {'nct_pass_dates_list': [{'test_date': '2023-07-15'}]},
+          'cvrt_details': {'cvrt_expiry_date': '2026-11-15', 'cvrt_timeline': [{'cvrt_recorded_date': '2025-11-15'}]},
+          'previous_listings_list': [{'first_seen_date': '2012-03-03', 'advertised_price': 36900, 'source': 'Carzone'}],
+          'previous_searches_list': [{'date_of_search': '2018-05-02', 'customer_type': 'Trade'}],
+          'owner_history_items': [],
+          'mileage': {'mileage_data_items': [
+              {'source_of_mileage_observation': 'INITIAL READING', 'date_of_mileage_observation': '2007-06-29', 'mileage_observed': 0},
+              {'source_of_mileage_observation': 'TRADE', 'date_of_mileage_observation': '2023-06-28',
+               'mileage_observed': 305000, 'mileage_unit': 'kms'},
+              {'source_of_mileage_observation': 'TRADE', 'date_of_mileage_observation': '2023-06-28',
+               'mileage_observed': 305000, 'mileage_unit': 'kms'},
+              {'source_of_mileage_observation': 'THIS CHECK', 'date_of_mileage_observation': '2026-12-23', 'mileage_observed': 1}]}}
+    _db.session.add(CarReport(car_id=car.id, kind='history_check', status='ready', raw_response=json.dumps(
+        {'success': True, 'result': {'report_details': {'report_summary': {}, 'report_details': rd}}})))
+    _db.session.commit()
+    report = CarReport.query.one()
+    events = reports.history_timeline(report)
+    assert [(e['date'].year, e['what']) for e in events] == [
+        (2026, 'Changed owner'), (2025, 'Passed the commercial test (CVRT)'), (2023, 'Passed the NCT'),
+        (2023, 'Mileage recorded'), (2018, 'History checked'), (2013, 'Tax class changed'),
+        (2012, 'Advertised for sale'), (2007, 'First registered')]
+    page = admin.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
+    assert 'Timeline' in page and '€36,900, Carzone' in page and 'to Hackney' in page and '305,000 kms (trade)' in page
+    assert 'not the date each one bought the car' in page
+
+
+def test_register_details_sit_apart_from_your_own(admin, car, api):
+    car.color = 'Burgundy'
+    _db.session.commit()
+    api['answers'] = [Answer(IDENTITY)]
+    admin.post(f'/cars/{car.id}/reports/order/refresh')
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    yours, register = page.index('Your details'), page.index('From the register')
+    assert yours < page.index('Current Mileage') < register < page.index('>Owners<')
+    assert 'not something you entered' in page and '(you have Burgundy)' in page

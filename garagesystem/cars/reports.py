@@ -103,7 +103,8 @@ def _params(car, kind, mileage, annual_km):
             params['forecast_date'] = (date.today() + timedelta(days=365)).isoformat()
         return params
     if kind.key == 'history_check':
-        return {'vehicle_registration_mark': reg, 'current_mileage': mileage}
+        # Cartell takes this reading in miles and puts it on the car's record.
+        return {'vehicle_registration_mark': reg, 'current_mileage': round(mileage / MILES_TO_KM)}
     return {'vehicle_registration_mark': reg}
 
 
@@ -463,3 +464,56 @@ def register_sections(report):
         if rows:
             sections.append((heading, rows))
     return sections
+
+
+def history_timeline(report):
+    """The dated things a history check knows, newest first, as
+    [{'date', 'what', 'detail'}]: registration, owners, sales adverts, tax
+    class changes, tests, mileage readings and trade checks."""
+    details = (report.result.get('report_details') or {}).get('report_details') or {}
+    events = []
+
+    def add(when, what, detail=''):
+        try:
+            when = date.fromisoformat(str(when)[:10])
+        except ValueError:
+            return
+        if (when, what, detail) not in [(e['date'], e['what'], e['detail']) for e in events]:
+            events.append({'date': when, 'what': what, 'detail': detail})
+
+    def items(value):
+        return [i for i in value or [] if isinstance(i, dict)]
+
+    identity = details.get('vehicle_identity') or {}
+    add(identity.get('first_registration_date'), 'First registered')
+    if identity.get('first_registration_ireland_date') != identity.get('first_registration_date'):
+        add(identity.get('first_registration_ireland_date'), 'Registered in Ireland')
+    add(identity.get('last_sold_date'), 'Changed owner', 'the most recent sale on record')
+    irish = (details.get('import_export_data') or {}).get('irish_data') or {}
+    add(irish.get('imported_date'), 'Imported', str(irish.get('imported_from_country') or '').title())
+    add(irish.get('exported_date'), 'Exported', str(irish.get('exported_to_country') or '').title())
+    for owner in items(details.get('owner_history_items')):
+        add(owner.get('date_purchased'), 'New owner', str(owner.get('owner_type') or '').capitalize())
+    for change in items((details.get('tax_class_changes') or {}).get('tax_class_timeline')):
+        add(change.get('tax_class_change_date'), 'Tax class changed',
+            'to ' + str(change.get('vehicle_taxation_class') or '').capitalize())
+    for test in items((details.get('nct_details') or {}).get('nct_pass_dates_list')):
+        add(test.get('test_date'), 'Passed the NCT')
+    for test in items((details.get('cvrt_details') or {}).get('cvrt_timeline')):
+        add(test.get('cvrt_recorded_date'), 'Passed the commercial test (CVRT)')
+    for advert in items(details.get('previous_listings_list')):
+        price = advert.get('advertised_price')
+        add(advert.get('first_seen_date'), 'Advertised for sale',
+            ', '.join(x for x in (f'€{price:,}' if isinstance(price, (int, float)) else '',
+                                  str(advert.get('source') or '')) if x))
+    for reading in items((details.get('mileage') or {}).get('mileage_data_items')):
+        source = str(reading.get('source_of_mileage_observation') or '')
+        value = reading.get('mileage_observed')
+        if source.upper() in ('INITIAL READING', 'THIS CHECK') or not isinstance(value, (int, float)):
+            continue
+        add(reading.get('date_of_mileage_observation'), 'Mileage recorded',
+            f"{value:,} {reading.get('mileage_unit') or ''} ({source.lower()})".replace(' ()', ''))
+    for search in items(details.get('previous_searches_list')):
+        add(search.get('date_of_search'), 'History checked',
+            'by a ' + str(search.get('customer_type') or 'buyer').lower() + ' customer')
+    return sorted(events, key=lambda e: e['date'], reverse=True)
