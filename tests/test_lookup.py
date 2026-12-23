@@ -145,3 +145,15 @@ def test_no_provider_configured(app, member, monkeypatch):
 
 def test_old_lookup_endpoint_is_gone(client):
     assert client.get('/cars/lookup?plate=201D1').status_code == 404
+
+
+def test_fuel_type_from_lookup_wording():
+    from garagesystem.cars.utils import normalize_fuel_type
+    cases = {
+        'PETROL/ELECTRIC': 'Hybrid Petrol', 'Diesel/Electric': 'Hybrid Diesel', 'Petrol Hybrid': 'Hybrid Petrol',
+        'PETROL / PLUG-IN ELECTRIC HYBRID': 'Hybrid Petrol', 'Hybrid Electric': 'Hybrid Petrol',
+        'ELECTRIC': 'Electric', 'Electricity': 'Electric', 'e': 'Electric',
+        'PETROL': 'Petrol', 'Diesel': 'Diesel', 'LPG': 'Other', '': '', None: '',
+    }
+    for raw, expected in cases.items():
+        assert normalize_fuel_type(raw) == expected, raw
