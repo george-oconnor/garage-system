@@ -1,0 +1,402 @@
+"""Paid reports on a car, bought one at a time from One Auto API.
+
+Each kind is one of the provider's services. Ordering one calls the provider,
+keeps the answer as a CarReport, and from then on the report is read from
+there. Some reports can also be put to work: the manufacturer's schedule
+becomes schedule items, the dealer history becomes events.
+
+Until the site takes payments only administrators can order, and the whole
+site has a daily spending cap, because every order is real money.
+"""
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+import requests
+from flask import current_app
+from sqlalchemy import func
+
+from garagesystem import db
+from garagesystem.models import CarReport, MaintenanceSchedule, ServiceEvent
+
+MILES_TO_KM = 1.609344
+
+
+@dataclass(frozen=True)
+class Kind:
+    key: str
+    name: str
+    blurb: str
+    cost_cents: int            # the provider's price to us, from the account's plan
+    path: str
+    needs: str                 # 'reg' or 'vin': what the provider is asked by
+    needs_mileage: bool = False
+
+
+KINDS = {k.key: k for k in (
+    Kind('refresh', 'Refresh car details',
+         'Fetch the car again from the register: colour, NCT due date, owners, import status, power and CO₂.',
+         18, '/cartell/vehicleidentity/', 'reg'),
+    Kind('valuation', 'Valuation',
+         'What the car is worth today at its current mileage, to buy from a dealer and to trade in.',
+         84, '/brego/ireland/valuationfromvrm/v2', 'reg', True),
+    Kind('forecast', 'Valuation with forecast',
+         "Today's value and what it is expected to be worth in a year, at the rate you drive.",
+         114, '/brego/ireland/currentandfuturevaluationsfromvrm/v2', 'reg', True),
+    Kind('schedule', "Manufacturer's service schedule",
+         'What the maker says to service and when, with the jobs and parts for each. Can be added to the '
+         "car's schedule.",
+         210, '/oneauto/oeserviceschedulefromvin/v2', 'vin'),
+    Kind('dealer_history', 'Dealer service history',
+         "Services recorded on the manufacturer's system by main dealers. Can be added to the car's events.",
+         300, '/oneauto/oeservicehistoryfromvin/v2', 'vin'),
+    Kind('build_sheet', 'Factory build sheet',
+         'How the car left the factory: paint, trim, engine and every option fitted.',
+         195, '/oneauto/oebuildsheeteuropefromvin/v2', 'vin'),
+    Kind('history_check', 'History check',
+         'Cartell history check: outstanding finance, write-offs, mileage readings, owners, NCT and tax history.',
+         1440, '/cartell/vehiclehistorycheck/', 'reg', True),
+)}
+
+
+def configured():
+    return bool(current_app.config.get('CAR_REPORTS_ENABLED')) and bool(current_app.config.get('ONEAUTOAPI_API_KEY'))
+
+
+def can_order(user):
+    """Only administrators, until there is a way to pay."""
+    return configured() and bool(getattr(user, 'is_admin', False))
+
+
+def spent_today_cents():
+    midnight = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    return db.session.query(func.coalesce(func.sum(CarReport.cost_cents), 0)).filter(
+        CarReport.date_added >= midnight).scalar() or 0
+
+
+def cap_cents():
+    return int(round(float(current_app.config.get('CAR_REPORTS_DAILY_CAP_EUR', 20)) * 100))
+
+
+def missing_for(car, kind):
+    """What stops this kind being ordered for this car, in words, or None."""
+    if kind.needs == 'vin' and not (car.vin or '').strip():
+        return "This needs the car's VIN. Add it on the car's edit page."
+    if kind.needs_mileage and not car.latest_mileage:
+        return 'This needs a mileage reading. Log the current mileage first.'
+    return None
+
+
+def latest(car, key):
+    """The newest report of this kind that has an answer."""
+    return next((r for r in car.reports if r.kind == key and r.status == 'ready'), None)
+
+
+def _params(car, kind, mileage, annual_km):
+    reg = (car.registration or '').upper().replace('-', '').replace(' ', '')
+    if kind.needs == 'vin':
+        return {'vehicle_identification_number': car.vin.strip().upper()}
+    if kind.key in ('valuation', 'forecast'):
+        params = {'vehicle_registration_mark': reg, 'current_kms': mileage}
+        if kind.key == 'forecast':
+            params['kms_per_annum'] = int(annual_km or 15000)
+            params['forecast_date'] = (date.today() + timedelta(days=365)).isoformat()
+        return params
+    if kind.key == 'history_check':
+        return {'vehicle_registration_mark': reg, 'current_mileage': mileage}
+    return {'vehicle_registration_mark': reg}
+
+
+def _call(kind, params, waits=(2, 3, 4)):
+    """Ask the provider. Returns (status, raw_text, error). Some services
+    answer 202 while they prepare the report and want asking again."""
+    base = (current_app.config.get('ONEAUTOAPI_BASE_URL') or 'https://api.oneautoapi.com').rstrip('/')
+    headers = {'x-api-key': current_app.config.get('ONEAUTOAPI_API_KEY', '')}
+    response = None
+    started = time.monotonic()
+    try:
+        for wait in (0,) + tuple(waits):
+            # The whole order has to fit inside one web request.
+            if response is not None and time.monotonic() - started + wait > 14:
+                break
+            if wait:
+                time.sleep(wait)
+            response = requests.get(base + kind.path, params=params, headers=headers, timeout=12)
+            if response.status_code != 202:
+                break
+    except requests.exceptions.RequestException as exc:
+        current_app.logger.warning(f'oneauto report {kind.key}: {type(exc).__name__}')
+        return 'failed', None, 'One Auto API could not be reached. Try again in a moment.'
+    if response.status_code == 202:
+        return 'pending', response.text, None
+    if response.status_code == 204:
+        return 'failed', None, 'The provider has nothing on record for this car'
+    if kind.key == 'schedule':
+        response_text = compact_schedule(response.text)
+    else:
+        response_text = response.text
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    result = body.get('result') if isinstance(body, dict) else None
+    if response.status_code in (200, 206) and isinstance(result, dict) and body.get('success') is not False:
+        # The history check can come back "accepted" with nothing in it yet.
+        details = result.get('report_details')
+        if kind.key == 'history_check' and not (isinstance(details, dict) and details.get('report_details')):
+            return 'pending', response_text, None
+        return 'ready', response_text, None
+    detail = str(body.get('error') or '')[:200] if isinstance(body, dict) else ''
+    current_app.logger.warning(f'oneauto report {kind.key}: HTTP {response.status_code}: {detail}')
+    return 'failed', response_text, detail or f'One Auto API returned HTTP {response.status_code}'
+
+
+def order(car, kind, user, annual_km=None):
+    """Buy a report. Returns (report, error): report is None when nothing was
+    asked of the provider."""
+    if not can_order(user):
+        return None, 'Reports are not available on this account yet.'
+    problem = missing_for(car, kind)
+    if problem:
+        return None, problem
+    if spent_today_cents() + kind.cost_cents > cap_cents():
+        return None, "Today's spending limit for reports has been reached. Try again tomorrow."
+    mileage = car.latest_mileage if kind.needs_mileage else None
+    status, raw, error = _call(kind, _params(car, kind, mileage, annual_km))
+    report = CarReport(car_id=car.id, user_id=user.id, kind=kind.key, status=status, mileage=mileage,
+                       raw_response=raw, error=error,
+                       # A failure is recorded at no cost; the provider's bill is the last word.
+                       cost_cents=0 if status == 'failed' else kind.cost_cents)
+    db.session.add(report)
+    if status == 'ready' and kind.key == 'refresh':
+        apply_refresh(car, report)
+    db.session.commit()
+    return report, error
+
+
+def check_again(report, annual_km=None):
+    """Ask once more for a report the provider was still preparing. Not
+    charged again here: it is the same order."""
+    kind = KINDS[report.kind]
+    status, raw, error = _call(kind, _params(report.car, kind, report.mileage, annual_km), waits=(3,))
+    if status != 'pending':
+        report.status, report.error = status, error
+        report.raw_response = raw or report.raw_response
+        if status == 'failed':
+            report.cost_cents = 0
+        db.session.commit()
+    return report
+
+
+# ── Putting a report to work ───────────────────────────────────────────────
+
+def apply_refresh(car, report):
+    """Keep the fresh answer on the car, which is where its facts, NCT date
+    and tax estimate are read from, and fill in anything the car is missing.
+    What the owner typed is never overwritten."""
+    result = report.result
+    if not (result.get('manufacturer_desc') or result.get('model_desc')):
+        report.status, report.error, report.cost_cents = 'failed', 'The register has no car with this registration.', 0
+        return
+    car.lookup_data = report.raw_response
+    fill = {
+        'color': str(result.get('colour') or '').title(),
+        'vin': str(result.get('vehicle_identification_number') or '').upper(),
+        'transmission': str(result.get('transmission_desc') or '').title(),
+        'variant': str(result.get('derivative_desc') or ''),
+    }
+    for field, value in fill.items():
+        if value and not (getattr(car, field) or '').strip():
+            setattr(car, field, value[:getattr(type(car), field).type.length])
+
+
+def compact_schedule(raw):
+    """The provider's schedule runs to over a megabyte, nearly all of it
+    every aftermarket brand's version of each part with its dimensions. Keep
+    the schedule, the jobs, and a few part numbers per part."""
+    import json
+    try:
+        body = json.loads(raw)
+        result = body['result']
+    except (ValueError, KeyError, TypeError):
+        return raw
+    for group in ('normal_services', 'extra_services'):
+        for service in result.get(group) or []:
+            if not isinstance(service, dict):
+                continue
+            service['service_tasks'] = [
+                {'task_description': t.get('task_description'), 'task_action': t.get('task_action')}
+                for t in service.get('service_tasks') or [] if isinstance(t, dict)]
+            parts = {}
+            for part in service.get('service_parts') or []:
+                if not isinstance(part, dict) or not part.get('part_desc'):
+                    continue
+                kept = parts.setdefault(part['part_desc'], {'part_desc': part['part_desc'],
+                                                            'oe_part_number': None, 'brands': []})
+                kept['oe_part_number'] = kept['oe_part_number'] or part.get('oe_part_number')
+                label = ' '.join(str(x) for x in (part.get('supplier_desc'), part.get('part_number')) if x)
+                if label and label not in kept['brands'] and len(kept['brands']) < 5:
+                    kept['brands'].append(label)
+            service['service_parts'] = list(parts.values())
+    return json.dumps(body, separators=(',', ':'))
+
+
+def schedule_rows(report):
+    """The schedule as rows for the page: the regular services, then the
+    extra items. `tasks_new` is False when a row's checklist repeats the
+    row above, so the page need not print it twenty times."""
+    result = report.result
+    rows = []
+    for regular, services in ((True, result.get('normal_services')), (False, result.get('extra_services'))):
+        previous = None
+        for s in services or []:
+            if not isinstance(s, dict):
+                continue
+            tasks = [t for t in s.get('service_tasks') or [] if isinstance(t, dict)]
+            parts = [p for p in s.get('service_parts') or [] if isinstance(p, dict) and p.get('part_desc')]
+            signature = [(t.get('task_action'), t.get('task_description')) for t in tasks]
+            name = str(s.get('service_description') or '').strip()
+            if not name and tasks:
+                name = '; '.join(f"{t.get('task_action') or ''} {t.get('task_description') or ''}".strip()
+                                 for t in tasks[:3])
+            rows.append({
+                'regular': regular,
+                'name': name,
+                'interval': str(s.get('service_interval_desc') or '').strip(),
+                'km': s.get('service_kms') if isinstance(s.get('service_kms'), int) else None,
+                'months': s.get('service_months') if isinstance(s.get('service_months'), int) else None,
+                'hours': s.get('service_time_hours'),
+                'tasks': tasks, 'tasks_new': signature != previous,
+                'parts': parts,
+            })
+            previous = signature
+    return rows
+
+
+def schedule_items(report):
+    """What the schedule means as recurring items: (service interval, [items]).
+
+    The provider lists the regular services as a timeline (30,000 km,
+    60,000 km, ...). The shortest is the regular service. A part that isn't
+    changed at that one but turns up later (an air filter every second
+    service) becomes its own item, at the distance it first appears. The
+    extra services become items too, one per part where parts are named."""
+    rows = [r for r in schedule_rows(report) if r['km'] or r['months']]
+    regular = sorted((r for r in rows if r['regular']), key=lambda r: (r['km'] or 10**9, r['months'] or 999))
+    service = (regular[0]['km'], regular[0]['months']) if regular else None
+    items, seen = [], set()
+
+    def add(name, row):
+        name = (name or '').strip()[:100]
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            items.append({'name': name, 'km': row['km'], 'months': row['months'], 'interval': row['interval']})
+
+    if regular:
+        base = {p['part_desc'] for p in regular[0]['parts']}
+        for row in regular[1:]:
+            for part in row['parts']:
+                if part['part_desc'] not in base:
+                    add(part['part_desc'], row)
+    for row in sorted((r for r in rows if not r['regular']), key=lambda r: (r['km'] or 10**9, r['months'] or 999)):
+        names = [p['part_desc'] for p in row['parts']] or [row['name']]
+        for name in names:
+            add(name, row)
+    return service, items
+
+
+def import_schedule(car, report):
+    """Add the maker's items to the car's schedule and set the regular
+    service to the maker's interval. Items already there by name are left
+    alone. Returns (items added, whether the service interval changed)."""
+    service_interval, items = schedule_items(report)
+    have = {i.name.strip().lower() for i in car.schedule_items}
+    added = 0
+    for item in items:
+        if item['name'].lower() in have:
+            continue
+        db.session.add(MaintenanceSchedule(car_id=car.id, name=item['name'], interval_km=item['km'],
+                                           interval_months=item['months'],
+                                           notes=f"From the manufacturer's schedule: {item['interval']}"[:300]))
+        have.add(item['name'].lower())
+        added += 1
+    changed = False
+    service = car.service_item
+    if service_interval and service is not None:
+        if (service.interval_km, service.interval_months) != service_interval:
+            service.interval_km, service.interval_months = service_interval
+            changed = True
+    db.session.commit()
+    return added, changed
+
+
+def history_rows(report):
+    rows = []
+    for e in report.result.get('service_events') or []:
+        if not isinstance(e, dict):
+            continue
+        try:
+            when = date.fromisoformat(str(e.get('date_of_service_event'))[:10])
+        except ValueError:
+            continue
+        mileage = e.get('mileage_observed') if isinstance(e.get('mileage_observed'), int) else None
+        if mileage and str(e.get('mileage_unit') or '').lower().startswith('mi'):
+            mileage = round(mileage * MILES_TO_KM)
+        items = [str(i.get('item_description') or '').strip() for i in e.get('service_items') or []
+                 if isinstance(i, dict) and i.get('item_description')]
+        provider = str(e.get('service_provider') or '').strip()
+        name, _, address = provider.partition(',')
+        rows.append({'date': when, 'mileage': mileage, 'items': items,
+                     'garage': name.strip(), 'address': address.strip()})
+    return sorted(rows, key=lambda r: r['date'])
+
+
+def import_history(car, report):
+    """Add the dealer's visits as service events. A date that already has a
+    service on it is skipped, so importing twice adds nothing. Returns the
+    number added."""
+    taken = {e.date for e in car.service_events if e.event_type == 'Service'}
+    added = 0
+    for row in history_rows(report):
+        if row['date'] in taken:
+            continue
+        db.session.add(ServiceEvent(
+            car_id=car.id, title='Dealer service', event_type='Service', date=row['date'],
+            mileage_at_event=row['mileage'], provider_type='ThirdParty',
+            garage_name=row['garage'][:200] or None, garage_address=row['address'][:300] or None,
+            notes=('From the manufacturer\'s dealer service record.\n' + '\n'.join(f'- {i}' for i in row['items'])).strip(),
+        ))
+        taken.add(row['date'])
+        added += 1
+    db.session.commit()
+    return added
+
+
+def valuation_figures(report):
+    """{'now': {...}, 'future': {...} or None} with the six euro figures each."""
+    result = report.result
+    keys = ('retail_low_valuation', 'retail_average_valuation', 'retail_high_valuation',
+            'trade_low_valuation', 'trade_average_valuation', 'trade_high_valuation')
+
+    def figures(source):
+        if not isinstance(source, dict) or not isinstance(source.get('retail_average_valuation'), (int, float)):
+            return None
+        out = {k.replace('_valuation', ''): source.get(k) for k in keys}
+        out['mileage'] = source.get('current_mileage')
+        out['version'] = source.get('version')
+        return out
+
+    series = [f for f in (figures(v) for v in result.get('valuations') or []) if f]
+    if series:
+        return {'now': series[0], 'future': series[-1] if len(series) > 1 else None}
+    return {'now': figures(result), 'future': None}
+
+
+def latest_value(car):
+    """(report, figures) of the newest valuation of either kind, or (None, None)."""
+    for report in car.reports:
+        if report.status == 'ready' and report.kind in ('valuation', 'forecast'):
+            figures = valuation_figures(report)['now']
+            if figures:
+                return report, figures
+    return None, None

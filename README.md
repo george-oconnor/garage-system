@@ -52,6 +52,8 @@ database at `instance/garage.db` and a development secret key.
 | `VEHICLE_LOOKUP_PROVIDER` | `regcheck` (default), `oneauto` or `vehicledataglobal` |
 | `ONEAUTOAPI_API_KEY` | One Auto API key, for the `oneauto` provider (adds colour and NCT due date) |
 | `ONEAUTOAPI_BASE_URL` | Defaults to the live API; `https://sandbox.oneautoapi.com` is free and always returns the same made-up car |
+| `CAR_REPORTS_ENABLED` | `true` by default. Paid reports on a car (valuation, service schedule, dealer history, build sheet, history check) bought one at a time from One Auto API. Only administrators can order until the site takes payments |
+| `CAR_REPORTS_DAILY_CAP_EUR` | The most the whole site may spend on reports in a day. Default 20 |
 | `VEHICLEDATAGLOBAL_API_KEY`, `_ENDPOINT`, `_PACKAGE` | VehicleDataGlobal lookup (optional) |
 | `REGISTRATION_OPEN` | `true` to let the public sign up. Off by default; see **Accounts and sign-up** |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile bot check on the sign-up form |

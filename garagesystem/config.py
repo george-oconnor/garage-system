@@ -81,6 +81,12 @@ class Config:
     # Point ONEAUTOAPI_BASE_URL at https://sandbox.oneautoapi.com to try it for
     # free; the sandbox answers every registration with the same made-up car.
     ONEAUTOAPI_API_KEY = _config.get('ONEAUTOAPI_API_KEY') or ''
+    # Paid reports on a car (valuation, service schedule, history check...),
+    # bought one at a time from One Auto API. Until the site takes payments
+    # only administrators can order them. The cap is on what the whole site
+    # may spend with the provider in one day.
+    CAR_REPORTS_ENABLED = bool(_config.get('CAR_REPORTS_ENABLED', True))
+    CAR_REPORTS_DAILY_CAP_EUR = float(_config.get('CAR_REPORTS_DAILY_CAP_EUR', 20))
     ONEAUTOAPI_BASE_URL = _config.get('ONEAUTOAPI_BASE_URL') or 'https://api.oneautoapi.com'
 
     # Paid lookups each account may make in any 30 days (administrators aren't

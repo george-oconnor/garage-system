@@ -1,9 +1,10 @@
-from flask import Blueprint, render_template, redirect, url_for, flash, session
+from flask import Blueprint, render_template, redirect, url_for, flash, session, abort, request
 from flask_login import login_required, current_user
 from datetime import datetime, date
 
 from garagesystem import db, uploads
-from garagesystem.models import Car, MileageLog, MaintenanceSchedule
+from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
+from garagesystem.cars import reports
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
@@ -202,6 +203,9 @@ def view_car(car_id):
         'cars/view_car.html', title=str(car), car=car, mileage_form=mileage_form,
         event_mileages=event_mileages, insights=insights, facts=facts,
         tax_estimate=motor_tax_estimate(car, facts), tax_rates_as_of=RATES_AS_OF,
+        report_kinds=reports.KINDS.values() if reports.can_order(current_user) else (),
+        report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
+        reports_pending=[r for r in car.reports if r.status == 'pending'],
         schedule=schedule, schedule_form=ScheduleForm(prefix='sched'),
         presets=[p for p in SCHEDULE_PRESETS if p[0].lower() not in have],
         fuel_form=FuelLogForm(), open_tasks=sort_open_tasks(car.open_tasks, task_urgencies),
@@ -319,3 +323,83 @@ def delete_mileage(car_id, log_id):
     db.session.commit()
     flash('Mileage log entry deleted.', 'success')
     return redirect(url_for('cars.view_car', car_id=car_id))
+
+
+# ── Paid reports ───────────────────────────────────────────────────────────
+
+def _report_or_404(car, report_id):
+    report = CarReport.query.filter_by(id=report_id, car_id=car.id).first()
+    if report is None:
+        abort(404)
+    return report
+
+
+@cars.route('/cars/<int:car_id>/reports/order/<kind>', methods=['GET', 'POST'])
+@login_required
+def order_report(car_id, kind):
+    """A page saying what the report is and what it costs; the button on it
+    is what spends the money."""
+    car = get_car_or_404(car_id)
+    kind = reports.KINDS.get(kind)
+    if kind is None or not reports.can_order(current_user):
+        abort(404)
+    problem = reports.missing_for(car, kind)
+    if request.method == 'POST' and not problem:
+        annual_km = compute_car_insights(car).get('annual_mileage')
+        report, error = reports.order(car, kind, current_user, annual_km=annual_km)
+        if report is None:
+            flash(error, 'danger')
+            return redirect(url_for('cars.view_car', car_id=car.id))
+        if report.status == 'failed':
+            flash(f'{kind.name} could not be fetched: {report.error}', 'danger')
+            return redirect(url_for('cars.view_car', car_id=car.id))
+        if kind.key == 'refresh':
+            flash('Car details refreshed from the register.', 'success')
+            return redirect(url_for('cars.view_car', car_id=car.id))
+        return redirect(url_for('cars.view_report', car_id=car.id, report_id=report.id))
+    return render_template('cars/report_order.html', title=kind.name, car=car, kind=kind, problem=problem,
+                           previous=reports.latest(car, kind.key))
+
+
+@cars.route('/cars/<int:car_id>/reports/<int:report_id>')
+@login_required
+def view_report(car_id, report_id):
+    car = get_car_or_404(car_id)
+    report = _report_or_404(car, report_id)
+    kind = reports.KINDS.get(report.kind)
+    if kind is None:
+        abort(404)
+    if report.status == 'pending' and reports.can_order(current_user):
+        reports.check_again(report)
+    return render_template(
+        'cars/report.html', title=f'{kind.name}: {car}', car=car, report=report, kind=kind,
+        result=report.result,
+        value=reports.valuation_figures(report) if report.kind in ('valuation', 'forecast') else None,
+        schedule=reports.schedule_rows(report) if report.kind == 'schedule' else None,
+        visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
+        check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,
+    )
+
+
+@cars.route('/cars/<int:car_id>/reports/<int:report_id>/use', methods=['POST'])
+@login_required
+def use_report(car_id, report_id):
+    """Add a schedule report's items to the car's schedule, or a dealer
+    history's visits to its events."""
+    car = get_car_or_404(car_id)
+    report = _report_or_404(car, report_id)
+    if report.status != 'ready':
+        abort(404)
+    if report.kind == 'schedule':
+        added, changed = reports.import_schedule(car, report)
+        said = [f'{added} item(s) added to the schedule' if added else 'No new schedule items to add']
+        if changed:
+            said.append("the regular service now follows the manufacturer's interval")
+        flash(', and '.join(said) + '.', 'success')
+    elif report.kind == 'dealer_history':
+        added = reports.import_history(car, report)
+        flash(f'{added} dealer service(s) added to the events.' if added
+              else 'Nothing to add: those dates already have a service.', 'success' if added else 'info')
+    else:
+        abort(404)
+    return redirect(url_for('cars.view_car', car_id=car.id))
