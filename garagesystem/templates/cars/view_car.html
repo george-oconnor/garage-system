@@ -176,6 +176,9 @@
                         {% if facts.co2_gkm is defined %}
                         <tr><th class="ps-3 text-muted">CO₂</th><td>{{ facts.co2_gkm }} g/km</td></tr>
                         {% endif %}
+                        {% if report_latest and report_latest.refresh %}
+                        <tr><td colspan="2" class="ps-3 small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything the register says</a></td></tr>
+                        {% endif %}
                         <tr><th class="ps-3 text-muted">Events</th><td>{{ car.event_count }}</td></tr>
                         <tr><th class="ps-3 text-muted">Total Spend</th><td><strong>€{{ '%.2f'|format(car.total_service_spend) }}</strong></td></tr>
                         <tr><th class="ps-3 text-muted">Added</th><td class="text-muted small">{{ car.date_added.strftime('%d/%m/%Y') }}</td></tr>
@@ -204,7 +207,7 @@
                 {% set last = report_latest[kind.key] %}
                 <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
                     <div class="small">
-                        {% if last and kind.key != 'refresh' %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ kind.name }}</a>
+                        {% if last %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ kind.name }}</a>
                         {% else %}{{ kind.name }}{% endif %}
                         {% if last %}<span class="text-muted d-block">{{ last.date_added.strftime('%d/%m/%Y') }}</span>{% endif %}
                     </div>
@@ -212,7 +215,7 @@
                 </li>
                 {% endfor %}
                 {% if not report_kinds %}
-                {% for kind_key, last in report_latest.items() if last and kind_key != 'refresh' %}
+                {% for kind_key, last in report_latest.items() if last %}
                 <li class="list-group-item small"><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=last.id) }}">{{ last.kind | replace('_', ' ') | capitalize }}</a>
                     <span class="text-muted">{{ last.date_added.strftime('%d/%m/%Y') }}</span></li>
                 {% endfor %}

@@ -10,7 +10,7 @@
             {% if kind.needs_mileage and car.latest_mileage %}
             <p class="small text-muted">It will be asked for at the car's latest mileage, {{ '{:,}'.format(car.latest_mileage) }} km.</p>
             {% endif %}
-            {% if previous and kind.key != 'refresh' %}
+            {% if previous %}
             <p class="small">You already have one from {{ previous.date_added.strftime('%d/%m/%Y') }}:
                 <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=previous.id) }}">read it again for free</a>.</p>
             {% endif %}

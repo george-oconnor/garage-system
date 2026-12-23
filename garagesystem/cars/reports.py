@@ -400,3 +400,66 @@ def latest_value(car):
             if figures:
                 return report, figures
     return None, None
+
+
+# What the register's answer holds, in the order the page shows it:
+# (heading, [(label, field, kind)]). kind: text, date, yesno, or a unit.
+REGISTER_FIELDS = (
+    ('The car', (
+        ('Make', 'manufacturer_desc', 'text'), ('Model', 'model_desc', 'text'), ('Version', 'derivative_desc', 'text'),
+        ('Body', 'body_type_desc', 'text'), ('Category', 'vehicle_category', 'text'), ('Colour', 'colour', 'text'),
+        ('Year built', 'manufactured_year', 'plain'), ('Doors', 'number_doors', 'plain'),
+        ('Seats', 'number_seats', 'plain'), ('Windows', 'number_windows', 'plain'),
+        ('Steering', 'drive_side', 'plain'), ('Country of origin', 'country_of_origin', 'text'),
+    )),
+    ('Engine and running gear', (
+        ('Fuel', 'fuel_type_desc', 'text'), ('Engine size', 'engine_capacity_cc', 'cc'),
+        ('Power', 'power_bhp', 'bhp'), ('Power (kW)', 'power_kw', 'kW'), ('Power as registered', 'power_desc', 'plain'),
+        ('CO₂', 'co2_gkm', 'g/km'), ('Gearbox', 'transmission_desc', 'text'), ('Gears', 'number_gears', 'plain'),
+        ('Drive', 'drivetrain_desc', 'plain'), ('Kerb weight', 'min_kerbweight_kg', 'kg'),
+        ('Gross weight', 'gross_vehicleweight_kg', 'kg'),
+    )),
+    ('Registration and ownership', (
+        ('Registration', 'vehicle_registration_mark', 'plain'), ('First registered', 'first_registration_date', 'date'),
+        ('First registered in Ireland', 'first_registration_ireland_date', 'date'),
+        ('Owners', 'number_owners', 'plain'), ('Last sold', 'last_sold_date', 'date'),
+        ('Imported', 'is_imported', 'yesno'), ('Imported on', 'imported_date', 'date'),
+        ('Exported', 'is_exported', 'yesno'), ('Exported on', 'exported_date', 'date'),
+    )),
+    ('Test and tax', (
+        ('NCT due', 'nct_due_date', 'date'), ('Tax class', 'vehicle_tax_type', 'plain'),
+    )),
+    ('Identity numbers', (
+        ('VIN', 'vehicle_identification_number', 'upper'), ('Engine number', 'engine_number', 'upper'),
+    )),
+)
+
+
+def register_sections(report):
+    """Everything the register said, as [(heading, [(label, value)])] with
+    values ready to print. A field the register left empty is left out."""
+    result = report.result
+    sections = []
+    for heading, fields in REGISTER_FIELDS:
+        rows = []
+        for label, field, kind in fields:
+            value = result.get(field)
+            if value is None or value == '':
+                continue
+            if kind == 'yesno':
+                value = 'Yes' if value is True else ('No' if value is False else str(value))
+            elif kind == 'date':
+                try:
+                    value = date.fromisoformat(str(value)[:10]).strftime('%d/%m/%Y')
+                except ValueError:
+                    value = str(value)
+            elif kind == 'text':
+                value = str(value).title() if str(value).isupper() else str(value)
+            elif kind == 'upper':
+                value = str(value).upper()
+            elif kind != 'plain':
+                value = f'{value:,} {kind}' if isinstance(value, (int, float)) and kind != 'cc' else f'{value} {kind}'
+            rows.append((label, value))
+        if rows:
+            sections.append((heading, rows))
+    return sections

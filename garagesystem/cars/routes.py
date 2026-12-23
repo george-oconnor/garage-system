@@ -355,7 +355,6 @@ def order_report(car_id, kind):
             return redirect(url_for('cars.view_car', car_id=car.id))
         if kind.key == 'refresh':
             flash('Car details refreshed from the register.', 'success')
-            return redirect(url_for('cars.view_car', car_id=car.id))
         return redirect(url_for('cars.view_report', car_id=car.id, report_id=report.id))
     return render_template('cars/report_order.html', title=kind.name, car=car, kind=kind, problem=problem,
                            previous=reports.latest(car, kind.key))
@@ -378,6 +377,7 @@ def view_report(car_id, report_id):
         schedule=reports.schedule_rows(report) if report.kind == 'schedule' else None,
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,
+        register=reports.register_sections(report) if report.kind == 'refresh' else None,
     )
 
 
