@@ -1,0 +1,49 @@
+{% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{% block content %}
+<div class="cp">
+<section class="cp-band">
+    <a class="cp-back" href="{{ url_for('cars.cars_list') }}"><i class="bi bi-arrow-left me-1"></i>Your Garage</a>
+    <h1>Needs Attention</h1>
+    <p class="cp-band-sub">{% if total %}{{ total }} thing{{ '' if total == 1 else 's' }} across {{ garage | length }} car{{ '' if garage | length == 1 else 's' }}{% else %}Nothing is overdue or due soon{% endif %}</p>
+</section>
+
+{% if garage %}
+<div class="cp-grid">
+    {% for g in garage %}
+    {% set car = g.car %}
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head">
+            <div>
+                <h2><a class="gp-link" href="{{ url_for('cars.view_car', car_id=car.id) }}">{{ nice(car.make) }} {{ nice(car.model) }}</a></h2>
+                <span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span>
+            </div>
+            <span class="cp-pill cp-pill-amber">{{ g.attention }} to sort</span>
+        </div>
+        {% for t in g.due %}
+        {% set service = t.label == 'Next service' %}
+        <div class="cp-row">
+            <div class="d-flex align-items-center gap-3 cp-row-main">
+                <i class="at-dot at-{{ t.tone }}"></i>
+                <div class="cp-row-main">
+                    {% set counting = service and t.tone == 'soon' %}
+                    <p class="cp-title">{{ 'Service' if service else t.label }} <span class="cp-pill cp-pill-{{ 'red' if t.tone == 'bad' else 'amber' }}">{{ 'Due soon' if counting else t.big }}</span></p>
+                    {% if counting %}<p class="cp-meta">{{ t.big }} left{% if t.sub %} · {{ t.sub }}{% endif %}</p>
+                    {% elif t.sub %}<p class="cp-meta">{{ t.sub }}</p>{% endif %}
+                </div>
+            </div>
+            {% if service %}<a class="cp-go" href="{{ url_for('cars.view_car', car_id=car.id) }}#schedule">Schedule</a>
+            {% else %}<a class="cp-go" href="{{ url_for('events.add_event', car_id=car.id) }}">Log it</a>{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="cp-card cp-pad text-center">
+    <p class="cp-title mb-1">All clear</p>
+    <p class="cp-meta mb-0">No test, tax, service or insurance is overdue or due in the next 30 days.</p>
+</div>
+{% endif %}
+</div>
+{% endblock content %}

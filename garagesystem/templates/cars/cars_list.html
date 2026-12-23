@@ -17,11 +17,14 @@
 {% if cars %}
 <div class="cp-tiles">
     <div class="cp-tile"><span class="cp-label">Cars</span><span class="cp-big">{{ cars | length }}</span></div>
-    <div class="cp-tile cp-tone-{{ 'soon' if totals.attention else 'ok' }}"><span class="cp-label">Needs attention</span>
-        <span class="cp-big">{{ totals.attention or 'Nothing' }}</span>
-        <span class="cp-sub">{{ 'tests, tax, services or insurance due' if totals.attention else 'Nothing is due soon' }}</span></div>
-    <div class="cp-tile"><span class="cp-label">Jobs to do</span><span class="cp-big">{{ totals.jobs }}</span>
-        <a class="cp-sub" href="{{ url_for('board.view_board') }}">Open the whiteboard</a></div>
+    <div class="cp-tile cp-tile-go">
+        <div><span class="cp-label">Needs attention</span><span class="cp-big">{{ totals.attention or 'Nothing' }}</span></div>
+        {% if totals.attention %}<a class="cp-go" href="{{ url_for('cars.attention') }}" aria-label="See what needs attention">View<i class="bi bi-arrow-right ms-1"></i></a>{% endif %}
+    </div>
+    <div class="cp-tile cp-tile-go">
+        <div><span class="cp-label">Jobs to do</span><span class="cp-big">{{ totals.jobs }}</span></div>
+        <a class="cp-go" href="{{ url_for('board.view_board') }}" aria-label="Open the whiteboard">View<i class="bi bi-arrow-right ms-1"></i></a>
+    </div>
     <div class="cp-tile"><span class="cp-label">Spent on them</span><span class="cp-big">€{{ '{:,.0f}'.format(totals.spent) }}</span></div>
 </div>
 
