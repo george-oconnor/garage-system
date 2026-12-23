@@ -227,7 +227,6 @@
 }
 
 body {
-    padding-bottom: 40px;
     background-color: #f4f6f9;
     min-height: 100vh;
     display: flex;
