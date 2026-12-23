@@ -1,6 +1,4 @@
 /* The car page: a navy top band, four status tiles, then tabs. */
-/* It uses the whole screen; the menu bar lines up with it. */
-.cp-wide, .navbar > .cp-wide { padding-left: clamp(12px, 2.5vw, 40px) !important; padding-right: clamp(12px, 2.5vw, 40px) !important; }
 .cp { --cp-navy: #002041; --cp-sky: #1c91d4; --cp-ink: #0b1f33; --cp-mute: #56677a; --cp-line: #e6ebf1; color: var(--cp-ink); }
 .cp-num, .cp h1, .cp h2 { font-family: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif; }
 .cp h2 { font-size: 1.25rem; font-weight: 700; margin: 0; }
@@ -143,3 +141,33 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
 .cp-scale-key li strong { font-weight: 600; }
 .cp-scale-key i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .cp-scale-key li.cp-scale-on, .cp-scale-key li.cp-scale-on strong { font-weight: 700; }
+
+/* ---------- Your garage: the band, four totals, then a card for each car ---------- */
+.gp-hero h1 { margin: 4px 0 10px; }
+.gp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 24px; }
+.gp-car { position: relative; display: flex; flex-direction: column; max-width: 680px; transition: transform .15s ease, box-shadow .15s ease; }
+.gp-car:hover { transform: translateY(-3px); box-shadow: 0 2px 4px rgba(0, 32, 65, .08), 0 16px 36px rgba(0, 32, 65, .14); }
+.gp-photo { position: relative; aspect-ratio: 16 / 9; background: linear-gradient(135deg, #dfe7ef, #c9d5e2); display: flex; align-items: center;
+    justify-content: center; color: #8fa1b5; font-size: 3rem; }
+.gp-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gp-plate { position: absolute; left: 16px; bottom: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.gp-body { display: flex; flex-direction: column; gap: 16px; flex: 1; }
+.gp-link { color: var(--cp-ink); }
+.gp-link::after { content: ""; position: absolute; inset: 0; }   /* the whole card opens the car */
+.gp-status { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+.gp-status li { display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; align-items: center; }
+.gp-status i { width: 10px; height: 10px; border-radius: 50%; background: var(--cp-sky); }
+.gp-status span { font-size: .75rem; letter-spacing: .05em; text-transform: uppercase; color: var(--cp-mute); font-weight: 600; }
+.gp-status strong { grid-column: 2; font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.0625rem; line-height: 1.2; }
+.gp-status .cp-tone-ok i { background: #1f8a55; }
+.gp-status .cp-tone-soon i { background: #d97706; }
+.gp-status .cp-tone-soon strong { color: #9a4a06; }
+.gp-status .cp-tone-bad i { background: #d92d20; }
+.gp-status .cp-tone-bad strong { color: #b42318; }
+.gp-status .cp-tone-none i { background: #c8d3df; }
+.gp-status .cp-tone-none strong { color: var(--cp-mute); }
+.gp-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid #edf1f5; }
+.gp-more { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.gp-more-btn { width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(0, 32, 65, .55); color: #fff; }
+.gp-more-btn:hover { background: rgba(0, 32, 65, .8); }
+.gp-car .cp-pill { position: relative; z-index: 1; }

@@ -233,6 +233,12 @@ body {
     flex-direction: column;
 }
 
+/* Pages use the whole screen, and the menu bar lines up with them. */
+.gs-wide, .navbar > .gs-wide { padding-left: clamp(12px, 2.5vw, 40px) !important; padding-right: clamp(12px, 2.5vw, 40px) !important; }
+/* A page that is one centred column (a form, a sign-in box, the small print)
+   keeps the width it had in the old centred layout, however wide the screen is. */
+.main-content.gs-wide > .row.justify-content-center { max-width: 1320px; margin-left: auto; margin-right: auto; }
+
 .main-content {
     flex: 1;
     padding-top: 1.5rem;

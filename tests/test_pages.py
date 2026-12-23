@@ -146,10 +146,31 @@ def test_car_page_lists_only_this_cars_jobs(client, db):
     assert f'/board?show={car.id}' in jobs
 
 
-def test_car_page_uses_the_whole_screen_and_other_pages_do_not(client, db):
+def test_pages_use_the_whole_screen(client, db):
     car = _populated(db)
     page = client.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert page.count('container-fluid cp-wide') == 2 and 'container-lg' not in page   # the menu bar and the page
-    cars = client.get('/cars').get_data(as_text=True)
-    assert 'cp-wide' not in cars and cars.count('container-lg') == 2
+    assert page.count('container-fluid gs-wide') == 2 and 'container-lg' not in page   # the menu bar and the page
+    assert client.get('/cars').get_data(as_text=True).count('container-fluid gs-wide') == 2
+
+
+def test_garage_page_shows_each_car_with_its_statuses(client, db):
+    car = _populated(db)
+    page = client.get('/cars').get_data(as_text=True)
+    assert '<h1>Your garage</h1>' in page and 'Needs attention' in page and 'Jobs to do' in page
+    card = page[page.index('class="cp-card gp-car"'):page.index('<!-- Delete modal')]
+    for label in ('NCT', 'Motor tax', 'Next service', 'Insurance'):
+        assert f'<span>{label}</span>' in card, label
+    assert f'href="/cars/{car.id}"' in card and f'deleteModal{car.id}' in card and 'Fix boot rattle' not in card
+
+
+def test_empty_garage_and_the_front_page_keep_their_shape(client, db):
+    from garagesystem.models import Car
+    for car in Car.query.all():
+        db.session.delete(car)
+    db.session.commit()
+    page = client.get('/cars').get_data(as_text=True)
+    assert 'No cars yet' in page and 'gp-grid' not in page
+    client.get('/logout')
+    front = client.get('/').get_data(as_text=True)
+    assert 'gs-wide' not in front and 'container-lg' in front   # the public front page stays a centred column
 

@@ -70,7 +70,19 @@ def _sync_purchase_mileage_log(car):
 @login_required
 def cars_list():
     all_cars = cars_query().order_by(Car.date_added.desc()).all()
-    return render_template('cars/cars_list.html', title='My Cars', cars=all_cars)
+    # Each car with its four statuses (test, tax, service, insurance), as on its own page.
+    garage = []
+    for car in all_cars:
+        check = reports.check_summary(car)
+        tiles = status_tiles(car, compute_car_insights(car), car_facts(car), url_for('events.add_event', car_id=car.id),
+                             check_tax=check['tax_expiry'] if check else None)
+        garage.append({'car': car, 'tiles': tiles, 'jobs': len(car.open_tasks),
+                       'attention': sum(t['tone'] in ('bad', 'soon') for t in tiles)})
+    totals = {'attention': sum(g['attention'] for g in garage), 'jobs': sum(g['jobs'] for g in garage),
+              'spent': sum(car.total_service_spend for car in all_cars),
+              'km': sum(car.latest_mileage or 0 for car in all_cars)}
+    return render_template('cars/cars_list.html', title='Your garage', cars=all_cars, garage=garage, totals=totals,
+                           today=date.today())
 
 
 @cars.route('/cars/new', methods=['GET', 'POST'])

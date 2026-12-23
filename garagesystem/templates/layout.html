@@ -127,8 +127,9 @@
 
 {% block hero %}{% endblock hero %}
 
-{# A page that wants the whole screen overrides page_width (the car page does). #}
-<div class="{% block page_width %}container-lg{% endblock %} main-content">
+{# Pages use the whole screen. One that should stay a centred column overrides
+   page_width with container-lg (the public front page does). #}
+<div class="{% block page_width %}container-fluid gs-wide{% endblock %} main-content">
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
             {% for category, message in messages %}
