@@ -5,6 +5,8 @@ from datetime import datetime, date
 from garagesystem import db, uploads
 from garagesystem.models import Car, MileageLog, MaintenanceSchedule
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
+from garagesystem.cars.facts import car_facts
+from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
 from garagesystem.cars.lookup import lookup_vehicle, lookups_remaining, monthly_allowance, provider_configured
 from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, AddMileageForm
 from garagesystem.cars.utils import (
@@ -183,6 +185,7 @@ def view_car(car_id):
                 event_mileages[event.id] = (estimated, True)
 
     insights = compute_car_insights(car)
+    facts = car_facts(car)
     schedule = [(item, schedule_item_status(item, car, insights['annual_mileage'])) for item in car.schedule_items]
     status_rank = {'overdue': 0, 'due_soon': 1, 'ok': 2, 'unknown': 3}
     schedule.sort(key=lambda r: (status_rank[r[1]['status']], not r[0].is_service,
@@ -197,7 +200,8 @@ def view_car(car_id):
 
     return render_template(
         'cars/view_car.html', title=str(car), car=car, mileage_form=mileage_form,
-        event_mileages=event_mileages, insights=insights,
+        event_mileages=event_mileages, insights=insights, facts=facts,
+        tax_estimate=motor_tax_estimate(car, facts), tax_rates_as_of=RATES_AS_OF,
         schedule=schedule, schedule_form=ScheduleForm(prefix='sched'),
         presets=[p for p in SCHEDULE_PRESETS if p[0].lower() not in have],
         fuel_form=FuelLogForm(), open_tasks=sort_open_tasks(car.open_tasks, task_urgencies),
