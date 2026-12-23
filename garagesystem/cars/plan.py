@@ -94,6 +94,9 @@ def row(item, st, today):
     }
 
 
+TIP_COLOURS = {'ok': '#1f8a55', 'soon': '#d97706', 'bad': '#d92d20'}     # as the dots in the month cells
+
+
 def _thing(when_due, name, kind, today, overdue=None, detail='', href=''):
     days = (when_due - today).days
     late = days < 0 if overdue is None else overdue
@@ -138,9 +141,11 @@ def schedule_view(car, insights, schedule, check_tax=None, today=None):
     months = []
     for n in range(12):
         first = add_months(today.replace(day=1), n)
-        months.append({'label': first.strftime('%b'), 'year': first.year,
-                       'things': [t for t in things if (t['date'].year, t['date'].month) == (first.year, first.month)
-                                  and t['date'] >= today]})
+        due = [t for t in things if (t['date'].year, t['date'].month) == (first.year, first.month) and t['date'] >= today]
+        months.append({'label': first.strftime('%b'), 'year': first.year, 'name': first.strftime('%B %Y'), 'things': due,
+                       # For the hover card: each thing with its dot, its day and how far off it is.
+                       'tips': [{'colour': TIP_COLOURS[t['tone']], 'name': t['name'],
+                                 'detail': f"{t['date'].day} {t['date']:%b} · {t['when']}"} for t in due]})
     service = next((r for r in rows if r['item'].is_service), None)
     return {
         'rows': rows,

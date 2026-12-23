@@ -42,10 +42,6 @@
                     <div id="provider-type-field" class="mb-3">
                         {{ form.provider_type.label(class="form-label fw-semibold") }}
                         {{ form.provider_type(class="form-select" + (" is-invalid" if form.provider_type.errors else "")) }}
-                        <div class="form-text">
-                            Choose <em>Self</em> to enter parts &amp; labour manually, or <em>Third-party</em>
-                            to upload the invoice PDF and enter the total.
-                        </div>
                         {% for error in form.provider_type.errors %}
                             <div class="invalid-feedback">{{ error }}</div>
                         {% endfor %}

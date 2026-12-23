@@ -1,0 +1,61 @@
+{# The hover box the car and report pages share. Include once per page. #}
+<script>
+    // One hover box for the bars, the year squares, the months ahead and the
+    // "?" buttons: anything with data-tip. It also opens on a tap and on
+    // keyboard focus. data-tip-rows (a JSON list of {colour, name, detail})
+    // adds a line for each thing, with its dot.
+    (function () {
+        const tip = document.createElement('div');
+        tip.className = 'pl-tip';
+        tip.setAttribute('role', 'tooltip');
+        document.body.appendChild(tip);
+        let shown = null;
+        function place(x) {
+            const box = shown.getBoundingClientRect();
+            const middle = x == null ? box.left + box.width / 2 : x;
+            const left = Math.max(8, Math.min(middle - tip.offsetWidth / 2, window.innerWidth - tip.offsetWidth - 8));
+            const above = box.top - tip.offsetHeight - 8;
+            tip.style.left = left + 'px';
+            tip.style.top = (above < 8 ? box.bottom + 8 : above) + 'px';
+        }
+        function show(el, x) {
+            if (shown !== el) {
+                shown = el;
+                tip.textContent = '';
+                if (el.dataset.tipTitle) {
+                    const head = document.createElement('strong');
+                    if (el.dataset.tipColour) {
+                        const dot = document.createElement('i');
+                        dot.style.background = el.dataset.tipColour;
+                        head.appendChild(dot);
+                    }
+                    head.appendChild(document.createTextNode(el.dataset.tipTitle));
+                    tip.appendChild(head);
+                }
+                if (el.dataset.tip) tip.appendChild(document.createTextNode(el.dataset.tip));
+                JSON.parse(el.dataset.tipRows || '[]').forEach(function (row) {
+                    const line = document.createElement('div');
+                    line.className = 'pl-tip-row';
+                    const dot = document.createElement('i');
+                    dot.style.background = row.colour;
+                    const name = document.createElement('b');
+                    name.textContent = row.name;
+                    const detail = document.createElement('span');
+                    detail.textContent = row.detail;
+                    line.append(dot, name, detail);
+                    tip.appendChild(line);
+                });
+                tip.classList.add('on');
+            }
+            place(x);
+        }
+        function hide() { shown = null; tip.classList.remove('on'); }
+        const target = e => e.target.closest ? e.target.closest('[data-tip]') : null;
+        document.addEventListener('mouseover', e => { const el = target(e); if (el) show(el, e.clientX); else if (shown) hide(); });
+        document.addEventListener('mousemove', e => { if (shown && shown.parentElement.classList.contains('pl-bar')) place(e.clientX); });
+        document.addEventListener('focusin', e => { const el = target(e); if (el) show(el); });
+        document.addEventListener('focusout', hide);
+        document.addEventListener('click', e => { const el = target(e); if (el) show(el, e.clientX); else hide(); });
+        window.addEventListener('scroll', hide, { passive: true });
+    })();
+</script>
