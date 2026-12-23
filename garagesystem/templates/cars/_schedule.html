@@ -1,0 +1,146 @@
+{# The Schedule tab of the car page. Expects `plan` (cars.plan.schedule_view),
+   `car`, `today`, `presets`, `report_latest` and `report_kinds`. #}
+{% set kind_names = {'service': 'Service', 'item': 'Schedule', 'test': 'Test', 'renewal': 'Renewal'} %}
+{% set tone_pills = {'bad': 'red', 'soon': 'amber', 'ok': 'green'} %}
+
+{% macro item_row(r, tick=false) %}
+<div class="sc-row cp-tone-{{ r.tone }}">
+    <div class="sc-what">
+        {% if tick %}<input class="form-check-input" type="checkbox" name="item" value="{{ r.item.id }}" id="sc-item-{{ r.item.id }}" aria-label="{{ r.item.name }}">{% endif %}
+        <div class="cp-row-main">
+            <p class="cp-title"><a href="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=r.item.id) }}">{{ r.item.name }}</a>
+                {%- if r.item.is_service %} <span class="cp-pill cp-pill-blue">Regular service</span>{% endif %}
+                {%- if r.maker %} <span class="cp-pill">Maker's interval</span>{% endif %}</p>
+            <p class="cp-meta">Every {{ r.every }}{% if r.last %} · last done {{ r.last }}{% endif %}</p>
+            {% if r.note %}<p class="cp-src">{{ r.note }}</p>{% endif %}
+        </div>
+    </div>
+    {% if r.due %}
+    <div class="sc-due">
+        <p class="cp-title">{% if r.status == 'overdue' %}<span class="cp-pill cp-pill-red">Overdue</span>{% elif r.status == 'due_soon' %}<span class="cp-pill cp-pill-amber">Due soon</span>{% endif %}{{ r.due }}</p>
+        {% if r.sub %}<p class="cp-meta">{{ r.sub }}</p>{% endif %}
+    </div>
+    {% endif %}
+    <a class="cp-quiet sc-log" href="{{ url_for('events.add_event', car_id=car.id, schedule=r.item.id) }}">Log it</a>
+    {% if r.pct is not none %}<div class="cp-bar" title="{{ r.pct }}% of the way to the next one"><span style="width: {{ r.pct }}%"></span></div>{% endif %}
+</div>
+{% endmacro %}
+
+<div class="cp-stack">
+<div class="cp-card cp-pad sc-top">
+    <div class="cp-stats">
+        <div><p class="cp-num{{ ' cp-warn' if plan.counts.overdue }}">{{ plan.counts.overdue }}</p><p class="cp-src">overdue</p></div>
+        <div><p class="cp-num{{ ' sc-soon' if plan.counts.soon }}">{{ plan.counts.soon }}</p><p class="cp-src">due soon</p></div>
+        <div><p class="cp-num">{{ plan.counts.ok }}</p><p class="cp-src">on track</p></div>
+        {% if plan.counts.unknown %}<div><p class="cp-num">{{ plan.counts.unknown }}</p><p class="cp-src">not tracked yet</p></div>{% endif %}
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        {% if presets %}<button type="button" class="cp-quiet" data-bs-toggle="modal" data-bs-target="#presetsModal">Common items</button>{% endif %}
+        <button type="button" class="cp-do" data-bs-toggle="modal" data-bs-target="#scheduleModal"><i class="bi bi-plus-lg me-1"></i>Add item</button>
+    </div>
+</div>
+
+<div class="cp-cols">
+    <div class="cp-main">
+        {% for group in plan.groups %}
+        {% if group.key == 'unknown' %}
+        <form class="cp-card cp-pad" method="POST" action="{{ url_for('upkeep.set_last_done', car_id=car.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="cp-head"><h2>{{ group.title }}</h2><span class="cp-src">Tick what you know, then say when it was last done</span></div>
+            {% for r in group.rows %}{{ item_row(r, tick=true) }}{% endfor %}
+            <div class="sc-set">
+                <label>Last done<input type="date" name="date" class="form-control" max="{{ today.isoformat() }}"></label>
+                <label>Mileage then
+                    <span class="input-group">
+                        <input type="number" name="mileage" class="form-control" min="0" step="1" placeholder="Optional">
+                        <select name="unit" class="form-select" aria-label="Unit"><option value="km">km</option><option value="mi">mi</option></select>
+                    </span>
+                </label>
+                {% if plan.last_service %}
+                <button type="button" class="cp-quiet" data-sc-date="{{ plan.last_service.date.isoformat() }}" data-sc-km="{{ plan.last_service.mileage if plan.last_service.mileage is not none else '' }}">Same as the last service</button>
+                {% endif %}
+                <button type="submit" class="cp-do">Save</button>
+            </div>
+        </form>
+        {% else %}
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>{{ group.title }}</h2><span class="cp-src">{{ group.rows | length }} item{{ '' if group.rows | length == 1 else 's' }}</span></div>
+            {% for r in group.rows %}{{ item_row(r) }}{% endfor %}
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="cp-card cp-pad">
+            <p class="cp-meta mb-0">Track things with their own intervals, like the timing belt, brake fluid and spark plugs.
+            {% if presets %}<a href="#" data-bs-toggle="modal" data-bs-target="#presetsModal">Start from the common items</a>.{% endif %}</p>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="cp-side">
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>The year ahead</h2></div>
+            <div class="sc-year">
+                {% for m in plan.months %}
+                <div title="{{ m.label }} {{ m.year }}{% for t in m.things %}{{ ': ' if loop.first else ', ' }}{{ t.name }}{% endfor %}">
+                    <span class="cp-src">{{ m.label }}</span>
+                    <span class="sc-dots">{% for t in m.things[:4] %}<i class="sc-t-{{ t.tone }}"></i>{% endfor %}</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% for t in plan.late + plan.ahead %}
+            <div class="cp-row">
+                <div class="d-flex align-items-center gap-3 cp-row-main">
+                    <div class="cp-date"><p class="cp-num">{{ '%02d' | format(t.date.day) }}</p><p class="cp-src">{{ t.date.strftime('%b') }}{% if t.date.year != today.year %} {{ t.date.strftime('%y') }}{% endif %}</p></div>
+                    <div class="cp-row-main">
+                        <p class="cp-title">{{ t.name }}</p>
+                        <p class="cp-meta">{{ kind_names[t.kind] }}{% if t.detail %} · {{ t.detail }}{% endif %}</p>
+                    </div>
+                </div>
+                <span class="cp-pill cp-pill-{{ tone_pills[t.tone] if t.tone != 'ok' else '' }}">{{ t.when }}</span>
+            </div>
+            {% else %}
+            <p class="cp-meta mb-0">Nothing with a date in the next 12 months.</p>
+            {% endfor %}
+            {% if plan.later %}
+            <p class="cp-src mt-3">After that: {% for t in plan.later %}{{ t.name }} ({{ t.date.strftime('%b %Y') }}){{ ', ' if not loop.last }}{% endfor %}</p>
+            {% endif %}
+        </div>
+
+        {% set maker = report_latest.get('schedule') %}
+        {% if maker and maker.status == 'ready' %}
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>The manufacturer's schedule</h2><a href="{{ url_for('cars.view_report', car_id=car.id, report_id=maker.id) }}">Open it</a></div>
+            <p class="cp-meta mb-0">You have it from {{ day_text(maker.date_added) }}.
+                {% if plan.maker_items %}{{ plan.maker_items }} item{{ '' if plan.maker_items == 1 else 's' }} here use{{ 's' if plan.maker_items == 1 }} the maker's own intervals.
+                {% else %}None of its items are on this list yet. Open it to add them.{% endif %}</p>
+        </div>
+        {% elif report_kinds %}
+        {% set kind = report_kinds | selectattr('key', 'equalto', 'schedule') | first %}
+        {% if kind %}
+        <div class="cp-card cp-pad">
+            <div class="d-flex justify-content-between align-items-start gap-3">
+                <h2>The manufacturer's schedule</h2>
+                <span class="cp-num rp-price">€{{ '%.2f' | format(kind.cost_cents / 100) }}</span>
+            </div>
+            <p class="cp-meta mt-2">The maker's own service intervals for this car, added to this list for you.</p>
+            <a class="cp-do" href="{{ url_for('cars.order_report', car_id=car.id, kind='schedule') }}">Get it</a>
+        </div>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+</div>
+
+{% if plan.last_service %}
+<script>
+    // "Same as the last service" fills in the date and mileage for the ticked items.
+    document.querySelectorAll('[data-sc-date]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            const form = button.closest('form');
+            form.querySelector('[name=date]').value = button.dataset.scDate;
+            form.querySelector('[name=mileage]').value = button.dataset.scKm;
+            form.querySelector('[name=unit]').value = 'km';
+        });
+    });
+</script>
+{% endif %}

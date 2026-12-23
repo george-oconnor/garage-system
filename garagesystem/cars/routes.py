@@ -4,7 +4,7 @@ from datetime import datetime, date
 
 from garagesystem import db, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
-from garagesystem.cars import cartell, past, reports
+from garagesystem.cars import cartell, past, plan, reports
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
@@ -246,7 +246,8 @@ def view_car(car_id):
         report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
         reports_pending=[r for r in car.reports if r.status == 'pending'],
         register_as_of=(reports.latest(car, 'refresh').date_added if reports.latest(car, 'refresh') else car.date_added),
-        schedule=schedule, schedule_form=ScheduleForm(prefix='sched'),
+        schedule=schedule, plan=plan.schedule_view(car, insights, schedule, check_tax=check['tax_expiry'] if check else None),
+        schedule_form=ScheduleForm(prefix='sched'),
         presets=[p for p in SCHEDULE_PRESETS if p[0].lower() not in have],
         fuel_form=FuelLogForm(), open_tasks=sort_open_tasks(car.open_tasks, task_urgencies),
         task_urgencies=task_urgencies,

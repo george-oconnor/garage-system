@@ -12,6 +12,7 @@ from garagesystem.upkeep.forms import FuelLogForm, ScheduleForm, SCHEDULE_PRESET
 from garagesystem.cars.utils import (
     convert_mileage_to_km, compute_car_insights, schedule_item_status, schedule_item_events,
 )
+from garagesystem.cars import plan
 from garagesystem.upkeep.history import generate_history_pdf
 
 upkeep = Blueprint('upkeep', __name__)
@@ -140,6 +141,34 @@ def add_schedule_presets(car_id):
     return _back_to_car(car.id, '#schedule')
 
 
+@upkeep.route('/cars/<int:car_id>/schedule/last-done', methods=['POST'])
+@login_required
+def set_last_done(car_id):
+    """Say when several schedule items were last done, in one go. For work
+    done before the car was tracked here, so nothing is added to its history."""
+    car = get_car_or_404(car_id)
+    wanted = set(request.form.getlist('item', type=int))
+    items = [i for i in car.schedule_items if i.id in wanted]
+    try:
+        when = _date.fromisoformat(request.form.get('date') or '')
+    except ValueError:
+        when = None
+    raw = (request.form.get('mileage') or '').replace(',', '').strip()
+    mileage = convert_mileage_to_km(int(raw), request.form.get('unit') or 'km') if raw.isdigit() else None
+    if not items:
+        flash('Tick the items first.', 'warning')
+    elif when is None and mileage is None:
+        flash('Give the date it was last done, the mileage, or both.', 'warning')
+    elif when is not None and when > _date.today():
+        flash('That date is in the future.', 'warning')
+    else:
+        for item in items:
+            item.last_done_date, item.last_done_mileage = when, mileage
+        db.session.commit()
+        flash(f"{len(items)} item{'' if len(items) == 1 else 's'} now tracked.", 'success')
+    return _back_to_car(car.id, '#schedule')
+
+
 @upkeep.route('/cars/<int:car_id>/schedule/<int:item_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_schedule(car_id, item_id):
@@ -155,7 +184,8 @@ def edit_schedule(car_id, item_id):
     status = schedule_item_status(item, car, insights['annual_mileage'])
     events = list(reversed(schedule_item_events(item, car)))
     return render_template('upkeep/edit_schedule.html', title=f'Edit {item.name}', form=form,
-                           item=item, car=car, status=status, events=events)
+                           item=item, car=car, status=status, events=events,
+                           view=plan.row(item, status, _date.today()))
 
 
 @upkeep.route('/cars/<int:car_id>/schedule/<int:item_id>/delete', methods=['POST'])
