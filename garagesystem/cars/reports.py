@@ -406,7 +406,7 @@ def latest_value(car):
 # (heading, [(label, field, kind)]). kind: text, date, yesno, or a unit.
 REGISTER_FIELDS = (
     ('The car', (
-        ('Make', 'manufacturer_desc', 'text'), ('Model', 'model_desc', 'text'), ('Version', 'derivative_desc', 'text'),
+        ('Make', 'manufacturer_desc', 'text'), ('Model', 'model_desc', 'text'), ('Version', 'derivative_desc', 'plain'),
         ('Body', 'body_type_desc', 'text'), ('Category', 'vehicle_category', 'text'), ('Colour', 'colour', 'text'),
         ('Year built', 'manufactured_year', 'plain'), ('Doors', 'number_doors', 'plain'),
         ('Seats', 'number_seats', 'plain'), ('Windows', 'number_windows', 'plain'),
