@@ -311,62 +311,7 @@
 
 {# ====================== Schedule ====================== #}
 <div class="tab-pane fade" id="schedule" role="tabpanel" aria-labelledby="schedule-tab" tabindex="0">
-<div class="cp-card">
-                    <div class="d-flex flex-wrap justify-content-end gap-2 px-3 py-2 border-bottom">
-                        {% if presets %}
-                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#presetsModal">
-                            <i class="bi bi-list-check me-1"></i>Common items
-                        </button>
-                        {% endif %}
-                        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#scheduleModal">
-                            <i class="bi bi-plus-circle me-1"></i>Add item
-                        </button>
-                    </div>
-            {% if schedule %}
-            {% set sched_badges = {'overdue': ('danger', 'Overdue'), 'due_soon': ('warning text-dark', 'Due soon'), 'ok': ('success', 'OK'), 'unknown': ('secondary', 'Not set')} %}
-            <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
-                    <thead class="table-light">
-                        <tr><th class="ps-3">Item</th><th>Every</th><th>Last done</th><th>Next due</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                        {% for item, st in schedule %}
-                        <tr>
-                            <td class="ps-3">
-                                <a href="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=item.id) }}" class="text-decoration-none text-dark fw-semibold">{{ item.name }}</a>
-                                {% if item.is_service %}<i class="bi bi-wrench-adjustable text-primary ms-1" title="Next Service Due comes from this item. Service events count automatically."></i>{% endif %}
-                                {% if item.notes %}<div class="small text-muted">{{ item.notes }}</div>{% endif %}
-                            </td>
-                            <td class="small text-nowrap">
-                                {% if item.interval_km %}{{ '{:,}'.format(item.interval_km) }} km{% endif %}
-                                {% if item.interval_km and item.interval_months %}<br>{% endif %}
-                                {% if item.interval_months %}{{ item.interval_months }} mo{% endif %}
-                            </td>
-                            <td class="small text-nowrap">
-                                {% if st.basis_date %}{{ st.basis_date.strftime('%d/%m/%Y') }}{% endif %}
-                                {% if st.basis_mileage is not none %}<br><span class="text-muted">{{ '{:,}'.format(st.basis_mileage) }} km</span>{% endif %}
-                                {% if st.status == 'unknown' and not st.basis_date and st.basis_mileage is none %}<span class="text-muted">Not recorded</span>{% endif %}
-                            </td>
-                            <td class="small text-nowrap">
-                                {% if st.due_date %}{{ st.due_date.strftime('%d/%m/%Y') }}{% endif %}
-                                {% if st.due_mileage is not none %}<br><span class="text-muted">{{ '{:,}'.format(st.due_mileage) }} km</span>{% endif %}
-                            </td>
-                            <td class="text-end pe-3">
-                                {% set b = sched_badges[st.status] %}
-                                <span class="badge bg-{{ b[0] }}">{{ b[1] }}</span>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% else %}
-            <div class="card-body text-muted small">
-                Track things with their own intervals, like the timing belt, brake fluid and spark plugs.
-                {% if presets %}<a href="#" data-bs-toggle="modal" data-bs-target="#presetsModal">Start from the common items</a>.{% endif %}
-            </div>
-            {% endif %}
-</div>
+{% include 'cars/_schedule.html' %}
 </div>
 
 {# ====================== Fuel ====================== #}

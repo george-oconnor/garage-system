@@ -175,6 +175,15 @@ def add_event(car_id):
         if task.completed_at:
             form.date.data = task.completed_at.date()
 
+    # "Log it" on the Schedule tab: start the event with those items ticked.
+    picked = set(request.args.getlist('schedule', type=int))
+    picked = [i for i in car.schedule_items if i.id in picked]
+    if picked and task is None and request.method == 'GET':
+        form.schedule_items.data = [i.id for i in picked]
+        form.event_type.data = 'Service' if any(i.is_service for i in picked) else 'Maintenance'
+        if len(picked) == 1:
+            form.title.data = picked[0].name
+
     if form.validate_on_submit():
         # NCT tests are always carried out by a third-party test centre.
         is_third_party = form.provider_type.data == 'ThirdParty' or form.event_type.data == 'NCT'

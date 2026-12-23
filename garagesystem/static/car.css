@@ -214,3 +214,37 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
 .pl-marked ul { margin: 12px 0 0; padding-left: 18px; }
 .pl-marked li { margin-bottom: 4px; }
 .pl-marked li .cp-label { margin-right: 8px; }
+
+/* ---------- Schedule tab: counts, items with a bar, the year ahead ---------- */
+.sc-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px 32px; }
+.sc-top .cp-stats { margin: 0; }
+.sc-top .cp-num.cp-warn { font-weight: 700; }
+.sc-soon { color: #9a4a06; }
+.sc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px 20px; align-items: center; padding: 16px 0;
+    border-top: 1px solid #edf1f5; }
+.sc-row p { margin: 0; }
+.sc-what { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.sc-what .form-check-input { flex: none; width: 1.15rem; height: 1.15rem; margin-top: 3px; }
+.sc-row .cp-title { overflow-wrap: anywhere; }
+.sc-row .cp-title a { color: inherit; }
+.sc-row .cp-title a:hover { color: #157ab5; }
+.sc-due { text-align: right; }
+.sc-due .cp-pill { margin-right: 8px; vertical-align: 1px; }
+.sc-row .cp-bar { grid-column: 1 / -1; margin: 0; }
+.sc-log { padding: 6px 14px; font-size: .875rem; white-space: nowrap; }
+.sc-set { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; padding-top: 16px; border-top: 1px solid #edf1f5; }
+.sc-set label { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: .875rem; font-weight: 600; }
+.sc-set .input-group { width: 220px; flex-wrap: nowrap; }
+.sc-set .form-select { flex: 0 0 76px; }
+.sc-year { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+.sc-year > div { background: #f4f6f9; border-radius: 10px; padding: 8px 2px; min-height: 54px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.sc-dots { display: flex; gap: 3px; min-height: 8px; }
+.sc-dots i { width: 8px; height: 8px; border-radius: 50%; background: #1f8a55; }
+.sc-dots i.sc-t-soon { background: #d97706; }
+.sc-dots i.sc-t-bad { background: #d92d20; }
+@media (max-width: 575px) {
+    .sc-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .sc-log { grid-column: 2; grid-row: 1; align-self: start; }
+    .sc-due { grid-column: 1 / -1; text-align: left; }
+}

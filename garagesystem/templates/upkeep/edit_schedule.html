@@ -1,87 +1,72 @@
 {% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
 {% block content %}
+<div class="cp">
+<section class="cp-band">
+    <a class="cp-back" href="{{ url_for('cars.view_car', car_id=car.id) }}#schedule"><i class="bi bi-arrow-left me-1"></i>{{ nice(car.make) }} {{ nice(car.model) }} schedule</a>
+    <h1>{{ item.name }}</h1>
+    <p class="cp-band-sub"><span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span>
+        <span>Every {{ view.every }}</span></p>
+</section>
 
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="{{ url_for('main.home') }}">Home</a></li>
-        <li class="breadcrumb-item"><a href="{{ url_for('cars.view_car', car_id=car.id) }}">{{ car.registration }}</a></li>
-        <li class="breadcrumb-item active">{{ item.name }}</li>
-    </ol>
-</nav>
-
-<div class="row g-4">
-    <div class="col-lg-7">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0"><i class="bi bi-calendar2-week me-2"></i>Edit Schedule Item</h5>
-                <span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span>
-            </div>
-            <div class="card-body">
-                <form method="POST" action="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=item.id) }}">
-                    {{ form.hidden_tag() }}
-                    {% include 'upkeep/_schedule_fields.html' %}
-                    <div class="d-flex gap-2 mt-4">
-                        {{ form.submit(class="btn btn-primary") }}
-                        <a href="{{ url_for('cars.view_car', car_id=car.id) }}#schedule" class="btn btn-outline-secondary">Cancel</a>
-                    </div>
-                </form>
-            </div>
+<div class="cp-cols">
+    <div class="cp-main">
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Details</h2></div>
+            <form method="POST" action="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=item.id) }}">
+                {{ form.hidden_tag() }}
+                {% include 'upkeep/_schedule_fields.html' %}
+                <div class="d-flex flex-wrap gap-2 mt-4">
+                    <button type="submit" class="cp-do">Save</button>
+                    <a href="{{ url_for('cars.view_car', car_id=car.id) }}#schedule" class="cp-quiet">Cancel</a>
+                </div>
+            </form>
         </div>
         {% if item.is_service %}
-        <p class="small text-muted mt-3 mb-0">
-            <i class="bi bi-wrench-adjustable me-1"></i>This is the car's regular service. Its interval sets
-            <strong>Next Service Due</strong> on the Insights panel, and every Service event counts towards it
-            automatically. It can't be removed, but you can change the interval.
-        </p>
+        <p class="cp-meta mb-0">This is the car's regular service. Every Service event counts towards it, and it sets the
+            Next service tile. It can't be removed, but you can change the interval.</p>
         {% else %}
-        <form method="POST" action="{{ url_for('upkeep.delete_schedule', car_id=car.id, item_id=item.id) }}" class="mt-3"
+        <form method="POST" action="{{ url_for('upkeep.delete_schedule', car_id=car.id, item_id=item.id) }}"
               onsubmit="return confirm('Remove {{ item.name|e }} from the schedule? Events stay in the service history.')">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash me-1"></i>Remove from schedule</button>
         </form>
         {% endif %}
     </div>
-    <div class="col-lg-5">
-        <div class="card mb-3">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-hourglass-split me-2"></i>Status</h6></div>
-            <div class="card-body small">
-                {% if status.status == 'unknown' %}
-                    <p class="mb-0 text-muted">Set when it was last done (or tick it on an event) to work out when it's next due.</p>
-                {% else %}
-                    <p class="mb-1">Last done:
-                        <strong>{% if status.basis_date %}{{ status.basis_date.strftime('%d/%m/%Y') }}{% endif %}
-                        {% if status.basis_mileage is not none %} at {{ '{:,}'.format(status.basis_mileage) }} km{% endif %}</strong>
-                        {% if status.basis_event %}(<a href="{{ url_for('events.view_event', event_id=status.basis_event.id) }}">{{ status.basis_event.title }}</a>){% endif %}
-                    </p>
-                    <p class="mb-0">Next due:
-                        <strong class="{{ 'text-danger' if status.overdue else ('text-warning' if status.due_soon else '') }}">
-                        {% if status.due_date %}{{ status.due_date.strftime('%d/%m/%Y') }}{% endif %}
-                        {% if status.due_date and status.due_mileage is not none %} or {% endif %}
-                        {% if status.due_mileage is not none %}{{ '{:,}'.format(status.due_mileage) }} km{% endif %}
-                        </strong>
-                        {% if status.overdue %}<span class="badge bg-danger ms-1">Overdue</span>{% endif %}
-                    </p>
-                {% endif %}
+
+    <div class="cp-side">
+        <div class="cp-card cp-pad cp-tone-{{ view.tone }}">
+            <div class="cp-head"><h2>Where it stands</h2>
+                {% if view.status == 'overdue' %}<span class="cp-pill cp-pill-red">Overdue</span>
+                {% elif view.status == 'due_soon' %}<span class="cp-pill cp-pill-amber">Due soon</span>
+                {% elif view.status == 'ok' %}<span class="cp-pill cp-pill-green">On track</span>{% endif %}
             </div>
-        </div>
-        <div class="card">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-clock-history me-2"></i>Done on</h6></div>
-            {% if events %}
-            <ul class="list-group list-group-flush">
-                {% for e in events %}
-                <li class="list-group-item small d-flex justify-content-between">
-                    <a href="{{ url_for('events.view_event', event_id=e.id) }}" class="text-decoration-none">{{ e.title }}</a>
-                    <span class="text-muted text-nowrap ms-2">{{ e.date.strftime('%d/%m/%Y') }}{% if e.mileage_at_event %} · {{ '{:,}'.format(e.mileage_at_event) }} km{% endif %}</span>
-                </li>
-                {% endfor %}
-            </ul>
+            {% if view.status == 'unknown' %}
+            <p class="cp-meta mb-0">Say when it was last done, or tick it on an event, to work out when it is next due.</p>
             {% else %}
-            <div class="card-body small text-muted">
-                {% if item.is_service %}No Service events yet.{% else %}No events linked yet. When you add an event, tick this item to record that it was done.{% endif %}
+            <div class="cp-facts mb-3">
+                <div><p class="cp-label">Next due</p><p class="cp-value">{{ view.due }}</p>{% if view.sub %}<p class="cp-meta">{{ view.sub }}</p>{% endif %}</div>
+                <div><p class="cp-label">Last done</p><p class="cp-value">{{ view.last }}</p>
+                    {% if status.basis_event %}<p class="cp-meta"><a href="{{ url_for('events.view_event', event_id=status.basis_event.id) }}">{{ status.basis_event.title }}</a></p>{% endif %}</div>
             </div>
+            {% if view.pct is not none %}<div class="cp-bar"><span style="width: {{ view.pct }}%"></span></div>{% endif %}
             {% endif %}
+        </div>
+
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Done on</h2>
+                <a href="{{ url_for('events.add_event', car_id=car.id, schedule=item.id) }}">Log it</a></div>
+            {% for e in events %}
+            <a class="cp-row" href="{{ url_for('events.view_event', event_id=e.id) }}">
+                <div class="cp-row-main"><p class="cp-title">{{ e.title }}</p>
+                    <p class="cp-meta">{{ day_text(e.date) }}{% if e.mileage_at_event %} · {{ '{:,}'.format(e.mileage_at_event) }} km{% endif %}</p></div>
+                <i class="bi bi-chevron-right cp-meta"></i>
+            </a>
+            {% else %}
+            <p class="cp-meta mb-0">{% if item.is_service %}No Service events yet.{% else %}No events yet. When you add an event, tick this item to record that it was done.{% endif %}</p>
+            {% endfor %}
         </div>
     </div>
 </div>
-
+</div>
 {% endblock content %}
