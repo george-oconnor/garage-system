@@ -7,6 +7,7 @@ from garagesystem.cars import cartell, reports
 KEEPER_COLOURS = {'Private': '#1c91d4', 'Garage': '#f59e0b', 'Company': '#7c3aed', 'Unknown': '#a8b4c2'}
 TAX_COLOURS = {'Private': '#1c91d4', 'Hackney': '#f59e0b', 'Goods': '#7c3aed'}
 TAX_NAMES = {'Hackney': 'Taxi (hackney)'}
+TEST_NAMES = {'nct': 'NCT', 'cvrt': 'Commercial test (CVRT)'}
 # The marks on the life chart: (kind, legend, colour, Chart.js point style)
 MARKS = (('sold', 'Registered or sold', '#198754', 'star'), ('test', 'Test passed', '#0dcaf0', 'triangle'),
          ('tax', 'Tax class changed', '#6c757d', 'rect'), ('change', 'Colour or body changed', '#f59e0b', 'rectRot'),
@@ -33,6 +34,29 @@ def _months(start, end):
     if end is None:
         return f'{start:%b %Y} to now'
     return f'{start:%b %Y}' if (start.year, start.month) == (end.year, end.month) else f'{start:%b %Y} to {end:%b %Y}'
+
+
+def test_history(report, first=None):
+    """Every roadworthiness pass in a history check, NCT and commercial test
+    together, newest first: [{'date', 'kind' ('nct' or 'cvrt'), 'name',
+    'said' (what the date is), 'until' (commercial tests), 'gap' (months
+    since the NCT before), 'long' (the gap is longer than the rules allow)}].
+    `first` is the day the car was first registered: a car under ten years
+    old is tested every two years, an older one every year."""
+    details = _details(report)
+    found = []
+    for test in (details.get('nct_details') or {}).get('nct_pass_dates_list') or []:
+        when = reports._iso((test or {}).get('test_date'))
+        if when is None:
+            continue
+        gap = test.get('interval_months') if isinstance(test.get('interval_months'), (int, float)) else None
+        allowed = 24 if first and (when - first).days < 3653 else 12
+        found.append({'date': when, 'kind': 'nct', 'name': TEST_NAMES['nct'], 'said': 'Passed', 'until': None,
+                      'gap': gap, 'long': bool(gap and gap > allowed + 3)})
+    for recorded, until in reports.commercial_tests(details):
+        found.append({'date': recorded, 'kind': 'cvrt', 'name': TEST_NAMES['cvrt'], 'said': 'Pass recorded', 'until': until,
+                      'gap': None, 'long': False})
+    return sorted(found, key=lambda t: t['date'], reverse=True)
 
 
 def life_chart(report, own=()):
@@ -101,17 +125,14 @@ def past_life(car, report, worth=None, today=None):
         era['when'] = _months(era['start'], following['start'] if following else None)
     cartell.spans(eras, today, begin)
 
-    # Tests passed, year by year
-    passed = {}
-    for test in (details.get('nct_details') or {}).get('nct_pass_dates_list') or []:
-        when = reports._iso((test or {}).get('test_date'))
-        if when:
-            passed.setdefault(when.year, 'NCT')
-    for test in (details.get('cvrt_details') or {}).get('cvrt_timeline') or []:
-        when = reports._iso((test or {}).get('cvrt_recorded_date'))
-        if when:
-            passed[when.year] = 'Commercial test'
-    tests = [{'year': year, 'what': passed.get(year)} for year in range(begin.year, today.year + 1)]
+    # Tests passed: one list of both kinds, and a square for each year
+    passes = test_history(report, first)
+    by_year = {}
+    for test in reversed(passes):
+        by_year.setdefault(test['date'].year, []).append(test)
+    tests = [{'year': year, 'kind': by_year[year][-1]['kind'] if year in by_year else None,
+              'what': ' and '.join(dict.fromkeys(t['name'] for t in by_year.get(year, [])))}
+             for year in range(begin.year, today.year + 1)]
 
     # Its numbers
     numbers = []
@@ -145,7 +166,9 @@ def past_life(car, report, worth=None, today=None):
         'report': report, 'begin': begin, 'end': today, 'numbers': numbers,
         'keepers': keepers, 'keeper_types': [t for t in KEEPER_COLOURS if any(k['type'] == t for k in keepers)],
         'keeper_colours': KEEPER_COLOURS, 'eras': eras, 'ticks': cartell.year_ticks(begin, today),
-        'changes': [c for c in cartell.changes(report)], 'tests': tests, 'passes': sum(1 for t in tests if t['what']),
+        'changes': [c for c in cartell.changes(report)], 'tests': tests, 'passes': len(passes), 'test_list': passes,
+        'test_kinds': [(kind, name, sum(1 for t in passes if t['kind'] == kind)) for kind, name in TEST_NAMES.items()
+                       if any(t['kind'] == kind for t in passes)],
         'adverts': [listing(i, 'first_seen_date') for i in details.get('previous_listings_list') or [] if isinstance(i, dict)],
         'similar': [listing(i, 'last_seen_date') for i in details.get('similar_listings_list') or [] if isinstance(i, dict)],
         'has_page': bool(cartell.tables(report)), 'flagged': cartell.flagged(report),
@@ -208,15 +231,14 @@ def everything(report):
         return table(title, [], [(i.get('item'), i.get('item_value')) for i in items or [] if isinstance(i, dict)])
 
     day = reports.day_text
-    nct, cvrt = details.get('nct_details') or {}, details.get('cvrt_details') or {}
+    nct = details.get('nct_details') or {}
     chapters = [
         ('Tests', [
             table('NCT passes', ['Passed', 'Months since the last'],
                   [(day(t.get('test_date')), t.get('interval_months')) for t in nct.get('nct_pass_dates_list') or []]),
             table('NCT due dates', ['Due'], [(day(d),) for d in nct.get('nct_schedule_list') or []]),
-            table('Commercial tests', ['Was due', 'Recorded', 'Months'],
-                  [(day(t.get('cvrt_due_date')), day(t.get('cvrt_recorded_date')), t.get('interval_months'))
-                   for t in cvrt.get('cvrt_timeline') or []]),
+            table('Commercial tests', ['Recorded', 'Valid to'],
+                  [(day(recorded), day(until)) for recorded, until in reports.commercial_tests(details)]),
         ]),
         ('Tax', [
             table('Tax class changes', ['Changed', 'Class'],

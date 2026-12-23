@@ -663,6 +663,21 @@ def register_sections(report):
     return sections
 
 
+def commercial_tests(details):
+    """A history check's commercial tests as [(recorded, valid_to)] dates.
+    The answer labels the two dates the wrong way round (its "due date" is
+    the day the pass was recorded), so the earlier of the pair is taken as
+    the day recorded and the later as the day the certificate runs out."""
+    found = []
+    for test in (details.get('cvrt_details') or {}).get('cvrt_timeline') or []:
+        if not isinstance(test, dict):
+            continue
+        days = sorted(d for d in (_iso(test.get('cvrt_due_date')), _iso(test.get('cvrt_recorded_date'))) if d)
+        if days:
+            found.append((days[0], days[-1] if len(days) > 1 else None))
+    return found
+
+
 def timeline_kind(what):
     """Which family a timeline entry belongs to, for its colour and for the
     chart: reg, sold, test, tax, change, ad, km or check."""
@@ -716,8 +731,8 @@ def history_timeline(report):
             'to ' + str(change.get('vehicle_taxation_class') or '').capitalize())
     for test in items((details.get('nct_details') or {}).get('nct_pass_dates_list')):
         add(test.get('test_date'), 'Passed the NCT')
-    for test in items((details.get('cvrt_details') or {}).get('cvrt_timeline')):
-        add(test.get('cvrt_recorded_date'), 'Passed the commercial test (CVRT)')
+    for recorded, until in commercial_tests(details):
+        add(recorded, 'Passed the commercial test (CVRT)', f'valid to {day_text(until)}' if until else '')
     for advert in items(details.get('previous_listings_list')):
         price = advert.get('advertised_price')
         add(advert.get('first_seen_date'), 'Advertised for sale',

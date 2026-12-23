@@ -69,6 +69,33 @@
         {% endif %}
     </div>
 
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head">
+            <h2>Test history</h2>
+            <span class="pl-key">{% for kind, name, count in past.test_kinds %}<span><i class="pl-t-{{ kind }}"></i>{{ name }} · {{ count }}</span>{% endfor %}</span>
+        </div>
+        {% if past.test_list %}
+        <div class="pl-years">
+            {% for t in past.tests %}<span class="{{ 'pl-t-' ~ t.kind if t.kind }}" title="{{ t.year }}: {{ (t.what ~ ' passed') if t.what else 'no pass on record' }}"><b>{{ "'%02d" | format(t.year % 100) }}</b></span>{% endfor %}
+        </div>
+        <p class="cp-src mt-2 mb-2">A square for each year, coloured when a pass is on record. A new car is not tested for its first four years.{% if past.test_kinds | length > 1 %} It has both kinds because its tax class changed: private cars take the NCT, goods vehicles the commercial test.{% endif %}</p>
+        {% for t in past.test_list %}
+        <div class="cp-row">
+            <div class="d-flex align-items-center gap-3 cp-row-main">
+                <i class="pl-dot pl-t-{{ t.kind }}"></i>
+                <div class="cp-row-main">
+                    <p class="cp-title">{{ t.name }}</p>
+                    <p class="cp-meta">{{ t.said }} {{ day_text(t.date) }}{% if t.until %} · valid to {{ day_text(t.until) }}{% endif %}</p>
+                </div>
+            </div>
+            {% if t.gap %}<span class="text-nowrap">{% if t.long %}<span class="cp-pill cp-pill-amber">Long gap</span> {% endif %}<span class="cp-meta">{{ t.gap | int }} months after the last</span></span>{% endif %}
+        </div>
+        {% endfor %}
+        {% else %}
+        <p class="cp-meta">No test passes on record.</p>
+        {% endif %}
+    </div>
+
     {% if past_years %}
     <div class="cp-card cp-pad">
         <div class="cp-head"><h2>Timeline</h2><span class="cp-src">Every date in the check</span></div>
@@ -110,14 +137,6 @@
         {% endfor %}
     </div>
     {% endif %}
-
-    <div class="cp-card cp-pad">
-        <div class="cp-head"><h2>Tests, year by year</h2><span class="cp-src">{{ past.passes }} passes on record</span></div>
-        <div class="pl-years">
-            {% for t in past.tests %}<span class="{{ 'on' if t.what }}" title="{{ t.year }}: {{ (t.what ~ ' passed') if t.what else 'no pass on record' }}"><b>{{ "'%02d" | format(t.year % 100) }}</b></span>{% endfor %}
-        </div>
-        <p class="cp-src mt-3">A new car is not tested for its first four years, and a grey year can also mean the test was passed late.</p>
-    </div>
 
     {% if past.adverts or past.similar %}
     <div class="cp-card cp-pad" style="padding-bottom: 12px">
