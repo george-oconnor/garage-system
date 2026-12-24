@@ -172,7 +172,12 @@ def test_change_password(mary):
     mary_client, user_id, _gid = mary
     bad = mary_client.post('/account/password', data={'pw-current_password': 'wrong', 'pw-password': 'another pass',
                                                       'pw-confirm_password': 'another pass'})
-    assert bad.status_code == 400
+    assert bad.status_code == 400 and 'your current password' in bad.get_data(as_text=True)
+    # The page is in the car page's style; deleting is shut away until asked for, and opens when its form comes back wrong
+    page = mary_client.get('/account').get_data(as_text=True)
+    assert 'class="cp ac"' in page and '<details class="ac-delete">' in page and 'you log in with this' not in page
+    wrong = mary_client.post('/account/delete', data={'del-password': 'wrong', 'del-confirm': 'DELETE'})
+    assert wrong.status_code == 400 and '<details class="ac-delete" open>' in wrong.get_data(as_text=True)
     ok = mary_client.post('/account/password', data={'pw-current_password': PASSWORD, 'pw-password': 'another pass',
                                                      'pw-confirm_password': 'another pass'})
     assert ok.status_code == 302
