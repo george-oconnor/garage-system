@@ -65,6 +65,7 @@
             {% endfor %}
         </tbody>
     </table>
+    {% if shown_worth and shown_worth.source == 'average' %}<p class="cp-src mt-3 mb-0">They broadly agree, so the car's page shows the average: {{ euro(shown_worth.retail) }}.</p>{% endif %}
 </div>
 {% endif %}
 <p class="cp-src">{% if result.vehicle_desc %}Valued as: {{ result.vehicle_desc }}. {% endif %}A guide from Brego market data, not an offer.</p>
