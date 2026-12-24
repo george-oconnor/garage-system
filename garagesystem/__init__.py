@@ -1,4 +1,5 @@
 import click
+import os
 import re
 from flask import Flask, redirect, request
 from flask_sqlalchemy import SQLAlchemy
@@ -101,6 +102,16 @@ def create_app():
 
     if app.config['SQLALCHEMY_DATABASE_URI'].startswith('sqlite'):
         _tune_sqlite()
+
+    # Settings saved on the Admin page reach every worker (garagesystem/settings.py).
+    from garagesystem import settings as site_settings
+    from garagesystem.config import _config_path
+    app.config.setdefault('SETTINGS_FILE', os.path.abspath(_config_path))
+    site_settings.watch(app)
+
+    @app.before_request
+    def _fresh_settings():
+        site_settings.refresh(app)
 
     @app.before_request
     def _canonical_host():

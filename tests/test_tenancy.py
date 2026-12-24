@@ -201,7 +201,7 @@ def test_settings_is_admin_only(app, client, other):
     them = login(app.test_client(), _db.session.get(User, other['user']))
     assert them.get('/settings').status_code == 403
     assert them.post('/settings', data={'vehicle_lookup_provider': 'regcheck'}).status_code == 403
-    assert 'Settings' not in them.get('/').get_data(as_text=True)
+    assert '/settings' not in them.get('/').get_data(as_text=True)
 
 
 def test_account_without_a_garage_is_refused(app):

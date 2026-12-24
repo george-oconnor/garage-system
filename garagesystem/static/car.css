@@ -310,3 +310,15 @@ i.pl-x-none { background: #dfe5ec; }
 .cp-tile-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .cp-price { font-size: .8125rem; font-weight: 600; color: var(--cp-mute); white-space: nowrap; }
 .cp-price[data-tip] { cursor: help; border-bottom: 1px dotted #a9b8c8; }
+
+/* ---------- Admin page ---------- */
+.ad-set { padding: 16px 0; border-top: 1px solid #edf1f5; }
+.ad-set > .cp-label { margin-bottom: 10px; }
+.ad-switch { font-weight: 600; margin-bottom: 0; }
+.ad-switch .form-check-input { width: 2.5em; height: 1.3em; margin-top: .15em; margin-right: .6em; cursor: pointer; }
+.ad-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px 16px; margin-top: 12px; }
+.ad-fields .form-label { font-size: .875rem; color: var(--cp-mute); margin-bottom: 4px; }
+.ad-table th { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--cp-mute); font-weight: 600; border-bottom-color: #edf1f5; }
+.ad-table td { padding-top: 10px; padding-bottom: 10px; border-color: #edf1f5; }
+.ad-ok { color: #1f8a55; font-size: 1.125rem; }
+.ad-no { color: #b42318; font-size: 1.125rem; }
