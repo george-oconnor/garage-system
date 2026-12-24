@@ -17,6 +17,7 @@ from garagesystem.cars.utils import (
     schedule_item_status,
 )
 from garagesystem.upkeep.forms import FuelLogForm, ScheduleForm, SCHEDULE_PRESETS
+from garagesystem.upkeep import history as pdf_history
 
 cars = Blueprint('cars', __name__)
 # For the car and report pages: names stored in capitals, and dates, in ordinary words.
@@ -266,6 +267,7 @@ def view_car(car_id):
                     if r.kind in reports.KINDS and r.status != 'pending'],
         earlier_points=reports.earlier_readings(car, car.records_start or date.today()),
         earlier_tests=past.earlier_tests(car) if not check else [],
+        pdf_has_past=bool(check) or bool(past.earlier_tests(car)), pdf_reports=len(pdf_history.ready_reports(car)),
         past_years=reports.timeline_by_year(check['report']) if check else [],
         build=build if build is not None and build.status == 'ready' else None,
         built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,

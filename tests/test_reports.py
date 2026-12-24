@@ -494,3 +494,63 @@ def test_a_newer_history_check_stands_over_an_old_valuation(admin, car, api):
     _two_valuations(car, 21000, 16000, days_between=-200)
     worth = reports.worth(car)
     assert (worth['source'], worth['retail'], worth['credit']) == ('history check', 21000, 'From the history check · 23 Dec 2026')
+
+
+def test_history_pdf_can_carry_the_past_life_and_the_reports(admin, car, api):
+    from io import BytesIO
+    from pypdf import PdfReader
+
+    def pdf_text(query=''):
+        r = admin.get(f'/cars/{car.id}/history.pdf{query}')
+        assert r.status_code == 200 and r.mimetype == 'application/pdf'
+        return ' '.join(' '.join(p.extract_text() for p in PdfReader(BytesIO(r.data)).pages).split())
+
+    # Nothing to offer yet, so the dialog doesn't.
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'id="pdf-past"' not in page and 'id="pdf-reports"' not in page
+
+    rd = {'vehicle_identity': {'first_registration_date': '2007-06-29', 'number_owners': 8},
+          'cartell_price_guide': {'retail_valuation_good': 6400, 'trade_valuation_good': 4600},
+          'nct_details': {'nct_pass_dates_list': [{'test_date': '2012-06-03', 'interval_months': 12}]},
+          'previous_listings_list': [{'first_seen_date': '2012-03-03', 'advertised_price': 36900, 'advert_heading': 'Range Rover Vogue'}]}
+    summary = {'is_finance_outstanding': False, 'is_written_off': False, 'is_mileage_discrepancy': True}
+    _db.session.add(CarReport(car_id=car.id, kind='history_check', status='ready', raw_response=json.dumps(
+        {'success': True, 'result': {'report_details': {'report_summary': summary, 'report_details': rd}}})))
+    _db.session.add(CarReport(car_id=car.id, kind='valuation', status='ready', raw_response=json.dumps(VALUATION)))
+    _db.session.add(CarReport(car_id=car.id, kind='schedule', status='failed', raw_response='{}'))
+    _db.session.commit()
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Include its past life' in page and 'Include the 2 reports you have for it' in page     # the failed one isn't counted
+
+    plain = pdf_text()                                  # neither is in unless asked for
+    assert 'PAST LIFE' not in plain and 'Finance owed' not in plain and '22,767' not in plain
+
+    with_past = pdf_text('?past=1')
+    assert 'PAST LIFE' in with_past and 'Finance owed No' in with_past and "Doesn't add up" in with_past
+    assert '03/06/2012 NCT' in with_past and 'Range Rover Vogue' in with_past and '36,900' in with_past
+    assert 'From the Cartell history check of' in with_past and '22,767' not in with_past
+
+    with_reports = pdf_text('?reports=1')
+    assert 'PAST LIFE' not in with_reports and 'HISTORY CHECK' in with_reports and 'VALUATION' in with_reports
+    assert '22,767' in with_reports and '17,239' in with_reports and 'A guide from Brego market data' in with_reports
+
+    both = pdf_text('?past=0&past=1&reports=0&reports=1')             # as the dialog sends them when ticked
+    assert 'PAST LIFE' in both and 'VALUATION' in both
+
+
+def test_history_pdf_past_life_without_a_history_check_uses_the_certificates(admin, car):
+    from io import BytesIO
+    from pypdf import PdfReader
+    from garagesystem.upkeep import history
+    assert not history.has_past(car) and history.ready_reports(car) == []
+    car.purchase_date = date(2023, 4, 26)
+    test = ServiceEvent(car_id=car.id, date=date(2023, 8, 25), event_type='NCT', title='NCT Test', nct_result='Pass')
+    _db.session.add(test)
+    _db.session.flush()
+    _db.session.add(MileageLog(car_id=car.id, date=date(2022, 9, 5), mileage=90448, certificate_event_id=test.id))
+    _db.session.commit()
+    assert history.has_past(car)
+    assert 'Include its past life' in admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    r = admin.get(f'/cars/{car.id}/history.pdf?past=1')
+    text = ' '.join(' '.join(p.extract_text() for p in PdfReader(BytesIO(r.data)).pages).split())
+    assert 'PAST LIFE' in text and '05/09/2022 90,448 km Test certificate' in text and 'From the test certificates on file' in text
