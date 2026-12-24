@@ -417,7 +417,7 @@
         <div class="cp-facts">
             {{ fact('First registered', day(facts.first_registered) if facts.first_registered) }}
             {{ fact('Imported', ('Yes' ~ (', registered in Ireland ' ~ day(facts.first_registered_ireland) if facts.first_registered_ireland else '')) if facts.imported) }}
-            {{ fact('Owners', facts.owners ~ ' (including you and any garages)' if facts.owners) }}
+            {{ fact('Owners', facts.owners if facts.owners) }}
             {{ fact('Last sold', day(facts.last_sold) if facts.last_sold) }}
             {{ fact('Body', ((facts.body_type | title) ~ (', ' ~ facts.doors ~ ' doors' if facts.doors else '') ~ (', ' ~ facts.seats ~ ' seats' if facts.seats else '')) if facts.body_type) }}
             {{ fact('Colour', (facts.colour ~ (' (you have ' ~ (car.color or 'none') ~ ')' if facts.colour | lower != (car.color or '') | lower else '')) if facts.colour) }}
