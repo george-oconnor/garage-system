@@ -197,6 +197,11 @@ def membership_start():
     try:
         if memberships.has_membership(garage):
             return redirect(memberships.portal(garage, url_for('shop.membership_back', _external=True)), code=303)
+        # Joining starts the membership at once, and what it fetches can't be handed back: the person
+        # has to ask for that, knowing it ends their right to cancel for a refund (Terms, Memberships).
+        if request.form.get('agree') != '1':
+            flash('Tick the box to join.', 'warning')
+            return redirect(url_for('main.pricing'))
         return redirect(memberships.start(
             garage, current_user, tier, interval,
             return_url=url_for('shop.membership_return', _external=True),

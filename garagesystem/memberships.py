@@ -153,6 +153,8 @@ def start(garage, user, tier, interval, return_url, cancel_url):
         'line_items[0][quantity]': 1,
         'metadata[garage_id]': str(garage.id),
         'subscription_data[metadata][garage_id]': str(garage.id),
+        # They ticked "Start straight away... no refund once anything is fetched" just before this.
+        'subscription_data[metadata][agreed_no_refund_once_fetched]': datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),
         'custom_text[submit][message]': f'Renews every {interval} until you cancel, which you can do at any time '
                                         f'from your Account page.',
     })

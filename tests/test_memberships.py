@@ -111,7 +111,7 @@ def _garage(user):
 
 def _join(shop, stripe, tier='few', interval='year'):
     """Choose a plan, pay on Stripe's page, come back."""
-    r = shop.post('/membership/start', data={'tier': tier, 'interval': interval})
+    r = shop.post('/membership/start', data={'tier': tier, 'interval': interval, 'agree': '1'})
     assert r.status_code == 303, r.status_code
     sid = r.headers['Location'].rsplit('/', 1)[1]
     sub = stripe.subscribe(sid)
@@ -193,7 +193,7 @@ def test_the_price_is_made_once_and_found_again(app, shop, bea, stripe):
 
 
 def test_coming_back_without_paying_changes_nothing(shop, bea, stripe):
-    r = shop.post('/membership/start', data={'tier': 'few', 'interval': 'month'})
+    r = shop.post('/membership/start', data={'tier': 'few', 'interval': 'month', 'agree': '1'})
     sid = r.headers['Location'].rsplit('/', 1)[1]
     back = shop.get(f'/membership/return?session_id={sid}')
     assert back.headers['Location'].endswith('/pricing') and _garage(bea).tier == 'free'
@@ -213,7 +213,7 @@ def test_someone_elses_payment_page_gives_you_nothing(app, shop, bea, stripe):
 
 
 def test_the_webhook_is_enough_if_they_never_come_back(app, shop, bea, stripe):
-    r = shop.post('/membership/start', data={'tier': 'many', 'interval': 'month'})
+    r = shop.post('/membership/start', data={'tier': 'many', 'interval': 'month', 'agree': '1'})
     sid = r.headers['Location'].rsplit('/', 1)[1]
     sub = stripe.subscribe(sid)
     session = {'id': sid, 'object': 'checkout.session', 'mode': 'subscription', 'customer': 'cus_1', 'subscription': sub['id']}
@@ -347,7 +347,7 @@ def test_back_from_stripes_pages_picks_up_the_change(app, shop, bea, stripe):
 
 def test_stripe_down(app, shop, bea, stripe):
     stripe.down = True
-    r = shop.post('/membership/start', data={'tier': 'few', 'interval': 'year'}, follow_redirects=True)
+    r = shop.post('/membership/start', data={'tier': 'few', 'interval': 'year', 'agree': '1'}, follow_redirects=True)
     assert 'Nothing was charged.' in r.get_data(as_text=True) and _garage(bea).tier == 'free'
 
 
@@ -366,3 +366,17 @@ def test_deleting_the_account_stops_the_subscription(app, shop, bea, stripe):
     stripe.down = False
     shop.post('/account/delete', data={'del-password': 'correct horse', 'del-confirm': 'DELETE'})
     assert User.query.filter_by(email='bea@example.com').count() == 0 and sub['status'] == 'canceled'
+
+
+def test_joining_needs_the_box_ticked(app, shop, bea, stripe):
+    """Starting at once, with no refund once anything is fetched, is asked for
+    before paying and kept with the membership."""
+    page = shop.get('/pricing').get_data(as_text=True)
+    assert page.count('name="agree" value="1" required') == 2 and "no refund once anything is fetched" in page
+    r = shop.post('/membership/start', data={'tier': 'few', 'interval': 'year'})
+    assert r.status_code == 302 and r.headers['Location'].endswith('/pricing') and not stripe.sessions
+    assert 'Tick the box to join' in shop.get('/pricing').get_data(as_text=True)
+    sub, _ = _join(shop, stripe)
+    sent = next(data for method, path, data, *_ in stripe.calls if (method, path) == ('POST', '/checkout/sessions'))
+    assert sent['subscription_data[metadata][agreed_no_refund_once_fetched]'].startswith('20')
+    assert 'nothing has yet been fetched for your cars' in ' '.join(shop.get('/terms').get_data(as_text=True).split())

@@ -36,6 +36,11 @@
                     <form method="POST" action="{{ url_for('shop.membership_start') }}" class="d-grid gap-2">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="tier" value="{{ t.key }}">
+                        {# Asked for before paying: it is what ends the 14-day right to cancel (Terms, Memberships). #}
+                        <div class="form-check text-start small">
+                            <input class="form-check-input" type="checkbox" id="agree-{{ t.key }}" name="agree" value="1" required>
+                            <label class="form-check-label" for="agree-{{ t.key }}">Start straight away. I understand there's no refund once anything is fetched for my cars.</label>
+                        </div>
                         <button type="submit" name="interval" value="year" class="btn btn-primary">{{ euro(t.year_cents) }} a year</button>
                         <button type="submit" name="interval" value="month" class="btn btn-outline-primary">{{ euro(t.month_cents) }} a month</button>
                     </form>
