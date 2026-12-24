@@ -76,7 +76,7 @@ def test_teaser_shows_a_little_and_signing_up_keeps_the_car(app, anon, provider)
     facts = dict(re.findall(r'<li><span>([^<]+)</span><strong>([^<]+)</strong></li>', page))
     assert facts == {'Version': '1.6 TDI Ambition', 'Body': 'Hatchback', 'Colour': 'Grey', 'Engine': '1.6 litre diesel',
                      'Gearbox': 'Manual', 'First registered': 'January 2020 in Dublin', 'NCT due': 'March 2031'}
-    assert page.count('NCT') == 1                                                     # said once
+    assert page[page.index('class="tmc-facts"'):page.index('</ul>')].count('NCT') == 1     # said once
     # ...with the rest held back, and some things never shown
     locked = page[page.index('class="locked"'):page.index('</ul>')]
     assert 'Power and CO₂' in locked and 'Motor tax estimate' in locked and 'Previous owners' in locked
@@ -207,6 +207,7 @@ def test_logging_in_beside_the_car_keeps_it(app, anon, provider, paul):
     # Both forms are on the page; the link swaps them without leaving it
     assert 'action="/login"' in page and 'data-show="login"' in page and 'Log in and add it' in page
     assert '<div id="login" hidden>' in page and '<div id="join">' in page
+    assert 'In Your Garage' in page and 'Reminders before the NCT' in page      # what fills the space under the short form
     # Any other way to the login page comes back here, on the login form
     r = anon.get('/login')
     assert r.status_code == 302 and r.headers['Location'].endswith('/your-car?login=1')

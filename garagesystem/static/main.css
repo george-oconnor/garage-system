@@ -435,6 +435,9 @@ footer {
 .tmc-facts li span { color: #6b7785; }
 .tmc-facts li strong { color: #1f2d3d; }
 .tmc-facts li.locked strong { color: #a9b3bf; }
+.tmc-gets { list-style: none; margin: 0; padding: 0; }
+.tmc-gets li { display: flex; align-items: center; gap: 0.9rem; padding: 0.55rem 0; color: #44505e; }
+.tmc-gets .tmc-feature-icon { flex: none; width: 38px; height: 38px; margin: 0; font-size: 1.1rem; }
 .tmc-tier { display: flex; flex-direction: column; background: #fff; border: 1px solid #e3e8ee; border-radius: 16px; padding: 1.6rem; }
 .tmc-tier-mine { border-color: var(--gs-sky); box-shadow: 0 0 0 3px rgba(var(--gs-sky-rgb), 0.18); }
 .tmc-tier-top { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
