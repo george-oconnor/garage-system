@@ -26,8 +26,8 @@ from datetime import datetime
 from flask import current_app
 
 from garagesystem import db, tiers
-from garagesystem.models import Garage
-from garagesystem.payments import PaymentError, _stripe, configured, has_live, open_page, test_mode
+from garagesystem.models import Garage, MembershipPayment
+from garagesystem.payments import PaymentError, _fee_of, _stripe, configured, has_live, open_page, side, test_mode
 
 INTERVALS = {'year': 'a year', 'month': 'a month'}
 # Stripe's statuses under which the garage keeps what it pays for. past_due
@@ -178,6 +178,7 @@ def finish(garage, session_id):
     if not isinstance(subscription, dict):
         return False
     apply(garage, subscription)
+    note_payments(garage)
     return has_membership(garage)
 
 
@@ -222,6 +223,50 @@ def sync(garage):
         raise
 
 
+def record_payments(garage):
+    """Note every payment Stripe has taken from this garage's customer, with
+    Stripe's fee, on whichever side it was made. Only memberships are paid
+    through a garage's customer; a report is paid for as a guest. Returns
+    how many were new."""
+    if not garage.stripe_customer_id or garage.stripe_live is None:
+        return 0
+    with side(not garage.stripe_live):
+        if not configured():
+            return 0
+        charges = _stripe('GET', '/charges', [('customer', garage.stripe_customer_id), ('limit', '100'),
+                                              ('expand[]', 'data.balance_transaction')])
+    new = 0
+    for charge in charges.get('data') or []:
+        if not isinstance(charge, dict) or charge.get('status') != 'succeeded' or not charge.get('id') or not charge.get('created'):
+            continue
+        payment = MembershipPayment.query.filter_by(stripe_charge_id=charge['id']).first()
+        if payment is None:
+            payment = MembershipPayment(stripe_charge_id=charge['id'], garage_id=garage.id, tier=garage.tier,
+                                        live=bool(garage.stripe_live), paid_at=datetime.utcfromtimestamp(charge['created']))
+            db.session.add(payment)
+            new += 1
+        payment.amount_cents = int(charge.get('amount') or 0) - int(charge.get('amount_refunded') or 0)
+        fee = _fee_of(charge)
+        payment.fee_cents = fee if fee is not None else payment.fee_cents
+    db.session.commit()
+    return new
+
+
+def note_payments(garage):
+    """record_payments, for where a failure must not get in the way."""
+    try:
+        return record_payments(garage)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(f'garage {garage.id}: membership payments not read')
+        return 0
+
+
+def record_all_payments():
+    """The nightly job: every garage that has ever had a Stripe customer."""
+    return sum(note_payments(g) for g in Garage.query.filter(Garage.stripe_customer_id.isnot(None)).all())
+
+
 def sync_all():
     """The nightly job: every garage with a subscription. Returns (checked, failed)."""
     checked = failed = 0
@@ -263,6 +308,7 @@ def handle_event(event):
         current_app.logger.warning(f'garage {garage.id}: could not re-read subscription: {e}')
         if thing.get('status'):
             apply(garage, thing)
+    note_payments(garage)
 
 
 # ── Managing one ────────────────────────────────────────────

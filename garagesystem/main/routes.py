@@ -272,6 +272,7 @@ def finance():
     if not current_user.is_admin:
         abort(403)
     from garagesystem import finance as money
+    money.catch_up(memberships_too=False)          # the fee on a sale made since last night
     return render_template('finance.html', title='Finance', **money.summary())
 
 
