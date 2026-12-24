@@ -318,6 +318,11 @@ def test_everything_sold_is_on_one_page(app, anon, world, member):
     # ...and the two for a car with no plate to go by
     assert '<h3>VIN decoder</h3><strong>€1.99</strong>' in page and '<a href="/vin" class="btn btn-primary">Decode a VIN</a>' in page
     assert '<h3>Valuation by make and model</h3><strong>€2.99</strong>' in page and 'href="/valuation/by-model"' in page
+    # The footer lists every report under its own heading
+    footer = page[page.index('<footer'):page.index('</footer>')]
+    assert '<h2>Reports</h2>' in footer and '<li><a href="/register">Create a free account</a></li>' in footer
+    for link in ('/check', '/valuation', '/valuation?forecast=1', '/vin', '/valuation/by-model', '/services'):
+        assert f'<li><a href="{link}">' in footer, link
     # Search engines are told, and the footer and the front page lead here
     assert '<loc>https://cars.example/services</loc>' in anon.get('/sitemap.xml').get_data(as_text=True)
     assert 'Allow: /services\n' in anon.get('/robots.txt').get_data(as_text=True)

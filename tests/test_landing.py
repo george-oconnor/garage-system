@@ -65,3 +65,18 @@ def test_footer_credits_georgeoc_with_utm_tags(app, client):
     for c, url in ((app.test_client(), '/'), (app.test_client(), '/login'), (client, '/cars')):
         page = c.get(url).get_data(as_text=True)
         assert 'Powered by' in page and link in page, url
+
+
+def test_footer_has_columns_of_links(app, client):
+    """Reports while they are sold, the garage's own links for whoever is looking, and the site's."""
+    footer = lambda page: page[page.index('<footer'):page.index('</footer>')]
+    out = footer(app.test_client().get('/').get_data(as_text=True))
+    for heading in ('<h2>Your garage</h2>', '<h2>Too Many Cars</h2>'):
+        assert heading in out, heading
+    for link in ('href="/login"', 'href="/privacy"', 'href="/terms"', 'href="/"'):
+        assert link in out, link
+    assert 'href="/dashboard"' not in out and '<h2>Reports</h2>' not in out          # nothing is sold in this test
+    mine = footer(client.get('/cars').get_data(as_text=True))
+    for link in ('href="/dashboard"', 'href="/cars"', 'href="/account"'):
+        assert link in mine, link
+    assert 'href="/register"' not in mine and 'href="/login"' not in mine

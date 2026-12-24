@@ -149,8 +149,8 @@ def test_car_page_lists_only_this_cars_jobs(client, db):
 def test_pages_use_the_whole_screen(client, db):
     car = _populated(db)
     page = client.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert page.count('container-fluid gs-wide') == 2 and 'container-lg' not in page   # the menu bar and the page
-    assert client.get('/cars').get_data(as_text=True).count('container-fluid gs-wide') == 2
+    assert page.count('container-fluid gs-wide') == 3 and 'container-lg' not in page   # the menu bar, the page and the footer
+    assert client.get('/cars').get_data(as_text=True).count('container-fluid gs-wide') == 3
 
 
 def test_garage_page_shows_each_car_with_its_statuses(client, db):

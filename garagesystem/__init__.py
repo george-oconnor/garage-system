@@ -211,6 +211,11 @@ def create_app():
         from garagesystem import checks
         return checks.open_to(current_user)
 
+    def _can_register():
+        """Whether the footer can offer a new account."""
+        from garagesystem.users.utils import registration_open
+        return registration_open()
+
     @app.context_processor
     def inject_globals():
         from datetime import datetime
@@ -223,6 +228,7 @@ def create_app():
             'csrf_token': generate_csrf,
             'pricing_open': tiers.pricing_open,
             'check_open': _check_open,
+            'can_register': _can_register,
             'report_price': _report_price,
             'my_garages': _my_garages,
         }
