@@ -451,6 +451,7 @@ def view_report(car_id, report_id):
         result=report.result,
         value=reports.valuation_figures(report) if report.kind in ('valuation', 'forecast') else None,
         first_opinion=reports.checks_value(car) if report.kind in ('valuation', 'forecast') else None,
+        shown_worth=reports.worth(car) if report.kind in ('valuation', 'forecast') else None,
         schedule=reports.schedule_rows(report) if report.kind == 'schedule' else None,
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,

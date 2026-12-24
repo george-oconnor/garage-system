@@ -244,8 +244,7 @@ def add_missing_tests(car, event, readings, results, today=None):
             continue
         test = ServiceEvent(
             car_id=car.id, event_type='NCT', provider_type='ThirdParty', date=day, mileage_at_event=km,
-            title='CVRT Test' if is_commercial(car, event) else 'NCT Test', nct_result=results.get(day),
-            notes='Added from the odometer history on a test document you uploaded.')
+            title='CVRT Test' if is_commercial(car, event) else 'NCT Test', nct_result=results.get(day))
         car.service_events.append(test)
         db.session.flush()
         _sync_mileage_log(car, test)

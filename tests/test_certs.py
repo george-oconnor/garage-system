@@ -128,7 +128,7 @@ def test_commercial_pass_asks_for_its_certificate_and_reads_it(app, client, db):
     # The May test was in the owner's time and they had no event for it, so one is logged for them.
     assert 'Logged a test you had no event for: 19 May 2026.' in page
     may = ServiceEvent.query.filter_by(date=date(2026, 5, 19)).one()
-    assert (may.title, may.event_type, may.mileage_at_event, may.nct_result) == ('CVRT Test', 'NCT', 314051, None)
+    assert (may.title, may.event_type, may.mileage_at_event, may.nct_result, may.notes) == ('CVRT Test', 'NCT', 314051, None, None)
     assert MileageLog.query.filter_by(mileage=314051).one().source_event_id == may.id
     assert ServiceEvent.query.count() == 2                      # nothing for the 2024 test, before they had the car
     assert '<strong>Not added yet</strong>' not in page and f'/events/{event.id}/certificate' in page

@@ -448,3 +448,49 @@ def test_a_check_with_no_valuation_leaves_the_valuations_as_they_were(admin, car
     assert 'Second opinion' not in admin.get(f'/cars/{car.id}').get_data(as_text=True)
     valuation = CarReport.query.filter_by(kind='valuation').one()
     assert 'Beside Your History Check' not in admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
+
+
+def _two_valuations(car, check_retail, check_trade, days_between=0):
+    from datetime import datetime, timedelta
+    guide = {'retail_valuation_good': check_retail, 'trade_valuation_good': check_trade}
+    bought = datetime(2026, 12, 23, 12)
+    _db.session.add(CarReport(car_id=car.id, kind='history_check', status='ready', date_added=bought, raw_response=json.dumps(
+        {'success': True, 'result': {'report_details': {'report_summary': {}, 'report_details': {'cartell_price_guide': guide}}}})))
+    _db.session.add(CarReport(car_id=car.id, kind='valuation', status='ready', date_added=bought + timedelta(days=days_between),
+                              raw_response=json.dumps(VALUATION)))
+    _db.session.commit()
+
+
+def test_two_valuations_that_broadly_agree_are_averaged(admin, car, api):
+    _two_valuations(car, 21000, 16000, days_between=1)          # the valuation says €22,767 and €17,239
+    worth = reports.worth(car)
+    assert (worth['source'], worth['retail'], worth['trade']) == ('average', 21900, 16600)
+    assert worth['credit'] == 'From the history check of 23 Dec 2026 and the valuation of 24 Dec 2026'
+    assert [p['label'] for p in worth['points'] if p['shown']] == ['From a dealer, average']
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert '<p class="cp-num">€21,900</p>' in page and 'The average of two valuations that broadly agree' in page
+    assert 'From the history check of 23 Dec 2026 and the valuation of 24 Dec 2026' in page
+    valuation = CarReport.query.filter_by(kind='valuation').one()
+    assert "They broadly agree, so the car's page shows the average: €21,900." in admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
+
+
+def test_two_valuations_far_apart_are_not_averaged(admin, car, api):
+    _two_valuations(car, 6400, 4600, days_between=1)
+    worth = reports.worth(car)
+    assert (worth['source'], worth['retail']) == ('valuation', 22767)
+    assert worth['what'].endswith('Your history check put it at €6,400, too far from this to average.')
+    assert worth['credit'] == 'From the valuation · 24 Dec 2026'
+    valuation = CarReport.query.filter_by(kind='valuation').one()
+    assert 'shows the average' not in admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
+
+
+def test_valuations_bought_months_apart_are_not_averaged_and_the_newer_one_stands(admin, car, api):
+    _two_valuations(car, 21000, 16000, days_between=200)        # they agree, but one is old news
+    worth = reports.worth(car)
+    assert (worth['source'], worth['retail']) == ('valuation', 22767) and 'history check' not in worth['what']
+
+
+def test_a_newer_history_check_stands_over_an_old_valuation(admin, car, api):
+    _two_valuations(car, 21000, 16000, days_between=-200)
+    worth = reports.worth(car)
+    assert (worth['source'], worth['retail'], worth['credit']) == ('history check', 21000, 'From the history check · 23 Dec 2026')
