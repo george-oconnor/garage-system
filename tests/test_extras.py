@@ -122,6 +122,27 @@ def test_swapping_cars_does_not_earn_more_than_the_plan_covers(plan):
     assert extras.due(again, tiers.TIERS['few'], NOW) == []
 
 
+def test_a_monthly_membership_gets_one_schedule_a_month(app, plan):
+    app.config['STRIPE_SECRET_KEY'] = 'sk_live_x'
+    garage = _db.session.get(Garage, 1)
+    garage.stripe_subscription_id, garage.sub_status, garage.stripe_live, garage.sub_interval = 'sub_1', 'active', True, 'month'
+    for n in (1, 2):
+        _car(reg=f'25{n}-D-1', vin=f'SJNFAAZE1U000000{n}', km=None, lookup_data='{"result": {}}')
+    plan['answers'] += [Answer(SCHEDULE), Answer(SCHEDULE)]
+    assert extras.run(NOW, dry=True)['fetched'] == 1
+    assert extras.run(NOW)['fetched'] == 1
+    assert extras.run(NOW + timedelta(days=20))['fetched'] == 0
+    assert extras.run(NOW + timedelta(days=31))['fetched'] == 1
+    # Paid by the year, they all come at once
+    garage.sub_interval = 'year'
+    PlanFetch.query.delete()
+    for car in Car.query.all():
+        CarReport.query.filter_by(car_id=car.id).delete()
+    _db.session.commit()
+    assert extras.run(NOW, dry=True)['fetched'] == 2
+    assert extras.allowance(tiers.TIERS['many']) == {'schedule': 10, 'refresh': 40, 'valuation': 20}
+
+
 def test_a_test_membership_gets_nothing_and_a_live_one_does(app, plan):
     garage = _db.session.get(Garage, 1)
     garage.stripe_subscription_id, garage.sub_status, garage.stripe_live = 'sub_1', 'active', False

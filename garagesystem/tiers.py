@@ -58,7 +58,7 @@ TIERS = {t.key: t for t in (
         ('NCT date re-checked twice a year', 'extras'),
         ("Each car's value checked once a year", 'extras'),
     )),
-    Tier('many', 'Too Many', 799, 6900, None, True, True, 30, 30, 10240, 20, 3, 6, 20, (
+    Tier('many', 'Too Many', 799, 6900, None, True, True, 30, 30, 10240, 20, 3, 6, 10, (
         ('As many cars as you have', True),
         ('Everything in A Few', True),
         ('NCT date re-checked every three months', 'extras'),
