@@ -169,6 +169,10 @@ def check():
             problem = 'Tick the box to have it delivered straight away.'
         else:
             try:
+                if image is None:
+                    from garagesystem.cars import photos
+                    image = photos.first_picture(known[0].get('make'), known[0].get('model'), known[0].get('year') or None,
+                                                 known[0].get('colour'), same_age=True)
                 purchase = checks.begin(reg, km, known[0], known[1], image, current_user if member else None, garage)
                 return redirect(payments.checkout(
                     purchase, checks.kind(), None, current_user if member else None,

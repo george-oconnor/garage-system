@@ -1,0 +1,127 @@
+"""A stock photo of a car, from One Auto API's image service.
+
+Used where someone is shown a car before they have a picture of it: the
+car a visitor looked up, a car being looked at with a view to buying, and a
+car that has just been added. Everywhere else, and once the stock photo's
+time is up, the picture is the owner's own upload or a free one from
+Wikimedia Commons (cars/utils.fetch_car_image).
+
+The licence is narrow. A link may be kept and reused for seven days from
+its issue and no longer; the picture itself may not be downloaded, cached
+or re-hosted, so it is always shown straight from the link. Finding a
+picture is free; each link costs 18c, so one is reused for every car of
+the same model, year and colour while it lasts, and the site makes no more
+than STOCK_PHOTOS_PER_DAY of them in a day (0 is off).
+"""
+from datetime import datetime, timedelta
+
+from flask import current_app
+
+from garagesystem import db, oneauto
+from garagesystem.models import Car, StockPhoto
+
+LASTS = timedelta(days=7)
+SPARE = timedelta(hours=2)          # a link this close to its end isn't handed to a new car
+SEARCH, IMAGE, IMAGE_CENTS = '/vehicleimagery/imagesearch/', '/vehicleimagery/imagefromid/', 18
+VIEWS = ('front_right', 'front_left', 'front', 'right', 'left')
+
+
+def daily_cap():
+    return max(int(current_app.config.get('STOCK_PHOTOS_PER_DAY', 0) or 0), 0)
+
+
+def on():
+    return daily_cap() > 0 and oneauto.configured()
+
+
+def made_today(now=None):
+    return StockPhoto.query.filter(StockPhoto.issued_at >= (now or datetime.utcnow()) - timedelta(days=1)).count()
+
+
+def _key(make, model, year, colour):
+    return '|'.join(' '.join(str(x or '').lower().split()) for x in (make, model, year, colour))[:200]
+
+
+def stock_photo(make, model, year, colour=None, body=None, now=None):
+    """A link to a picture of this model in this colour, or None: from the
+    ones already issued while they last, otherwise a new one if there is a
+    picture and the day's limit allows."""
+    if not (on() and make and model and year):
+        return None
+    now = now or datetime.utcnow()
+    key = _key(make, model, year, colour)
+    held = (StockPhoto.query.filter(StockPhoto.key == key, StockPhoto.issued_at > now - LASTS + SPARE)
+            .order_by(StockPhoto.issued_at.desc()).first())
+    if held is not None:
+        return held.url
+    if made_today(now) >= daily_cap():
+        return None
+    found, _ = oneauto.ask(SEARCH, {'manufacturer_desc': make, 'model_range_desc': model, 'manufactured_year': year})
+    found = [f for f in found if isinstance(f, dict) and f.get('image_ids')] if isinstance(found, list) else []
+    if not found:
+        return None
+    same_body = [f for f in found if body and str(f.get('body_type_desc') or '').lower() == str(body).lower()]
+    ids = (same_body or found)[0]['image_ids']
+    image_id = next((ids[v] for v in VIEWS if ids.get(v)), None)
+    if not image_id:
+        return None
+    ask = {'image_id': image_id, 'image_background': 'Transparent', 'image_width_px': 800, 'image_format': 'webp',
+           'include_shadow': 'true'}
+    answer = None
+    if colour:
+        answer, _ = oneauto.ask(IMAGE, {**ask, 'generic_colour_desc': str(colour).title()})
+    if not isinstance(answer, dict):
+        answer, _ = oneauto.ask(IMAGE, ask)     # a colour it doesn't know isn't charged for; take its own
+    url = str(answer.get('image_url') or '') if isinstance(answer, dict) else ''
+    if not url.startswith('https://'):
+        return None
+    db.session.add(StockPhoto(key=key, url=url, issued_at=now))
+    db.session.commit()
+    return url
+
+
+def until_of(url):
+    """When a picture's link stops being usable, or None for a picture that
+    isn't one of these (and so has no end)."""
+    if not url:
+        return None
+    issued = StockPhoto.query.filter_by(url=url).order_by(StockPhoto.issued_at.desc()).first()
+    return issued.issued_at + LASTS if issued is not None else None
+
+
+def first_picture(make, model, year, colour=None, body=None, same_age=False):
+    """The picture a car starts with: a stock photo if there is one, else a
+    free one. Never raises: a picture is a nicety."""
+    from garagesystem.cars.utils import fetch_car_image
+    try:
+        url = stock_photo(make, model, year, colour, body)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('stock photo')
+        url = None
+    if url:
+        return url
+    try:
+        return fetch_car_image(make, model, year, same_age=same_age)
+    except Exception:
+        return None
+
+
+def retire(now=None):
+    """Take down every stock photo whose seven days are up, putting a free
+    picture in its place where there is one, and forget the old links.
+    Returns how many cars changed. Run by the nightly job; a page never
+    shows an expired one in the meantime (Car.picture)."""
+    from garagesystem.cars.utils import fetch_car_image
+    now = now or datetime.utcnow()
+    changed = 0
+    for car in Car.query.filter(Car.image_until.isnot(None), Car.image_until <= now).all():
+        try:
+            car.image_url = fetch_car_image(car.make, car.model, car.year)
+        except Exception:
+            car.image_url = None
+        car.image_until = None
+        changed += 1
+    StockPhoto.query.filter(StockPhoto.issued_at <= now - LASTS).delete(synchronize_session=False)
+    db.session.commit()
+    return changed

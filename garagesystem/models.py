@@ -194,7 +194,10 @@ class Car(db.Model):
     purchase_mileage = db.Column(db.Integer, nullable=True)
     notes = db.Column(db.Text, nullable=True)
     lookup_data = db.Column(db.Text, nullable=True)      # raw JSON from vehicle lookup API
-    image_url = db.Column(db.Text, nullable=True)        # thumbnail URL from Wikimedia Commons
+    image_url = db.Column(db.Text, nullable=True)        # a picture's address: Wikimedia Commons, or a stock photo
+    # Set for a stock photo (garagesystem/cars/photos.py): its link may be
+    # used until then and not after.
+    image_until = db.Column(db.DateTime, nullable=True)
     image_custom = db.Column(db.String(200), nullable=True)  # user-uploaded image filename
     # A car the garage is only looking at (it had a History Check bought for it
     # before buying, garagesystem/checks.py). Not one of the garage's own cars:
@@ -202,6 +205,20 @@ class Car(db.Model):
     watching = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     date_modified = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    @property
+    def picture(self):
+        """The picture to show when the owner hasn't uploaded one, or None.
+        A stock photo past its time is never shown."""
+        if self.image_until is not None and self.image_until <= datetime.utcnow():
+            return None
+        return self.image_url
+
+    @property
+    def stock_until(self):
+        """The day a stock photo on show comes down, or None when the
+        picture on show isn't one."""
+        return self.image_until if self.image_until and not self.image_custom and self.picture else None
 
     mileage_logs = db.relationship(
         'MileageLog', backref='car', lazy=True,
@@ -582,6 +599,16 @@ class StockItem(db.Model):
 
     def __repr__(self):
         return f'StockItem({self.name} x{self.quantity})'
+
+
+class StockPhoto(db.Model):
+    """A link to a stock photo of a model in a colour, issued by the image
+    service (garagesystem/cars/photos.py). Kept for the seven days the link
+    may be used, so cars alike share one, then deleted."""
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(200), nullable=False, index=True)      # make|model|year|colour
+    url = db.Column(db.Text, nullable=False)
+    issued_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
 
 
 class VehicleLookup(db.Model):

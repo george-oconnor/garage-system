@@ -4,7 +4,7 @@ from datetime import datetime, date
 
 from garagesystem import db, limiter, payments, tiers, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
-from garagesystem.cars import cartell, certs, past, plan, reports
+from garagesystem.cars import cartell, certs, past, photos, plan, reports
 from garagesystem.cars import vin as vins
 from garagesystem.tenancy import (all_cars_query, cars_query, current_garage, garage_id, get_car_or_404,
                                   get_mileage_log_or_404, watched_query)
@@ -210,6 +210,7 @@ def add_car_details():
     form = AddCarForm(data=prefill)
 
     if form.validate_on_submit():
+        picture = photos.first_picture(form.make.data.strip(), form.model.data.strip(), form.year.data, form.color.data)
         car = Car(
             garage_id=garage_id(),
             registration=form.registration.data.upper().strip(),
@@ -228,7 +229,7 @@ def add_car_details():
             purchase_mileage=convert_mileage_to_km(form.purchase_mileage.data, form.purchase_mileage_unit.data),
             notes=form.notes.data or None,
             lookup_data=prefill.get('lookup_data') or None,
-            image_url=fetch_car_image(form.make.data.strip(), form.model.data.strip(), form.year.data),
+            image_url=picture, image_until=photos.until_of(picture),
         )
         db.session.add(car)
         db.session.flush()  # assign car.id before creating related rows
@@ -381,6 +382,7 @@ def edit_car(car_id):
             # Refresh auto image if make/model changed (only used as fallback)
             if car.make != form.make.data.strip() or car.model != form.model.data.strip() or not car.image_url:
                 car.image_url = fetch_car_image(form.make.data.strip(), form.model.data.strip(), form.year.data)
+                car.image_until = None
             car.date_modified = datetime.utcnow()
             db.session.commit()
             flash('Car updated.', 'success')

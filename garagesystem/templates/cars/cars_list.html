@@ -31,11 +31,11 @@
 <div class="gp-grid">
     {% for g in garage %}
     {% set car = g.car %}
-    {% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.image_url %}
+    {% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.picture %}
     {% set last = car.ordered_events[0] if car.ordered_events else none %}
     <article class="cp-card gp-car">
         <div class="gp-photo">
-            {% if display_img %}<img src="{{ display_img }}" alt="" loading="lazy">{% else %}<i class="bi bi-car-front"></i>{% endif %}
+            {% if display_img %}<img src="{{ display_img }}" alt="" loading="lazy"{% if car.stock_until %} class="cp-stock"{% endif %}>{% else %}<i class="bi bi-car-front"></i>{% endif %}
             <span class="reg-plate reg-plate-sm gp-plate">{{ car.registration | format_reg }}</span>
         </div>
         <div class="cp-pad gp-body">
