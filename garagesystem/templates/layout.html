@@ -176,18 +176,57 @@
     {% block content %}{% endblock content %}
 </div>
 
-<footer class="footer gs-footer py-3 mt-5">
-    <div class="container text-center">
-        <small>{{ app_name }} &copy; {{ now.year }}
-            {% if check_open() %}<span class="mx-1">&middot;</span><a href="{{ url_for('shop.services') }}">Services</a>
-            <span class="mx-1">&middot;</span><a href="{{ url_for('shop.check') }}">Car history check</a>
-            <span class="mx-1">&middot;</span><a href="{{ url_for('shop.valuation') }}">Car valuation</a>
-            <span class="mx-1">&middot;</span><a href="{{ url_for('quick.vin') }}">VIN decoder</a>{% endif %}
-            {% if pricing_open() %}<span class="mx-1">&middot;</span><a href="{{ url_for('main.pricing') }}">Pricing</a>{% endif %}
-            <span class="mx-1">&middot;</span><a href="{{ url_for('main.privacy') }}">Privacy</a>
-            <span class="mx-1">&middot;</span><a href="{{ url_for('main.terms') }}">Terms</a>
-            {% if analytics %}<span class="mx-1">&middot;</span><a href="#" data-cookie-settings>Cookie settings</a>{% endif %}
-            <span class="mx-1">&middot;</span>Powered by <a href="https://georgeoc.com/?utm_source=toomanycars.ie&amp;utm_medium=referral&amp;utm_campaign=powered-by&amp;utm_content=footer" target="_blank" rel="noopener">georgeoc.com</a></small>
+<footer class="footer gs-footer mt-5">
+    {# As wide as the page above it, like the menu bar. #}
+    <div class="{{ self.page_width() }} px-3">
+        <div class="row gy-4 gs-footer-cols">
+            <div class="col-12 col-md-3">
+                <a class="gs-footer-brand" href="{{ url_for('main.index') }}">
+                    <img src="{{ url_for('static', filename='logo.svg', v=static_version('logo.svg')) }}" alt="" width="34" height="34">
+                    <span>{{ app_name }}</span>
+                </a>
+            </div>
+            {% if check_open() %}
+            <nav class="col-6 col-md-3" aria-label="Reports">
+                <h2>Reports</h2>
+                <ul>
+                    <li><a href="{{ url_for('shop.check') }}">Car history check</a></li>
+                    <li><a href="{{ url_for('shop.valuation') }}">Car valuation</a></li>
+                    <li><a href="{{ url_for('shop.valuation', forecast=1) }}">Valuation with forecast</a></li>
+                    <li><a href="{{ url_for('quick.vin') }}">VIN decoder</a></li>
+                    <li><a href="{{ url_for('quick.value') }}">Valuation by make and model</a></li>
+                    <li><a href="{{ url_for('shop.services') }}">All services</a></li>
+                </ul>
+            </nav>
+            {% endif %}
+            <nav class="col-6 col-md-3" aria-label="Your garage">
+                <h2>Your garage</h2>
+                <ul>
+                    {% if current_user.is_authenticated %}
+                    <li><a href="{{ url_for('main.home') }}">Dashboard</a></li>
+                    <li><a href="{{ url_for('cars.cars_list') }}">Cars</a></li>
+                    <li><a href="{{ url_for('users.account') }}">Account</a></li>
+                    {% else %}
+                    {% if can_register() %}<li><a href="{{ url_for('users.register') }}">Create a free account</a></li>{% endif %}
+                    <li><a href="{{ url_for('users.login') }}">Log in</a></li>
+                    {% endif %}
+                    {% if pricing_open() %}<li><a href="{{ url_for('main.pricing') }}">Pricing</a></li>{% endif %}
+                </ul>
+            </nav>
+            <nav class="col-6 col-md-3" aria-label="About this site">
+                <h2>{{ app_name }}</h2>
+                <ul>
+                    <li><a href="{{ url_for('main.index') }}">Home</a></li>
+                    <li><a href="{{ url_for('main.privacy') }}">Privacy</a></li>
+                    <li><a href="{{ url_for('main.terms') }}">Terms</a></li>
+                    {% if analytics %}<li><a href="#" data-cookie-settings>Cookie settings</a></li>{% endif %}
+                </ul>
+            </nav>
+        </div>
+        <div class="gs-footer-base">
+            <span>{{ app_name }} &copy; {{ now.year }}</span>
+            <span>Powered by <a href="https://georgeoc.com/?utm_source=toomanycars.ie&amp;utm_medium=referral&amp;utm_campaign=powered-by&amp;utm_content=footer" target="_blank" rel="noopener">georgeoc.com</a></span>
+        </div>
     </div>
 </footer>
 
