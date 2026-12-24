@@ -38,14 +38,20 @@
 {% if not value.now %}<div class="cp-note">The provider had no valuation for this car.</div>{% else %}
 <div class="cp-grid">
     {% for heading, figures in [('Today', value.now), ('In a year', value.future)] if figures %}
-    <div class="cp-card cp-pad">
+    <div class="cp-card cp-pad vl-card">
         <div class="cp-head"><h2>{{ heading }}</h2>{% if figures.mileage %}<span class="cp-src">at {{ '{:,}'.format(figures.mileage) }} km</span>{% endif %}</div>
-        <p class="cp-label">To buy from a dealer</p>
-        <p class="cp-price">{{ euro(figures.retail_average) }}</p>
-        <p class="cp-src mb-4">{{ euro(figures.retail_low) }} to {{ euro(figures.retail_high) }}</p>
-        <p class="cp-label">As a trade-in</p>
-        <p class="cp-price" style="font-size: 1.75rem">{{ euro(figures.trade_average) }}</p>
-        <p class="cp-src">{{ euro(figures.trade_low) }} to {{ euro(figures.trade_high) }}</p>
+        <div class="vl-top">
+            <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euro(figures.retail_average) }}</p>
+            <p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euro(figures.trade_average) }}</p>
+        </div>
+        {% if figures.points %}
+        <div class="cp-scale vl-scale" aria-hidden="true">{% for p in figures.points %}<span{% if p.shown %} class="cp-scale-on"{% endif %} style="left: {{ p.pct }}%"></span>{% endfor %}</div>
+        <ul class="cp-scale-key vl-key">
+            {% for p in figures.points %}
+            <li{% if p.shown %} class="cp-scale-on"{% endif %}><i style="background: {{ p.colour }}"></i><span>{{ p.label }}</span><strong>{{ euro(p.value) }}</strong></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
     </div>
     {% endfor %}
 </div>
