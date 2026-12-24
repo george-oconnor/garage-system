@@ -14,7 +14,7 @@
 {% else %}
 <p class="mt-3 mb-4">Taken from the site's One Auto credit as soon as you press the button.</p>
 <div class="d-flex flex-wrap gap-2">
-    <button type="submit" class="cp-do">Get it</button>
-    {% if current_user.is_admin and price %}<a class="cp-quiet" href="{{ url_for(kind.endpoint, card=1) }}">Pay by card instead</a>{% endif %}
+    <button type="submit" class="cp-do">Get it for €{{ '%.2f'|format(price / 100) }}</button>
+    {% if can_pay %}<a class="cp-quiet" href="{{ url_for(kind.endpoint, card=1) }}">Pay by card instead</a>{% endif %}
 </div>
 {% endif %}

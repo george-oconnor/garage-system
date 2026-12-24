@@ -29,12 +29,13 @@ class Quick:
     key: str
     name: str
     price_cents: int
+    cost_cents: int            # the most the provider charges the site for one
     endpoint: str              # its own page, where it is ordered
 
 
 KINDS = {k.key: k for k in (
-    Quick('vin_decode', 'VIN Decoder', 199, 'quick.vin'),
-    Quick('model_value', 'Valuation', 299, 'quick.value'),
+    Quick('vin_decode', 'VIN Decoder', 199, vins.DECODER_CENTS + vins.MAKERS_CENTS, 'quick.vin'),
+    Quick('model_value', 'Valuation', 299, VALUE_BY_ID_CENTS, 'quick.value'),
 )}
 
 

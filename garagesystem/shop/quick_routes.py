@@ -46,8 +46,11 @@ def _selling(kind):
     """What an order page needs to show its price and its button."""
     member = current_user.is_authenticated
     by_card = member and payments.open_to(current_user) and (not current_user.is_admin or request.values.get('card') == '1')
+    # An administrator ordering on the site's credit is shown what it costs the site, as on a report's order page.
     return {'kind': kind, 'by_card': by_card, 'test_card': payments.test_mode() if member else False,
-            'price': quick.price_cents(kind, current_garage() if member else None)}
+            'can_pay': member and payments.open_to(current_user),
+            'price': (quick.price_cents(kind, current_garage() if member else None)
+                      if by_card or not getattr(current_user, 'is_admin', False) else kind.cost_cents)}
 
 
 # ── The VIN Decoder ─────────────────────────────────────────
