@@ -160,7 +160,7 @@ def sync_auto_tasks(today=None, garage_id=None):
     today = today or _date.today()
     garage_id = garage_id or _current_garage_id()
     specs = []
-    for car in Car.query.filter_by(garage_id=garage_id).all():
+    for car in Car.query.filter_by(garage_id=garage_id, watching=False).all():
         specs.extend(car_due_specs(car, today))
     specs.extend(stock_due_specs(garage_id))
     by_subject = {s['subject']: s for s in specs}

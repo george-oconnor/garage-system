@@ -1,0 +1,65 @@
+{% extends "layout.html" %}
+{% block page_width %}container-lg{% endblock %}
+{% block content %}
+<div class="row g-4 justify-content-center mt-2 mb-5">
+    <div class="col-lg-5">
+        <div class="tmc-found tmc-found-body">
+            <div class="d-flex justify-content-between align-items-center gap-3">
+                <span class="reg-plate">{{ purchase.registration | format_reg }}</span>
+                <span class="badge text-bg-success">Paid</span>
+            </div>
+            <h1>{{ car.name or 'History Check' }}</h1>
+            <p class="tmc-due-head mb-0">History Check</p>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="tmc-found tmc-found-body">
+            <h2 class="tmc-h2 mb-3">{{ 'Create Your Account To Read It' if can_join else 'Log In To Read It' }}</h2>
+
+            {% if can_join %}
+            <div id="join"{{ ' hidden' if logging_in }}>
+                <form method="POST" action="{{ url_for('users.register') }}">
+                    {% set with_car = false %}
+                    {% set first_account = false %}
+                    {% set submit_label = 'Create free account' %}
+                    {% include 'users/_register_fields.html' %}
+                </form>
+                <p class="text-center text-muted small mt-3 mb-0">
+                    Already have an account? <a href="{{ url_for('shop.check_result', token=purchase.token, login=1) }}" data-show="login">Log in</a>
+                </p>
+            </div>
+            {% endif %}
+
+            <div id="login"{{ ' hidden' if not logging_in }}>
+                <form method="POST" action="{{ url_for('users.login') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label class="form-label" for="login-email">Email</label>
+                        <input class="form-control" id="login-email" name="email" type="email" required maxlength="120"
+                               autocomplete="username" inputmode="email" value="{{ login_form.email.data or '' }}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="login-password">Password</label>
+                        <input class="form-control" id="login-password" name="password" type="password" required autocomplete="current-password">
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Log in and read it</button>
+                </form>
+                <p class="text-center text-muted small mt-3 mb-0">
+                    <a href="{{ url_for('users.reset_request') }}">Forgot your password?</a>
+                    {% if can_join %}<br>New here? <a href="{{ url_for('shop.check_result', token=purchase.token) }}" data-show="join">Create an account</a>{% endif %}
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+document.querySelectorAll('[data-show]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+        e.preventDefault();
+        ['join', 'login'].forEach(function (id) { var el = document.getElementById(id); if (el) el.hidden = id !== link.dataset.show; });
+        var first = document.querySelector('#' + link.dataset.show + ' input:not([type=hidden])');
+        if (first) first.focus();
+    });
+});
+</script>
+{% endblock content %}

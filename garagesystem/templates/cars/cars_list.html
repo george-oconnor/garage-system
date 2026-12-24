@@ -71,7 +71,46 @@
     {% endfor %}
 </div>
 
-{% for car in cars %}
+{% else %}
+<div class="cp-card cp-pad text-center" style="margin-top: -40px; padding: 48px 24px">
+    <i class="bi bi-car-front fs-1 d-block mb-3" style="color: #a9b8c8"></i>
+    <h2 class="mb-2">No cars yet</h2>
+    <p class="cp-meta">Add one by its registration and it will show up here with its test, tax and service dates.</p>
+    <a href="{{ url_for('cars.add_car_step1') }}" class="cp-do"><i class="bi bi-plus-lg me-1"></i>Add your first car</a>
+</div>
+{% endif %}
+
+{% if watched or can_check %}
+<div class="cp-card cp-pad mt-4">
+    <div class="cp-head">
+        <h2>Cars I'm Looking At</h2>
+        {% if can_check %}<a class="cp-quiet" href="{{ url_for('shop.check') }}"><i class="bi bi-search me-1"></i>Check a car</a>{% endif %}
+    </div>
+    {% for car in watched %}
+    {% set check = car.reports | selectattr('kind', 'equalto', 'history_check') | selectattr('status', 'equalto', 'ready') | first %}
+    <div class="cp-row">
+        <div class="d-flex align-items-center gap-3 cp-row-main">
+            <span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span>
+            <div class="cp-row-main">
+                <p class="cp-title">{% if car.year %}{{ car.year }} {% endif %}{{ nice(car.make) }} {{ nice(car.model) }}</p>
+                {% if car.latest_mileage %}<p class="cp-meta">{{ '{:,}'.format(car.latest_mileage) }} km</p>{% endif %}
+            </div>
+        </div>
+        <div class="d-flex flex-wrap justify-content-end gap-2">
+            {% if check %}<a class="cp-do" href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.id) }}">History Check</a>
+            {% else %}<a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Open</a>{% endif %}
+            <form method="POST" action="{{ url_for('cars.bought_car', car_id=car.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="cp-quiet">I bought it</button>
+            </form>
+            <button type="button" class="cp-quiet" data-bs-toggle="modal" data-bs-target="#deleteModal{{ car.id }}" aria-label="Remove {{ car.registration }}"><i class="bi bi-trash"></i></button>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% for car in cars + watched %}
 <!-- Delete modal for {{ car.registration }} -->
 <div class="modal fade" id="deleteModal{{ car.id }}" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -101,15 +140,6 @@
     </div>
 </div>
 {% endfor %}
-
-{% else %}
-<div class="cp-card cp-pad text-center" style="margin-top: -40px; padding: 48px 24px">
-    <i class="bi bi-car-front fs-1 d-block mb-3" style="color: #a9b8c8"></i>
-    <h2 class="mb-2">No cars yet</h2>
-    <p class="cp-meta">Add one by its registration and it will show up here with its test, tax and service dates.</p>
-    <a href="{{ url_for('cars.add_car_step1') }}" class="cp-do"><i class="bi bi-plus-lg me-1"></i>Add your first car</a>
-</div>
-{% endif %}
 
 </div>
 {% endblock content %}

@@ -1,12 +1,14 @@
 """Where a card payment comes back to: the customer's browser after paying,
 and Stripe's own calls. The work is in garagesystem/payments.py."""
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+import re
+
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
-from garagesystem import csrf, db, limiter, memberships, payments, tiers
+from garagesystem import checks, csrf, db, limiter, memberships, payments, tiers
 from garagesystem.cars import reports
 from garagesystem.models import Car, Purchase
-from garagesystem.tenancy import current_garage, garage_id
+from garagesystem.tenancy import all_cars_query, current_garage, garage_id
 
 shop = Blueprint('shop', __name__)
 
@@ -24,32 +26,155 @@ def purchase_return(purchase_id):
     purchase = Purchase.query.filter_by(id=purchase_id, garage_id=garage_id()).first()
     if purchase is None:
         abort(404)
-    if purchase.status in ('created', 'paid'):
-        session = payments.read_session(purchase)
-        if session is not None:
-            payments.settle(purchase, session)
+    _ask_stripe(purchase)
+    return _outcome(purchase)
 
+
+def _ask_stripe(purchase):
+    if purchase.status in ('created', 'paid'):
+        paid_for = payments.read_session(purchase)
+        if paid_for is not None:
+            payments.settle(purchase, paid_for)
+
+
+def _told_refunded(purchase):
+    """Say the money has gone back, if it has. purchase.error is the
+    supplier's own wording, kept for the Admin page."""
+    kind = reports.KINDS.get(purchase.kind)
+    name = kind.name.lower() if kind else 'report'
+    if purchase.status == 'refunded':
+        flash(f"There was a problem fetching the {name} for your car. "
+              f"You have been refunded {euro(purchase.amount_cents)}.", 'refund')
+    elif purchase.status == 'refund_due':
+        flash(f"There was a problem fetching the {name} for your car. "
+              f"Your {euro(purchase.amount_cents)} will be refunded.", 'refund')
+    return purchase.status in ('refunded', 'refund_due')
+
+
+def _outcome(purchase):
+    """Where someone goes once Stripe has been asked about their purchase."""
     kind = reports.KINDS.get(purchase.kind)
     name = kind.name if kind else 'Your report'
     car = db.session.get(Car, purchase.car_id) if purchase.car_id else None
-    back = url_for('cars.view_car', car_id=car.id) if car else url_for('main.home')
+    back = (url_for('cars.view_car', car_id=car.id) if car
+            else url_for('cars.cars_list') if purchase.registration else url_for('main.home'))
     if purchase.status == 'delivered' and car is not None and purchase.report_id:
         return redirect(url_for('cars.view_report', car_id=car.id, report_id=purchase.report_id))
     if purchase.status == 'paid':
         # Paid, and the report is being fetched (by Stripe's call, most likely).
         return render_template('shop/waiting.html', title=name, name=name, back=back)
-    if purchase.status == 'refunded':
-        # purchase.error is the supplier's own wording, kept for the Admin page.
-        flash(f"There was a problem fetching the {name.lower()} for your car. "
-              f"You have been refunded {euro(purchase.amount_cents)}.", 'refund')
-    elif purchase.status == 'refund_due':
-        flash(f"There was a problem fetching the {name.lower()} for your car. "
-              f"Your {euro(purchase.amount_cents)} will be refunded.", 'refund')
-    else:
+    if not _told_refunded(purchase):
         flash('No payment was taken.', 'info')
         if car is not None and kind is not None:
             return redirect(url_for('cars.order_report', car_id=car.id, kind=kind.key))
+        if purchase.registration:
+            return redirect(url_for('shop.check', registration=purchase.registration))
     return redirect(back)
+
+
+# ── A History Check for a car you might buy (checks.py) ─────
+
+PLATE = re.compile(r'[A-Z0-9]{3,12}')
+
+
+@shop.route('/check', methods=['GET', 'POST'])
+@limiter.limit('20 per hour', methods=['POST'])
+def check():
+    """Order one. Someone with no account comes from the front page's
+    lookup, which this browser's session remembers; someone logged in gives
+    the registration here."""
+    from garagesystem.cars import lookup
+    if not checks.open_to(current_user):
+        abort(404)
+    member = current_user.is_authenticated
+    image = None
+    if member:
+        reg = lookup.normalise_registration(request.values.get('registration'))
+        if not reg:
+            return render_template('shop/check.html', title='History Check', car=None, price=checks.price_cents(current_garage()))
+        if not PLATE.fullmatch(reg):
+            flash('Enter the registration, like 12-D-12345.', 'warning')
+            return redirect(url_for('shop.check'))
+        mine = next((c for c in all_cars_query() if lookup.normalise_registration(c.registration) == reg), None)
+        if mine is not None:
+            # Already here: its own page sells the check, at its own mileage.
+            return redirect(url_for('cars.order_report', car_id=mine.id, kind=checks.KIND))
+        found = lookup.lookup_vehicle(reg, current_user, garage_id())
+        if not found.data:
+            flash(found.error or lookup.NOT_FOUND_MESSAGE.split('.')[0] + '.', 'warning')
+            return redirect(url_for('shop.check'))
+    else:
+        looked_up = lookup.waiting_car(session)
+        if not looked_up:
+            return redirect(url_for('main.index'))
+        reg, image = lookup.normalise_registration(looked_up['registration']), looked_up.get('image')
+    known = lookup.known(reg)
+    car = lookup.visitor_teaser(reg)
+    if not known or not car['found']:
+        flash("We couldn't look that car up, so it can't be checked just now.", 'warning')
+        return redirect(url_for('shop.check') if member else url_for('main.your_car'))
+    garage = current_garage() if member else None
+    back = url_for('cars.cars_list') if member else url_for('main.your_car')
+
+    problem = None
+    if request.method == 'POST':
+        km = checks.to_km(request.form.get('mileage'), request.form.get('unit'))
+        if km is None:
+            problem = "Enter the mileage from the advert, in numbers."
+        elif request.form.get('agree') != '1':
+            problem = 'Tick the box to have it delivered straight away.'
+        else:
+            try:
+                purchase = checks.begin(reg, km, known[0], known[1], image, current_user if member else None, garage)
+                return redirect(payments.checkout(
+                    purchase, checks.kind(), None, current_user if member else None,
+                    return_url=url_for('shop.check_result', token=purchase.token, _external=True),
+                    cancel_url=url_for('shop.check', registration=reg if member else None, _external=True)), code=303)
+            except payments.PaymentError as e:
+                current_app.logger.error(f'history check for a car to buy: {e}')
+                problem = "Card payment isn't working just now. Nothing was charged."
+    return render_template('shop/check.html', title='History Check', car=car, kind=checks.kind(), back=back, problem=problem,
+                           price=checks.price_cents(garage), test_card=payments.test_mode(),
+                           mileage=request.form.get('mileage', ''), unit=request.form.get('unit', 'km'))
+
+
+@shop.route('/check/<token>')
+@limiter.limit('120 per hour')
+def check_result(token):
+    """Back from paying, and the link in the email. With an account the
+    check is collected and opened; without one, this is where to make one."""
+    purchase = Purchase.query.filter_by(token=token).first() if 20 <= len(token) <= 64 else None
+    if purchase is None:
+        abort(404)
+    _ask_stripe(purchase)
+
+    if current_user.is_authenticated:
+        if purchase.status == 'held':
+            checks.claim(purchase, current_user)
+        session.pop(checks.SESSION_KEY, None)
+        never_paid = purchase.status in ('created', 'expired') and purchase.user_id in (None, current_user.id)
+        if not never_paid and purchase.garage_id != garage_id():
+            abort(404)
+        return _outcome(purchase)
+
+    if purchase.status == 'held':
+        from garagesystem.cars.lookup import visitor_teaser
+        from garagesystem.users.forms import LoginForm, RegisterForm
+        from garagesystem.users.utils import registration_open, turnstile_enabled
+        session[checks.SESSION_KEY] = purchase.token
+        session.pop('visitor_car', None)        # it is being looked at, not added to a garage
+        return render_template(
+            'shop/collect.html', title='History Check', purchase=purchase, car=visitor_teaser(purchase.registration),
+            form=RegisterForm(email=purchase.email), login_form=LoginForm(email=purchase.email),
+            logging_in=request.args.get('login') == '1' or not registration_open(), can_join=registration_open(),
+            turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
+    if _told_refunded(purchase):
+        return redirect(url_for('main.index'))
+    if purchase.status in ('created', 'expired'):
+        flash('No payment was taken.', 'info')
+        return redirect(url_for('shop.check'))
+    # Collected already: it is in somebody's account.
+    return redirect(url_for('users.login', next=url_for('shop.check_result', token=token)))
 
 
 # ── Memberships ─────────────────────────────────────────────

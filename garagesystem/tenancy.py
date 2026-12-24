@@ -37,6 +37,18 @@ def garage_id():
 # ── Queries limited to the current garage ───────────────────
 
 def cars_query():
+    """The garage's own cars. A car it is only looking at (Car.watching) is
+    not one of them: see watched_query and all_cars_query."""
+    return Car.query.filter(Car.garage_id == garage_id(), Car.watching.is_(False))
+
+
+def watched_query():
+    return Car.query.filter(Car.garage_id == garage_id(), Car.watching.is_(True))
+
+
+def all_cars_query():
+    """Its own cars and the ones it is looking at: for finding one car, and
+    for checking a registration isn't already there."""
     return Car.query.filter(Car.garage_id == garage_id())
 
 
@@ -55,7 +67,7 @@ def events_query():
 # ── Single rows: the row, or None / 404 if it isn't this garage's ──
 
 def get_car(car_id):
-    return cars_query().filter(Car.id == car_id).first() if car_id else None
+    return all_cars_query().filter(Car.id == car_id).first() if car_id else None
 
 
 def get_stock(item_id):

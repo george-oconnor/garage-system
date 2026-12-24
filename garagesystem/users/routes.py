@@ -3,7 +3,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, render_template, request, redirect, session, url_for, flash, send_file
 from flask_login import login_user, logout_user, login_required, current_user
 
-from garagesystem import bcrypt, db, limiter, memberships, payments, tiers
+from garagesystem import bcrypt, checks, db, limiter, memberships, payments, tiers
 from garagesystem.models import User
 from garagesystem.tenancy import create_user_with_garage
 from garagesystem.account import delete_account, deletion_blocker, export_zip, purge_stale_data
@@ -77,6 +77,9 @@ def login():
                       f'{user.email}; check your spam folder if you can\'t see it.', 'warning')
                 return redirect(url_for('users.login'))
             login_user(user, remember=form.remember.data)
+            held = checks.waiting_for(user, session)
+            if held is not None:
+                return redirect(url_for('shop.check_result', token=held.token))
             car = _take_waiting_car(user)
             if car is not None:
                 return car
@@ -168,9 +171,10 @@ def register():
                 user = create_user_with_garage(form.first_name.data, email, hashed_pw, last_name=form.last_name.data)
                 user.terms_accepted_at = datetime.utcnow()
                 db.session.flush()
-                # The car they looked up on the front page goes with them.
+                # The car they looked up on the front page goes with them,
+                # unless they paid to have it checked: that one isn't theirs.
                 looked_up = session.pop('visitor_car', None)
-                if looked_up:
+                if looked_up and not session.get(checks.SESSION_KEY):
                     from garagesystem.cars.lookup import add_visitor_car
                     add_visitor_car(user, user.garage.id, looked_up.get('registration'), looked_up.get('image'))
                 send_verification_email(user)
@@ -207,6 +211,9 @@ def verify_email(token):
         if not current_user.is_authenticated:
             login_user(user)
             flash('Email confirmed. Welcome!', 'success')
+            held = checks.waiting_for(user, session)
+            if held is not None:
+                return redirect(url_for('shop.check_result', token=held.token))
             cars = user.garage.cars if user.garage else []
             if len(cars) == 1:
                 return redirect(url_for('cars.view_car', car_id=cars[0].id))

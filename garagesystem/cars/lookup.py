@@ -265,6 +265,47 @@ def waiting_car(session, now=None):
     return looked_up if (now or datetime.utcnow()) - at < VISITOR_CAR_WAITS else None
 
 
+def known(registration, now=None):
+    """What a recent lookup of this registration found, as (details, the
+    provider's raw answer), or None."""
+    reg = normalise_registration(registration)
+    hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
+    if not hit:
+        return None
+    return json.loads(hit.data_json), hit.raw_response
+
+
+def car_from(garage_id, registration, data, raw=None, image_url=None, watching=False):
+    """A new car in this garage, built from what a lookup found. None when
+    the lookup doesn't say what the car is. watching: a car the garage is
+    only looking at, which gets no service schedule. The caller commits."""
+    from garagesystem.cars.routes import SERVICE_DEFAULT_KM, SERVICE_DEFAULT_MONTHS
+    from garagesystem.cars.utils import normalize_fuel_type, normalize_transmission
+    from garagesystem.models import Car, MaintenanceSchedule
+
+    if not (data and data.get('make') and data.get('model')):
+        return None
+    try:
+        year = int(data.get('year')) if data.get('year') else None
+    except (TypeError, ValueError):
+        year = None
+    car = Car(
+        garage_id=garage_id, registration=normalise_registration(registration),
+        make=data['make'].strip(), model=data['model'].strip(),
+        variant=(data.get('variant') or '').strip() or None, year=year, color=data.get('colour') or None,
+        vin=(data.get('vin') or '').upper().strip() or None, engine_size=data.get('engine_size') or None,
+        fuel_type=normalize_fuel_type(data.get('fuel_type', '')) or None,
+        transmission=normalize_transmission(data.get('transmission', '')) or None,
+        lookup_data=raw or None, image_url=image_url or None, watching=watching,
+    )
+    db.session.add(car)
+    db.session.flush()
+    if not watching:
+        db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
+                                           interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
+    return car
+
+
 def add_visitor_car(user, garage_id, registration, image_url=None, now=None):
     """Put the car a visitor looked up on the home page into the garage of
     the account they have just created, and make that lookup theirs (it is
@@ -278,25 +319,9 @@ def add_visitor_car(user, garage_id, registration, image_url=None, now=None):
     hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
     if not hit:
         return None
-    data = json.loads(hit.data_json)
-    if not (data.get('make') and data.get('model')):
+    car = car_from(garage_id, reg, json.loads(hit.data_json), hit.raw_response, image_url)
+    if car is None:
         return None
-    try:
-        year = int(data.get('year')) if data.get('year') else None
-    except (TypeError, ValueError):
-        year = None
-    car = Car(
-        garage_id=garage_id, registration=reg, make=data['make'].strip(), model=data['model'].strip(),
-        variant=(data.get('variant') or '').strip() or None, year=year, color=data.get('colour') or None,
-        vin=(data.get('vin') or '').upper().strip() or None, engine_size=data.get('engine_size') or None,
-        fuel_type=normalize_fuel_type(data.get('fuel_type', '')) or None,
-        transmission=normalize_transmission(data.get('transmission', '')) or None,
-        lookup_data=hit.raw_response or None, image_url=image_url or None,
-    )
-    db.session.add(car)
-    db.session.flush()
-    db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
-                                       interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
     if hit.user_id is None and hit.visitor_key:
         hit.user_id, hit.garage_id = user.id, garage_id
         user.lookups_made = (user.lookups_made or 0) + 1
