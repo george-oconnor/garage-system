@@ -56,15 +56,38 @@ def monthly_allowance():
     return int(current_app.config.get('VEHICLE_LOOKUPS_PER_MONTH', 3))
 
 
+def allowance(user):
+    """(how many paid lookups, in how many days) for this account; the days
+    are None when the allowance is for the life of the account. Set by the
+    garage's tier once tiers are enforced, by the site's setting before."""
+    from garagesystem import tiers
+    if tiers.enforced():
+        tier = tiers.of(user.garage)
+        return tier.lookups, tier.lookup_days
+    return monthly_allowance(), ALLOWANCE_DAYS
+
+
 def lookups_remaining(user, now=None):
     """How many paid lookups the user has left, or None for no limit."""
     if user.is_admin:
         return None
-    since = (now or datetime.utcnow()) - timedelta(days=ALLOWANCE_DAYS)
+    most, days = allowance(user)
+    if days is None:
+        return max(0, most - (user.lookups_made or 0))
+    since = (now or datetime.utcnow()) - timedelta(days=days)
     used = VehicleLookup.query.filter(
         VehicleLookup.user_id == user.id, VehicleLookup.charged.is_(True), VehicleLookup.date_added >= since,
     ).count()
-    return max(0, monthly_allowance() - used)
+    return max(0, most - used)
+
+
+def used_up_message(user):
+    from garagesystem import tiers
+    most, days = allowance(user)
+    if days is None:
+        return (f"You've used the {most} automatic lookups that come with {tiers.of(user.garage).name}, "
+                'so please fill in the details below.')
+    return f"You've used your {most} automatic lookups for this month, so please fill in the details below."
 
 
 def _cached(registration, now, at_least_days=0):
@@ -90,11 +113,7 @@ def lookup_vehicle(registration, user, garage_id, now=None):
         return LookupResult(json.loads(hit.data_json), '', hit.raw_response, 'cache')
 
     if lookups_remaining(user, now) == 0:
-        return LookupResult(
-            None,
-            f"You've used your {monthly_allowance()} automatic lookups for this month, "
-            'so please fill in the details below.',
-            None, 'limit')
+        return LookupResult(None, used_up_message(user), None, 'limit')
 
     data, error, raw = lookup_vehicle_api(reg)
     # The provider answered (found or not found), so the call counts. A
@@ -108,6 +127,8 @@ def lookup_vehicle(registration, user, garage_id, now=None):
         data_json=json.dumps(data) if data else None, raw_response=raw if data else None,
         date_added=now,
     ))
+    if answered:
+        user.lookups_made = (user.lookups_made or 0) + 1
     db.session.commit()
 
     if not data and not user.is_admin:
@@ -236,4 +257,5 @@ def add_visitor_car(user, garage_id, registration, image_url=None, now=None):
                                        interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
     if hit.user_id is None and hit.visitor_key:
         hit.user_id, hit.garage_id = user.id, garage_id
+        user.lookups_made = (user.lookups_made or 0) + 1
     return car

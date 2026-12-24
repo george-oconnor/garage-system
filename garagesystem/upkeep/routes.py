@@ -210,6 +210,9 @@ def delete_schedule(car_id, item_id):
 @login_required
 def history_pdf(car_id):
     car = get_car_or_404(car_id)
+    from garagesystem import tiers
+    if not tiers.current().history_pdf:
+        return tiers.needs_upgrade('pdf')
     def flag(name, default):
         # The options form sends a hidden "0" plus the checkbox's "1" when ticked.
         values = request.args.getlist(name)

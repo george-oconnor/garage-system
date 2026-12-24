@@ -84,6 +84,8 @@ def _rules_with_ids(app):
         args = rule.arguments - {'filename', 'token', 'kind'}
         if rule.endpoint == 'static' or not args:
             continue
+        if rule.endpoint == 'main.set_tier':
+            continue    # an administrator's, across garages by design: see test_tiers.py
         yield rule, sorted(args)
 
 

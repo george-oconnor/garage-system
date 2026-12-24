@@ -54,6 +54,12 @@
             </div>
 
             <div class="ad-set">
+                <p class="cp-label">Plans</p>
+                {{ switch('tiers_enforced', "Apply each plan's limits", config['TIERS_ENFORCED']) }}
+                <a href="{{ url_for('main.pricing') }}">Pricing page</a>
+            </div>
+
+            <div class="ad-set">
                 <p class="cp-label">Registration lookups</p>
                 <div class="ad-fields">
                     <div>
@@ -126,7 +132,7 @@
             <div class="cp-head"><h2>Accounts</h2>{% if counts.accounts > accounts | length %}<span class="cp-src">Newest {{ accounts | length }} of {{ counts.accounts }}</span>{% endif %}</div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0 ad-table">
-                    <thead><tr><th>Who</th><th>Joined</th><th class="text-end">Cars</th><th class="text-end">Events</th><th class="text-end">Lookups, 30 days</th></tr></thead>
+                    <thead><tr><th>Who</th><th>Joined</th><th class="text-end">Cars</th><th class="text-end">Events</th><th class="text-end">Lookups, 30 days</th><th>Plan</th></tr></thead>
                     <tbody>
                         {% for a in accounts %}
                         <tr>
@@ -139,7 +145,17 @@
                             <td class="text-nowrap">{{ day(a.user.date_added) }}</td>
                             <td class="text-end">{{ a.cars }}</td>
                             <td class="text-end">{{ a.events }}</td>
-                            <td class="text-end">{{ a.lookups }}{% if not a.user.is_admin %} of {{ config['VEHICLE_LOOKUPS_PER_MONTH'] }}{% endif %}</td>
+                            <td class="text-end">{{ a.lookups }}</td>
+                            <td>
+                                {% if a.garage_id %}
+                                <form method="POST" action="{{ url_for('main.set_tier', garage_id=a.garage_id) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <select class="form-select form-select-sm ad-plan" name="tier" aria-label="Plan for {{ a.user.display_name }}" onchange="this.form.submit()">
+                                        {% for t in tiers %}<option value="{{ t.key }}"{{ ' selected' if a.tier == t.key }}>{{ t.name }}</option>{% endfor %}
+                                    </select>
+                                </form>
+                                {% endif %}
+                            </td>
                         </tr>
                         {% endfor %}
                     </tbody>

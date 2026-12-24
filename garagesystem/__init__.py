@@ -114,6 +114,11 @@ def create_app():
         site_settings.refresh(app)
 
     @app.before_request
+    def _upload_room():
+        from garagesystem import tiers
+        return tiers.check_upload_room()
+
+    @app.before_request
     def _canonical_host():
         """Send www and the old address to the one real hostname."""
         wanted = app.config.get('CANONICAL_HOST')
@@ -180,11 +185,13 @@ def create_app():
     def inject_globals():
         from datetime import datetime
         from flask_wtf.csrf import generate_csrf
+        from garagesystem import tiers
         return {
             'now': datetime.utcnow(),
             'app_name': app.config.get('APP_NAME', 'Too Many Cars'),
             'app_tagline': app.config.get('APP_TAGLINE', ''),
             'csrf_token': generate_csrf,
+            'pricing_open': tiers.pricing_open,
         }
 
     @app.context_processor

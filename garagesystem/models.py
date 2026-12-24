@@ -26,6 +26,9 @@ class User(db.Model, UserMixin):
     terms_accepted_at = db.Column(db.DateTime, nullable=True)
     # Email me when something comes due. Off = whiteboard and dashboard only.
     reminder_emails = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
+    # Paid plate lookups this account has ever made. The lookup records are
+    # cleared after a while, and the free tier's allowance is for life.
+    lookups_made = db.Column(db.Integer, nullable=False, default=0, server_default='0')
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     memberships = db.relationship(
@@ -103,6 +106,8 @@ class Garage(db.Model):
     garage can never see or change another's data."""
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
+    # 'free', 'few' or 'many': see garagesystem/tiers.py
+    tier = db.Column(db.String(10), nullable=False, default='free', server_default='free')
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     members = db.relationship(

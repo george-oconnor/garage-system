@@ -11,6 +11,9 @@
             <dl class="row mb-0">
                 <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ current_user.email }} <span class="text-muted small">(you log in with this)</span></dd>
                 <dt class="col-sm-4">Garage</dt><dd class="col-sm-8">{{ garage.name }}</dd>
+                {% if pricing_open() %}
+                <dt class="col-sm-4">Plan</dt><dd class="col-sm-8">{{ plan.name }} <a class="ms-2" href="{{ url_for('main.pricing') }}">See the plans</a></dd>
+                {% endif %}
                 <dt class="col-sm-4">Member since</dt><dd class="col-sm-8">{{ current_user.date_added.strftime('%d %B %Y') }}</dd>
             </dl>
             <form method="POST" action="{{ url_for('users.change_name') }}" class="row g-3 align-items-end">

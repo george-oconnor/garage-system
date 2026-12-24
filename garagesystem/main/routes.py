@@ -171,6 +171,40 @@ def terms():
     return render_template('legal/terms.html', title='Terms of Use', legal=legal_details())
 
 
+@main.route('/pricing')
+def pricing():
+    """The three tiers and what each report costs. Public once tiers are
+    enforced; before that only administrators can see it."""
+    from garagesystem import tiers
+    from garagesystem.cars import reports
+    from garagesystem.tenancy import current_garage
+    if not tiers.pricing_open():
+        abort(404)
+    garage = current_garage() if current_user.is_authenticated else None
+    sold = [(reports.KINDS[kind], cents) for kind, cents in reports.PRICE_CENTS.items()]
+    return render_template(
+        'pricing.html', title='Pricing', tiers=[tiers.TIERS[k] for k in tiers.ORDER],
+        mine=tiers.of(garage).key if garage is not None else None, can_buy=tiers.can_buy(), reports=sold)
+
+
+@main.route('/settings/tier/<int:garage_id>', methods=['POST'])
+@login_required
+def set_tier(garage_id):
+    """Put a garage on a tier by hand (Admin page)."""
+    if not current_user.is_admin:
+        abort(403)
+    from garagesystem import db, tiers
+    from garagesystem.models import Garage
+    garage = db.session.get(Garage, garage_id) or abort(404)
+    tier = request.form.get('tier')
+    if tier not in tiers.TIERS:
+        abort(400)
+    garage.tier = tier
+    db.session.commit()
+    flash(f'{garage.name} is now on {tiers.TIERS[tier].name}.', 'success')
+    return redirect(url_for('main.settings'))
+
+
 @main.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
