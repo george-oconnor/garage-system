@@ -489,7 +489,8 @@ def test_two_valuations_that_broadly_agree_are_averaged(admin, car, api):
     assert '<p class="cp-num">€21,900</p>' in page and 'The average of two valuations that broadly agree' in page
     assert 'From the history check of 23 Dec 2026 and the valuation of 24 Dec 2026' in page
     valuation = CarReport.query.filter_by(kind='valuation').one()
-    assert "They broadly agree, so the car's page shows the average: €21,900." in admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
+    beside = admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
+    assert 'Beside Your History Check' in beside and 'rp-beside' in beside and "car's page shows" not in beside
 
 
 def test_two_valuations_far_apart_are_not_averaged(admin, car, api):

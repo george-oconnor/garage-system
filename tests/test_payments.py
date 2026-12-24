@@ -506,3 +506,8 @@ def test_the_test_switch_is_saved_from_the_admin_page_and_hidden_without_both(ap
         assert settings.from_form({})[0]['STRIPE_TEST_MODE'] is False
     assert 'STRIPE_TEST_MODE' in settings.EDITABLE and 'STRIPE_LIVE_SECRET_KEY' in settings.RELOADED
     assert 'STRIPE_LIVE_SECRET_KEY' not in settings.EDITABLE
+
+
+def test_the_pay_pages_say_stripe_and_leave_refunds_to_the_terms(app, shop, buyer, stripe, api):
+    page = shop.get(_order_url(buyer)).get_data(as_text=True)
+    assert 'Card payment secured by Stripe.' in page and 'refunded' not in page.lower()

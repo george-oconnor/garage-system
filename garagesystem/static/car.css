@@ -108,7 +108,7 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
 .cp-band h1 { font-size: clamp(1.5rem, 3vw, 2.25rem); font-weight: 700; margin: 12px 0 10px; line-height: 1.15; }
 .cp-band-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: #a9d6f0; margin: 0; }
 .cp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 24px; align-items: start; }
-.cp-lead { color: var(--cp-mute); margin: 0; max-width: 75ch; }
+.cp-lead { color: var(--cp-mute); margin: 0; }
 .cp-note-bad { background: #fde7e5; color: #8a1c13; }
 .cp-do { display: inline-block; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 600; background: var(--cp-sky); color: #fff; }
 .cp-do:hover { background: #157ab5; color: #fff; text-decoration: none !important; }
