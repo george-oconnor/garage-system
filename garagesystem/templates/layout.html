@@ -132,11 +132,34 @@
 <div class="{% block page_width %}container-fluid gs-wide{% endblock %} main-content">
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
-            {% for category, message in messages %}
+            {% for category, message in messages if category != 'refund' %}
                 <div class="alert alert-{{ category }} alert-dismissible fade show mt-2" role="alert">
                     {{ message }}
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
+            {% endfor %}
+            {# Money going back is not something to miss in a strip across the
+               top: it gets a pop-up they have to close. #}
+            {% for category, message in messages if category == 'refund' %}
+                <div class="modal fade" id="refundModal" tabindex="-1" aria-labelledby="refundModalLabel" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title" id="refundModalLabel">We're Sorry</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <div class="modal-body">{{ message }}</div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">OK</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <script>
+                document.addEventListener('DOMContentLoaded', function () {
+                    new bootstrap.Modal(document.getElementById('refundModal')).show();
+                });
+                </script>
             {% endfor %}
         {% endif %}
     {% endwith %}

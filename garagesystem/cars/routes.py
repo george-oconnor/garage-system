@@ -474,7 +474,8 @@ def view_report(car_id, report_id):
         if report.status == 'failed':
             bought = payments.report_failed(report)
             if bought is not None and bought.status == 'refunded':
-                flash(f"This report couldn't be prepared, so the €{bought.amount_cents / 100:.2f} paid for it has been refunded.", 'danger')
+                flash(f"There was a problem fetching the {kind.name.lower()} for your car. "
+                      f"You have been refunded €{bought.amount_cents / 100:.2f}.", 'refund')
     is_check = report.kind == 'history_check' and report.status == 'ready'
     if is_check:
         cartell.ensure_page(report)
