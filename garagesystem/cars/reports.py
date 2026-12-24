@@ -79,12 +79,17 @@ def can_order(user):
     return configured() and (bool(getattr(user, 'is_admin', False)) or payments.open_to(user))
 
 
-def on_offer(user):
+def on_offer(user, car=None):
     """The kinds this person can order: all of them for an administrator,
-    the ones with a price for everyone else."""
+    the ones with a price for everyone else. For a given car, Register
+    Details is left out once the car holds the register's record: looking a
+    car up by its plate fetches it anyway, so there is nothing more to offer."""
     if not can_order(user):
         return []
-    return [k for k in KINDS.values() if getattr(user, 'is_admin', False) or k.key in PRICE_CENTS]
+    from garagesystem.cars.facts import car_facts
+    have_register = car is not None and bool(car_facts(car))
+    return [k for k in KINDS.values()
+            if (getattr(user, 'is_admin', False) or k.key in PRICE_CENTS) and not (k.key == 'refresh' and have_register)]
 
 
 def customer_price(kind, garage=None):

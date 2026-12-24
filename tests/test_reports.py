@@ -150,6 +150,15 @@ def test_failure_costs_nothing_and_says_why(admin, car, api):
     report = CarReport.query.one()
     assert (report.status, report.cost_cents) == ('failed', 0)
     assert 'Get a valuation · €0.84' in page and 'cp-num cp-blank' in page     # still no figure, so the way to get one
+    # It is listed among the car's reports as failed, with nothing to open
+    assert 'Valuation <span class="cp-pill cp-pill-red">Failed</span>' in page and 'Could not be fetched, and not charged' in page
+    assert f'/cars/{car.id}/reports/{report.id}"' not in page
+    # ...while one that worked keeps its link and its Open button
+    api['answers'] = [Answer(VALUATION)]
+    admin.post(f'/cars/{car.id}/reports/order/valuation')
+    good = CarReport.query.filter_by(status='ready').one()
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert page.count(f'/cars/{car.id}/reports/{good.id}"') >= 2 and f'/cars/{car.id}/reports/{report.id}"' not in page
 
 
 def test_slow_report_is_collected_later(admin, car, api):
@@ -197,6 +206,8 @@ def test_refresh_updates_facts_but_not_what_the_owner_typed(admin, car, api):
     car.color = 'Burgundy'
     car.vin = None
     _db.session.commit()
+    # A car with nothing from the register yet is offered its record
+    assert f'/cars/{car.id}/reports/order/refresh' in admin.get(f'/cars/{car.id}').get_data(as_text=True)
     api['answers'] = [Answer(IDENTITY)]
     page = admin.post(f'/cars/{car.id}/reports/order/refresh', follow_redirects=True).get_data(as_text=True)
     # Straight to a page with everything the register said
@@ -206,6 +217,10 @@ def test_refresh_updates_facts_but_not_what_the_owner_typed(admin, car, api):
     assert 'Exported' not in page                      # the register left it empty
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     assert 'from the register' in page and '1 Jan 2029' in page and '>See everything</a>' in page
+    # ...and once the car holds it, it is no longer among the reports on offer (the others still are)
+    assert 'Register Details</h3>' not in page and f'/cars/{car.id}/reports/order/valuation' in page
+    # The way to ask the register again is on its own card
+    assert f'href="/cars/{car.id}/reports/order/refresh">Check again · €0.18</a>' in page
     car = _db.session.get(Car, car.id)
     assert (car.color, car.vin, car.transmission) == ('Burgundy', 'SJNFAAZE1U0000001', 'Automatic')
     # A registration the register doesn't know changes nothing and costs nothing
