@@ -181,6 +181,13 @@ def create_app():
                 return 0
         return {'static_version': static_version}
 
+    def _report_price(kind):
+        """What this report costs the person looking at the page, in cents."""
+        from flask_login import current_user
+        from garagesystem.cars import reports
+        garage = current_user.garage if current_user.is_authenticated else None
+        return reports.price_cents(kind, current_user, garage) or 0
+
     @app.context_processor
     def inject_globals():
         from datetime import datetime
@@ -192,6 +199,7 @@ def create_app():
             'app_tagline': app.config.get('APP_TAGLINE', ''),
             'csrf_token': generate_csrf,
             'pricing_open': tiers.pricing_open,
+            'report_price': _report_price,
         }
 
     @app.context_processor
@@ -212,6 +220,7 @@ def create_app():
     from garagesystem.board.routes import board
     from garagesystem.shelf.routes import shelf
     from garagesystem.upkeep.routes import upkeep
+    from garagesystem.shop.routes import shop
 
     app.register_blueprint(main)
     app.register_blueprint(cars)
@@ -221,6 +230,7 @@ def create_app():
     app.register_blueprint(board)
     app.register_blueprint(shelf)
     app.register_blueprint(upkeep)
+    app.register_blueprint(shop)
 
     @app.cli.command('read-certificates')
     @click.option('--garage', type=int, default=None, help='Only this garage.')

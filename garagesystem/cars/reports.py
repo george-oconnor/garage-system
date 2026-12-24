@@ -73,8 +73,37 @@ def configured():
 
 
 def can_order(user):
-    """Only administrators, until there is a way to pay."""
-    return configured() and bool(getattr(user, 'is_admin', False))
+    """Administrators order on the site's own credit. Everyone else pays by
+    card, once that is open (garagesystem/payments.py)."""
+    from garagesystem import payments
+    return configured() and (bool(getattr(user, 'is_admin', False)) or payments.open_to(user))
+
+
+def on_offer(user):
+    """The kinds this person can order: all of them for an administrator,
+    the ones with a price for everyone else."""
+    if not can_order(user):
+        return []
+    return [k for k in KINDS.values() if getattr(user, 'is_admin', False) or k.key in PRICE_CENTS]
+
+
+def customer_price(kind, garage=None):
+    """What a customer pays for this kind, in cents, or None if it isn't
+    sold. A tier can carry a discount on everything but the History Check."""
+    from garagesystem import tiers
+    price = PRICE_CENTS.get(kind.key)
+    if price is None:
+        return None
+    off = tiers.of(garage).report_discount if garage is not None and tiers.enforced() and kind.key != 'history_check' else 0
+    return int(price * (100 - off) / 100)
+
+
+def price_cents(kind, user, garage=None):
+    """The figure to show this person: an administrator sees what the report
+    costs the site, since that is what they spend."""
+    if getattr(user, 'is_admin', False):
+        return kind.cost_cents
+    return customer_price(kind, garage)
 
 
 def spent_today_cents():
@@ -161,25 +190,31 @@ def _call(kind, params, waits=(2, 3, 4)):
     return 'failed', response_text, detail or f'One Auto API returned HTTP {response.status_code}'
 
 
-def order(car, kind, user, annual_km=None):
+def order(car, kind, user, annual_km=None, paid=False, before_commit=None):
     """Buy a report. Returns (report, error): report is None when nothing was
-    asked of the provider."""
-    if not can_order(user):
+    asked of the provider. paid: a customer has paid for this one by card, so
+    neither the administrators-only rule nor the site's daily limit applies
+    (user may be None by then). before_commit is called with the report just
+    before it is saved, to save something else along with it."""
+    if not configured() or (not paid and not getattr(user, 'is_admin', False)):
         return None, 'Reports are not available on this account yet.'
     problem = missing_for(car, kind)
     if problem:
         return None, problem
-    if spent_today_cents() + kind.cost_cents > cap_cents():
+    if not paid and spent_today_cents() + kind.cost_cents > cap_cents():
         return None, "Today's spending limit for reports has been reached. Try again tomorrow."
     mileage = car.latest_mileage if kind.needs_mileage else None
     status, raw, error = _call(kind, _params(car, kind, mileage, annual_km))
-    report = CarReport(car_id=car.id, user_id=user.id, kind=kind.key, status=status, mileage=mileage,
+    report = CarReport(car_id=car.id, user_id=user.id if user is not None else None, kind=kind.key, status=status, mileage=mileage,
                        raw_response=raw, error=error,
                        # A failure is recorded at no cost; the provider's bill is the last word.
                        cost_cents=0 if status == 'failed' else kind.cost_cents)
     db.session.add(report)
     if status == 'ready' and kind.key == 'refresh':
         apply_refresh(car, report)
+    if before_commit is not None:
+        db.session.flush()
+        before_commit(report)
     db.session.commit()
     cartell.ensure_page(report)
     return report, error

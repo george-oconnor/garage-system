@@ -1,0 +1,301 @@
+"""Card payments for reports, through Stripe Checkout.
+
+The order of things, for every sale:
+
+  1. The customer agrees to have the report delivered at once and is sent to
+     Stripe's own payment page. A Purchase row records what they are buying.
+  2. Stripe says the payment went through, twice over: the customer's browser
+     comes back to the site, and Stripe calls the webhook. Whichever arrives
+     first takes the purchase; the other finds it taken.
+  3. Only then is the report ordered from the data provider.
+  4. If the report cannot be had, the payment is refunded straight away.
+
+Nothing here handles card details: those never reach this site.
+
+Keys: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in instance/config.json.
+With Stripe's test keys only administrators can pay, since a test card costs
+nothing and the report it buys costs the site real money. With live keys,
+administrators can pay at any time and everyone else once REPORT_SALES_OPEN
+is switched on (Admin page).
+"""
+import hashlib
+import hmac
+import json
+import time
+from datetime import datetime, timedelta
+
+import requests
+from flask import current_app
+
+from garagesystem import db
+from garagesystem.models import Car, Purchase, User
+
+API = 'https://api.stripe.com/v1'
+# A payment page is good for this long (Stripe's shortest is 30 minutes).
+PAGE_LASTS = timedelta(minutes=40)
+# A purchase taken but not finished after this long is taken to have been
+# dropped (the server restarted mid-order) and may be picked up again.
+STUCK_AFTER = timedelta(minutes=5)
+# How far a webhook's timestamp may be from now.
+WEBHOOK_TOLERANCE = 300
+
+
+class PaymentError(Exception):
+    """Stripe refused or could not be reached. The message is for the log."""
+
+
+# ── Whether cards can be taken ──────────────────────────────
+
+def _key():
+    return (current_app.config.get('STRIPE_SECRET_KEY') or '').strip()
+
+
+def configured():
+    return bool(_key())
+
+
+def test_mode():
+    """Stripe's test keys: cards are pretend, but the reports are not."""
+    return '_test_' in _key()
+
+
+def open_to(user):
+    """Whether this person may pay by card."""
+    if not configured() or user is None or not getattr(user, 'is_authenticated', True):
+        return False
+    if getattr(user, 'is_admin', False):
+        return True
+    return not test_mode() and bool(current_app.config.get('REPORT_SALES_OPEN'))
+
+
+def state():
+    """One word for the Admin page: 'off', 'test', 'closed' or 'open'."""
+    if not configured():
+        return 'off'
+    if test_mode():
+        return 'test'
+    return 'open' if current_app.config.get('REPORT_SALES_OPEN') else 'closed'
+
+
+# ── Talking to Stripe ───────────────────────────────────────
+
+def _stripe(method, path, data=None, idempotency_key=None):
+    headers = {'Idempotency-Key': idempotency_key} if idempotency_key else {}
+    try:
+        response = requests.request(method, f'{API}{path}', data=data, auth=(_key(), ''), headers=headers, timeout=20)
+        answer = response.json()
+    except (requests.RequestException, ValueError) as e:
+        raise PaymentError(f'Stripe could not be reached: {type(e).__name__}')
+    if response.status_code >= 400 or not isinstance(answer, dict):
+        error = answer.get('error', {}) if isinstance(answer, dict) else {}
+        raise PaymentError(f"Stripe said no ({response.status_code}): {error.get('code') or error.get('type')}: "
+                           f"{str(error.get('message') or '')[:200]}")
+    return answer
+
+
+def begin(car, kind, user, garage, amount_cents):
+    """Record what is about to be paid for. Nothing has been charged yet."""
+    purchase = Purchase(user_id=user.id, garage_id=garage.id, car_id=car.id, kind=kind.key,
+                        amount_cents=amount_cents, live=not test_mode(), agreed_at=datetime.utcnow())
+    db.session.add(purchase)
+    db.session.commit()
+    return purchase
+
+
+def checkout(purchase, kind, car, user, return_url, cancel_url):
+    """Open Stripe's payment page for this purchase and return its address."""
+    data = {
+        'mode': 'payment',
+        'client_reference_id': str(purchase.id),
+        'customer_email': user.email,
+        'success_url': return_url,
+        'cancel_url': cancel_url,
+        'expires_at': int(time.time() + PAGE_LASTS.total_seconds()),
+        'line_items[0][quantity]': 1,
+        'line_items[0][price_data][currency]': purchase.currency,
+        'line_items[0][price_data][unit_amount]': purchase.amount_cents,
+        'line_items[0][price_data][product_data][name]': kind.name,
+        'line_items[0][price_data][product_data][description]': f'For {car.registration}. Delivered to your garage as soon as you pay.',
+        'metadata[purchase_id]': str(purchase.id),
+        'payment_intent_data[description]': f'{kind.name} ({current_app.config.get("APP_NAME", "Too Many Cars")})',
+        'payment_intent_data[receipt_email]': user.email,
+        'payment_intent_data[metadata][purchase_id]': str(purchase.id),
+        'custom_text[submit][message]': "Your report is delivered as soon as you pay, so it can't be cancelled afterwards. "
+                                        "If we can't fetch it, you are refunded automatically.",
+    }
+    session = _stripe('POST', '/checkout/sessions', data, idempotency_key=f'purchase-{purchase.id}-{purchase.live}')
+    if not session.get('url') or not session.get('id'):
+        raise PaymentError('Stripe opened no payment page')
+    purchase.stripe_session_id = session['id']
+    db.session.commit()
+    return session['url']
+
+
+def read_session(purchase):
+    """Stripe's own account of this purchase's payment page, or None."""
+    if not purchase.stripe_session_id or not configured():
+        return None
+    try:
+        return _stripe('GET', f'/checkout/sessions/{purchase.stripe_session_id}')
+    except PaymentError as e:
+        current_app.logger.warning(f'purchase {purchase.id}: {e}')
+        return None
+
+
+# ── Once Stripe says it is paid ─────────────────────────────
+
+def _paid_in_full(purchase, session):
+    return (isinstance(session, dict) and session.get('id') == purchase.stripe_session_id
+            and session.get('payment_status') == 'paid'
+            and session.get('amount_total') == purchase.amount_cents
+            and str(session.get('currency') or '').lower() == purchase.currency)
+
+
+def settle(purchase, session, now=None):
+    """Act on what Stripe says about a purchase's payment page: order the
+    report if it is paid for and nobody has done so yet. Safe to call any
+    number of times, from the customer's return and from the webhook at once.
+    Returns the purchase as it now stands."""
+    now = now or datetime.utcnow()
+    if not isinstance(session, dict) or session.get('id') != purchase.stripe_session_id:
+        return purchase
+    if session.get('status') == 'expired' and purchase.status == 'created':
+        purchase.status = 'expired'
+        db.session.commit()
+        return purchase
+    if session.get('payment_status') != 'paid':
+        return purchase
+    if not _paid_in_full(purchase, session):
+        current_app.logger.error(f'purchase {purchase.id}: Stripe session {session.get("id")} is paid but does not match '
+                                 f'({session.get("amount_total")} {session.get("currency")})')
+        return purchase
+
+    # Take it: only one of however many callers gets past this line.
+    taken = Purchase.query.filter(
+        Purchase.id == purchase.id,
+        db.or_(Purchase.status == 'created',
+               db.and_(Purchase.status == 'paid', Purchase.report_id.is_(None), Purchase.paid_at < now - STUCK_AFTER)),
+    ).update({'status': 'paid', 'paid_at': now, 'stripe_payment_intent': session.get('payment_intent')},
+             synchronize_session=False)
+    db.session.commit()
+    db.session.refresh(purchase)
+    if not taken:
+        return purchase
+    _deliver(purchase, now)
+    return purchase
+
+
+def _deliver(purchase, now):
+    """Order the report a taken purchase paid for, or give the money back."""
+    from garagesystem.cars import reports
+    from garagesystem.cars.utils import compute_car_insights
+    car = db.session.get(Car, purchase.car_id) if purchase.car_id else None
+    kind = reports.KINDS.get(purchase.kind)
+    if car is None or kind is None:
+        return refund(purchase, 'The car is no longer in the garage.')
+    problem = reports.missing_for(car, kind)
+    if problem:
+        return refund(purchase, problem)
+    user = db.session.get(User, purchase.user_id) if purchase.user_id else None
+
+    def keep(report):
+        # In the same commit as the report itself, so a paid-for report is
+        # never left unattached to its payment.
+        if report.status != 'failed':
+            purchase.report_id, purchase.status, purchase.done_at = report.id, 'delivered', now
+
+    try:
+        annual_km = compute_car_insights(car).get('annual_mileage')
+        report, error = reports.order(car, kind, user, annual_km=annual_km, paid=True, before_commit=keep)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(f'purchase {purchase.id}: ordering the report broke')
+        return refund(db.session.get(Purchase, purchase.id), 'Something went wrong on our side.')
+    if report is None or report.status == 'failed':
+        return refund(purchase, error or 'The report could not be fetched.')
+    return purchase
+
+
+def refund(purchase, reason):
+    """Give the whole payment back. If Stripe won't, the purchase is marked as
+    owed a refund and the error is logged for a person to deal with."""
+    purchase.error = str(reason or '')[:300]
+    try:
+        if not purchase.stripe_payment_intent:
+            raise PaymentError('no payment to refund')
+        _stripe('POST', '/refunds', {'payment_intent': purchase.stripe_payment_intent,
+                                     'metadata[purchase_id]': str(purchase.id)},
+                idempotency_key=f'refund-{purchase.id}')
+        purchase.status = 'refunded'
+    except PaymentError as e:
+        purchase.status = 'refund_due'
+        current_app.logger.error(f'purchase {purchase.id}: REFUND NOT MADE, do it by hand in Stripe: {e}')
+    purchase.done_at = datetime.utcnow()
+    db.session.commit()
+    return purchase
+
+
+def report_failed(report):
+    """A report that was still being prepared when it was paid for has come
+    back failed: refund whoever bought it."""
+    purchase = Purchase.query.filter_by(report_id=report.id, status='delivered').first()
+    if purchase is not None:
+        refund(purchase, report.error or 'The report could not be prepared.')
+    return purchase
+
+
+# ── Stripe calling us ───────────────────────────────────────
+
+def verify_event(payload, header, now=None):
+    """The event in a webhook call, if Stripe really sent it; otherwise None.
+    Stripe signs the time and the body with the webhook's secret."""
+    secret = (current_app.config.get('STRIPE_WEBHOOK_SECRET') or '').strip()
+    if not secret or not header:
+        return None
+    parts = [p.split('=', 1) for p in header.split(',') if '=' in p]
+    stamp = next((v for k, v in parts if k.strip() == 't'), '')
+    given = [v for k, v in parts if k.strip() == 'v1']
+    if not stamp.isdigit() or abs((now or time.time()) - int(stamp)) > WEBHOOK_TOLERANCE:
+        return None
+    expected = hmac.new(secret.encode(), stamp.encode() + b'.' + payload, hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(expected, v) for v in given):
+        return None
+    try:
+        event = json.loads(payload)
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) else None
+
+
+def handle_event(event):
+    """Do what a webhook event calls for. Events about anything this site
+    didn't start are ignored."""
+    kind = event.get('type')
+    thing = (event.get('data') or {}).get('object') or {}
+    if kind in ('checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired'):
+        purchase = Purchase.query.filter_by(stripe_session_id=thing.get('id')).first() if thing.get('id') else None
+        if purchase is not None and purchase.live == bool(event.get('livemode')):
+            settle(purchase, thing)
+    elif kind == 'charge.refunded' and thing.get('refunded') and thing.get('payment_intent'):
+        # Refunded by hand in Stripe's dashboard.
+        purchase = Purchase.query.filter_by(stripe_payment_intent=thing['payment_intent']).first()
+        if purchase is not None and purchase.status in ('delivered', 'refund_due', 'paid'):
+            purchase.status, purchase.done_at = 'refunded', datetime.utcnow()
+            db.session.commit()
+
+
+# ── For the pages ───────────────────────────────────────────
+
+STATUS_WORDS = {'paid': 'Being fetched', 'delivered': 'Delivered', 'refunded': 'Refunded', 'refund_due': 'Refund on its way'}
+
+
+def purchases_of(user):
+    """What this person has paid for, newest first, for the Account page."""
+    from garagesystem.cars import reports
+    rows = []
+    for p in (Purchase.query.filter(Purchase.user_id == user.id, Purchase.status.in_(tuple(STATUS_WORDS)))
+              .order_by(Purchase.date_added.desc()).limit(50)):
+        kind = reports.KINDS.get(p.kind)
+        rows.append({'purchase': p, 'name': kind.name if kind else p.kind, 'status': STATUS_WORDS[p.status],
+                     'car': db.session.get(Car, p.car_id) if p.car_id else None})
+    return rows

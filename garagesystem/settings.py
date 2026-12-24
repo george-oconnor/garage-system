@@ -17,11 +17,14 @@ from flask import current_app
 from sqlalchemy import func
 
 from garagesystem import db
-from garagesystem.models import Car, CarReport, Garage, GarageMember, ReminderSent, ServiceEvent, User, VehicleLookup
+from garagesystem.models import Car, CarReport, Garage, GarageMember, Purchase, ReminderSent, ServiceEvent, User, VehicleLookup
 
-EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
+EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
             'CAR_REPORTS_DAILY_CAP_EUR', 'REMINDER_EMAILS', 'VEHICLE_LOOKUP_USERNAME', 'VEHICLEDATAGLOBAL_API_KEY',
             'VEHICLEDATAGLOBAL_ENDPOINT', 'VEHICLEDATAGLOBAL_PACKAGE')
+# Never shown or changed on the Admin page, but picked up from the file
+# without a restart when someone edits it by hand.
+RELOADED = ('STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET')
 PROVIDERS = (('oneauto', 'One Auto API'), ('regcheck', 'RegCheck'), ('vehicledataglobal', 'VehicleDataGlobal'))
 
 
@@ -56,7 +59,7 @@ def refresh(app):
         return
     app.extensions['settings_stamp'] = stamp
     saved = _read(path)
-    app.config.update({key: saved[key] for key in EDITABLE if key in saved})
+    app.config.update({key: saved[key] for key in EDITABLE + RELOADED if key in saved})
 
 
 def save(changes):
@@ -103,6 +106,7 @@ def from_form(form):
         'REGISTRATION_OPEN': form.get('registration_open') == 'on',
         'TIERS_ENFORCED': form.get('tiers_enforced') == 'on',
         'CAR_REPORTS_ENABLED': form.get('car_reports_enabled') == 'on',
+        'REPORT_SALES_OPEN': form.get('report_sales_open') == 'on',
         'REMINDER_EMAILS': form.get('reminder_emails') == 'on',
         'VEHICLE_LOOKUP_PROVIDER': provider if provider in dict(PROVIDERS) else cfg.get('VEHICLE_LOOKUP_PROVIDER'),
         'VEHICLE_LOOKUPS_PER_MONTH': number('lookups_per_month', 'Lookups per account', int, 1000),
@@ -214,8 +218,17 @@ def overview(now=None):
                'car': db.session.get(Car, r.car_id), 'who': db.session.get(User, r.user_id) if r.user_id else None}
               for r in CarReport.query.order_by(CarReport.date_added.desc()).limit(8)]
 
+    from garagesystem import payments
+    sold = Purchase.query.filter(Purchase.status == 'delivered', Purchase.live.is_(True))
+    takings = lambda *where: db.session.query(func.coalesce(func.sum(Purchase.amount_cents), 0)).filter(
+        Purchase.status == 'delivered', Purchase.live.is_(True), *where).scalar() or 0
     return {
         'now': now,
+        'sales': {'state': payments.state(), 'webhook': bool((cfg.get('STRIPE_WEBHOOK_SECRET') or '').strip()),
+                  'month': takings(Purchase.date_added >= month), 'ever': takings(),
+                  'count': sold.filter(Purchase.date_added >= month).count(),
+                  'owed': count(Purchase, Purchase.status == 'refund_due'),
+                  'refunded': count(Purchase, Purchase.status == 'refunded', Purchase.date_added >= month)},
         'counts': {'accounts': count(User), 'new_accounts': count(User, User.date_added >= week),
                    'unverified': count(User, User.email_verified_at.is_(None)),
                    'cars': count(Car), 'new_cars': count(Car, Car.date_added >= week), 'events': count(ServiceEvent)},

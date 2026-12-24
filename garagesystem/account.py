@@ -12,7 +12,7 @@ from io import BytesIO
 from flask import current_app
 
 from garagesystem import db, uploads
-from garagesystem.models import GarageMember, User, VehicleLookup
+from garagesystem.models import GarageMember, Purchase, User, VehicleLookup
 
 # An account whose email is never confirmed is removed after this long.
 # How long a home-page lookup stays tied to the visitor who made it.
@@ -41,6 +41,7 @@ def export_data(user):
             for l in VehicleLookup.query.filter_by(user_id=user.id).order_by(VehicleLookup.date_added)
         ],
     }
+    data['purchases'] = [_row(p) for p in Purchase.query.filter_by(user_id=user.id).order_by(Purchase.date_added)]
     data['reminder_emails_sent'] = [
         {'about': r.source_key, 'stage': r.stage, 'sent_at': r.sent_at.isoformat()} for r in user.reminders_sent
     ]
