@@ -112,7 +112,7 @@ def test_check_has_a_public_page_that_search_engines_can_find(app, anon, world):
     # The front page says so too, and leads there, as does the footer
     front = anon.get('/').get_data(as_text=True)
     assert 'car reg check, service history, NCT and tax tracker</title>' in front
-    assert 'Car reports by reg, with no account' in front and front.count('href="/check"') == 2
+    assert 'Buy a car report, with no account' in front and front.count('href="/check"') == 2
 
     # A mistyped plate comes back here, not to the front page
     assert anon.post('/lookup', data={'registration': '!', 'after': 'check'}).headers['Location'].endswith('/check')
@@ -323,6 +323,11 @@ def test_everything_sold_is_on_one_page(app, anon, world, member):
     assert 'Allow: /services\n' in anon.get('/robots.txt').get_data(as_text=True)
     front = anon.get('/').get_data(as_text=True)
     assert front.count('href="/services"') == 2 and 'Valuation with forecast</h3><strong>€3.99' in front
+    # ...with the two that go by no registration, and one card for the rest, which has no single price
+    assert '<h3>VIN decoder</h3><strong>€1.99</strong>' in front and '<a href="/vin" class="btn btn-primary">Decode a VIN</a>' in front
+    assert '<h3>Valuation by make and model</h3><strong>€2.99</strong>' in front and 'href="/valuation/by-model"' in front
+    assert '<h3>For a car in your garage</h3></div>' in front and 'from €4.99 each' in front
+    assert '<a href="/services" class="btn btn-primary">All services</a>' in front
     assert '<a href="/valuation?forecast=1" class="btn btn-primary">Value and forecast</a>' in front
 
     # A car looked up here is shown, and the cards then lead to its order forms
@@ -342,7 +347,7 @@ def test_everything_sold_is_on_one_page(app, anon, world, member):
     closed = app.test_client()
     assert closed.get('/services').status_code == 404
     front = closed.get('/').get_data(as_text=True)
-    assert 'Car reports by reg' not in front and 'href="/services"' not in front
+    assert 'Buy a car report' not in front and 'href="/services"' not in front
 
 
 def test_a_valuation_for_a_full_garage_and_one_that_fails(app, anon, world):
