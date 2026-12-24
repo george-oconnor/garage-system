@@ -40,7 +40,7 @@
                 <button type="submit" class="cp-do"><i class="bi bi-lock-fill me-1"></i>Pay €{{ '%.2f'|format(price / 100) }}</button>
                 <a class="cp-quiet" href="{{ back }}">Cancel</a>
             </div>
-            <p class="cp-meta mt-3 mb-0">Card payment by Stripe. Refunded automatically if the check can't be fetched.{% if not current_user.is_authenticated %} You'll create a free account to read it.{% endif %}{% if test_card %} <strong>Test keys: use a Stripe test card. The check itself is real and costs the site €{{ '%.2f'|format(kind.cost_cents / 100) }}.</strong>{% endif %}</p>
+            <p class="cp-meta mt-3 mb-0">Card payment secured by Stripe.{% if not current_user.is_authenticated %} You'll create a free account to read it.{% endif %}{% if test_card %} <strong>Test keys: use a Stripe test card. The check itself is real and costs the site €{{ '%.2f'|format(kind.cost_cents / 100) }}.</strong>{% endif %}</p>
         </form>
         {% endif %}
     </div>
