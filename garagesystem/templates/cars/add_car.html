@@ -30,6 +30,11 @@
         <div class="mt-1">Details have been pre-filled below. Review and update anything before saving.</div>
     </div>
 </div>
+{% elif prefill.by_vin %}
+<div class="alert alert-info d-flex align-items-start mb-4">
+    <i class="bi bi-info-circle-fill me-2 mt-1 flex-shrink-0 fs-5"></i>
+    <div>{{ prefill.lookup_error or "We couldn't find a car with that VIN. Please fill in the details below." }}</div>
+</div>
 {% elif prefill.parsed %}
 <div class="alert alert-info d-flex align-items-start mb-4">
     <i class="bi bi-info-circle-fill me-2 mt-1 flex-shrink-0 fs-5"></i>
@@ -53,7 +58,7 @@
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="mb-0"><i class="bi bi-car-front me-2"></i>Car Details</h5>
                 <div class="d-flex align-items-center gap-2">
-                    <span class="reg-plate">{{ prefill.registration | format_reg }}</span>
+                    {% if not prefill.by_vin %}<span class="reg-plate">{{ prefill.registration | format_reg }}</span>{% endif %}
                     <a href="{{ url_for('cars.add_car_step1') }}" class="btn btn-outline-secondary btn-sm">
                         <i class="bi bi-arrow-left me-1"></i>Change
                     </a>
@@ -77,8 +82,17 @@
                     </div>
                     {% endif %}
 
+                    {% if prefill.by_vin %}
+                    {# Found by its VIN: the plate is the one thing the lookup couldn't give #}
+                    <div class="mb-3">
+                        {{ form.registration.label(class="form-label fw-semibold") }}
+                        {{ form.registration(class="form-control" + (" is-invalid" if form.registration.errors else ""),
+                           placeholder="The plate on the car", autocomplete="off", style="text-transform: uppercase;") }}
+                    </div>
+                    {% else %}
                     {# Registration submitted as hidden field — locked to what was looked up #}
                     {{ form.registration(type="hidden") }}
+                    {% endif %}
 
                     <div class="row g-3">
                         <div class="col-md-6">

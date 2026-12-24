@@ -613,3 +613,63 @@ def test_terms_say_what_is_free_and_what_is_paid_for(client):
     page = client.get('/terms').get_data(as_text=True)
     assert 'free of charge' not in page
     assert 'Keeping your records is free' in page and 'paid for, as set out below' in page
+
+
+GLOBAL_SHEET = {'success': True, 'result': {'manufacturer_desc': 'NISSAN', 'model_desc': 'JUKE', 'manufactured_date': '2025-01-20',
+                                            'options': [{'factory_code': 'K01', 'factory_desc': 'HEATED SEATS'}]}}
+
+
+def test_a_build_sheet_europe_lacks_is_asked_of_the_wider_service(admin, car, api):
+    api['answers'] = [Answer({}, 204), Answer(GLOBAL_SHEET)]
+    page = admin.post(f'/cars/{car.id}/reports/order/build_sheet', follow_redirects=True).get_data(as_text=True)
+    assert [url.rsplit('/', 2)[-2] for url, _ in api['calls']] == ['oebuildsheeteuropefromvin', 'oebuildsheetfromvin']
+    assert api['calls'][1][1] == {'vehicle_identification_number': 'SJNFAAZE1U0000001'}
+    report = CarReport.query.one()
+    assert (report.status, report.cost_cents) == ('ready', 230) and 'Heated seats' in page     # the dearer one is what was spent
+    assert reports.time_left(report) is not None                                              # and it stays a day, like the other
+    # Europe has it: the second service is never asked
+    api['calls'].clear()
+    api['answers'] = [Answer({'success': True, 'result': {'oem_colour_desc': 'Red', 'options': []}})]
+    admin.post(f'/cars/{car.id}/reports/order/build_sheet')
+    assert len(api['calls']) == 1 and CarReport.query.order_by(CarReport.id.desc()).first().cost_cents == 195
+
+
+def test_a_build_sheet_neither_service_has_costs_nothing(admin, car, api):
+    api['answers'] = [Answer({}, 204), Answer({'success': False, 'error': 'Unsupported manufacturer'}, 400)]
+    page = admin.post(f'/cars/{car.id}/reports/order/build_sheet', follow_redirects=True).get_data(as_text=True)
+    report = CarReport.query.one()
+    assert (report.status, report.cost_cents) == ('failed', 0) and 'nothing on record for this car' in page
+    assert len(api['calls']) == 2
+
+
+def test_a_slow_build_sheet_that_comes_to_nothing_tries_the_wider_service(admin, car, api):
+    api['answers'] = [Answer({}, 202)] * 4
+    admin.post(f'/cars/{car.id}/reports/order/build_sheet')
+    report = CarReport.query.one()
+    assert report.status == 'pending'
+    api['answers'] = [Answer({}, 204), Answer(GLOBAL_SHEET)]
+    admin.get(f'/cars/{car.id}/reports/{report.id}')
+    report = CarReport.query.one()
+    assert (report.status, report.cost_cents) == ('ready', 230)
+
+
+def test_a_car_on_a_foreign_plate_is_valued_by_its_vin(admin, car, api):
+    api['answers'] = [Answer(VALUATION)]
+    admin.post(f'/cars/{car.id}/reports/order/valuation')
+    assert api['calls'][0][0].endswith('/brego/ireland/valuationfromvrm/v2')                  # an Irish plate: asked by plate
+    assert api['calls'][0][1] == {'vehicle_registration_mark': '251D561', 'current_kms': 80000}
+    car.registration = 'AB12 CDE'
+    _db.session.commit()
+    api['answers'] = [Answer(VALUATION), Answer(VALUATION)]
+    admin.post(f'/cars/{car.id}/reports/order/valuation')
+    assert api['calls'][1][0].endswith('/brego/ireland/valuationfromvin/v2')
+    assert api['calls'][1][1] == {'vehicle_identification_number': 'SJNFAAZE1U0000001', 'current_kms': 80000}
+    admin.post(f'/cars/{car.id}/reports/order/forecast')
+    assert api['calls'][2][0].endswith('/brego/ireland/currentandfuturevaluationsfromvin/v2')
+    assert api['calls'][2][1]['vehicle_identification_number'] == 'SJNFAAZE1U0000001' and 'vehicle_registration_mark' not in api['calls'][2][1]
+    # With no VIN there is only the plate to ask by
+    car.vin = None
+    _db.session.commit()
+    api['answers'] = [Answer(VALUATION)]
+    admin.post(f'/cars/{car.id}/reports/order/valuation')
+    assert api['calls'][3][0].endswith('/brego/ireland/valuationfromvrm/v2')

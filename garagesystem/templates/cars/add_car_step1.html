@@ -15,7 +15,7 @@
 
         <div class="card shadow-sm">
             <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-search me-2"></i>Enter Registration</h5>
+                <h5 class="mb-0"><i class="bi bi-search me-2"></i>Enter Registration{{ ' or VIN' if vin_available }}</h5>
             </div>
             <div class="card-body">
                 {# What the lookup will do, said before the field. The plate's format is shown in the field itself. #}
@@ -32,7 +32,7 @@
                     {{ form.hidden_tag() }}
 
                     <div class="mb-4">
-                        {{ form.registration.label(class="form-label fw-semibold") }}
+                        <label class="form-label fw-semibold" for="{{ form.registration.id }}">Registration Number{{ ' or VIN' if vin_available }}</label>
                         {{ form.registration(
                             class="form-control form-control-lg reg-input" + (" is-invalid" if form.registration.errors else ""),
                             placeholder="e.g. 231-D-12345",

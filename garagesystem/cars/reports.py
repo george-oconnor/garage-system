@@ -10,7 +10,7 @@ site has a daily spending cap, because every order is real money.
 """
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
 import requests
@@ -33,6 +33,11 @@ class Kind:
     path: str
     needs: str                 # 'reg' or 'vin': what the provider is asked by
     needs_mileage: bool = False
+    # A second service to try when the first has nothing, as (path, cost in
+    # cents): the answer is the same kind of thing, from another supplier.
+    second: tuple = None
+    # The same service asked by VIN, for a car whose plate isn't an Irish one.
+    vin_path: str = None
 
 
 KINDS = {k.key: k for k in (
@@ -42,10 +47,12 @@ KINDS = {k.key: k for k in (
          18, '/cartell/vehicleidentity/', 'reg'),
     Kind('valuation', 'Valuation',
          'What the car is worth today at its current mileage, to buy from a dealer and to trade in.',
-         84, '/brego/ireland/valuationfromvrm/v2', 'reg', True),
+         84, '/brego/ireland/valuationfromvrm/v2', 'reg', True,
+         vin_path='/brego/ireland/valuationfromvin/v2'),
     Kind('forecast', 'Valuation with Forecast',
          "Today's value and what it is expected to be worth in a year, at the rate you drive.",
-         114, '/brego/ireland/currentandfuturevaluationsfromvrm/v2', 'reg', True),
+         114, '/brego/ireland/currentandfuturevaluationsfromvrm/v2', 'reg', True,
+         vin_path='/brego/ireland/currentandfuturevaluationsfromvin/v2'),
     Kind('schedule', "Manufacturer's Service Schedule",
          'What the maker says to service and when, with the jobs and parts for each. Can be added to the '
          "car's schedule.",
@@ -55,7 +62,9 @@ KINDS = {k.key: k for k in (
          300, '/oneauto/oeservicehistoryfromvin/v2', 'vin'),
     Kind('build_sheet', 'Factory Build Sheet',
          'How the car left the factory: paint, trim, engine and every option fitted. Yours to read for 24 hours.',
-         195, '/oneauto/oebuildsheeteuropefromvin/v2', 'vin'),
+         195, '/oneauto/oebuildsheeteuropefromvin/v2', 'vin',
+         # The makes the European sheet doesn't cover; held to the same 24 hours.
+         second=('/oneauto/oebuildsheetfromvin/v2', 230)),
     Kind('history_check', 'History Check',
          'Cartell history check: outstanding finance, write-offs, mileage readings, owners, NCT and tax history.',
          1440, '/cartell/vehiclehistorycheck/', 'reg', True),
@@ -168,12 +177,27 @@ def latest(car, key):
     return next((r for r in car.reports if r.kind == key and r.status == 'ready'), None)
 
 
+def by_vin(car, kind):
+    """Whether this report is asked for by the car's VIN rather than its
+    plate: always for the kinds that need one, and for a valuation of a car
+    whose plate isn't an Irish one (an import still on its old plate), which
+    the provider couldn't find by registration."""
+    if kind.needs == 'vin':
+        return True
+    if not kind.vin_path or not (car.vin or '').strip():
+        return False
+    from garagesystem.cars.utils import parse_irish_plate
+    return not parse_irish_plate(car.registration or '').get('parsed')
+
+
 def _params(car, kind, mileage, annual_km):
     reg = (car.registration or '').upper().replace('-', '').replace(' ', '')
+    asked_by = ({'vehicle_identification_number': car.vin.strip().upper()} if by_vin(car, kind)
+                else {'vehicle_registration_mark': reg})
     if kind.needs == 'vin':
-        return {'vehicle_identification_number': car.vin.strip().upper()}
+        return asked_by
     if kind.key in ('valuation', 'forecast'):
-        params = {'vehicle_registration_mark': reg, 'current_kms': mileage}
+        params = {**asked_by, 'current_kms': mileage}
         if kind.key == 'forecast':
             params['kms_per_annum'] = int(annual_km or 15000)
             params['forecast_date'] = (date.today() + timedelta(days=365)).isoformat()
@@ -182,6 +206,21 @@ def _params(car, kind, mileage, annual_km):
         # Cartell takes this reading in miles and puts it on the car's record.
         return {'vehicle_registration_mark': reg, 'current_mileage': round(mileage / MILES_TO_KM)}
     return {'vehicle_registration_mark': reg}
+
+
+def _ask(car, kind, mileage, annual_km, waits=(2, 3, 4)):
+    """Ask for this report on this car. Returns (status, raw_text, error,
+    cost in cents). When the kind's own service has nothing and it names a
+    second one, that is asked too, and its price is the one that counts."""
+    params = _params(car, kind, mileage, annual_km)
+    first = replace(kind, path=kind.vin_path) if kind.vin_path and kind.needs != 'vin' and by_vin(car, kind) else kind
+    status, raw, error = _call(first, params, waits)
+    if status != 'failed' or not kind.second:
+        return status, raw, error, kind.cost_cents
+    path, cost = kind.second
+    again = _call(replace(kind, path=path), params, waits)
+    # Nothing from either: say what the first one said.
+    return (status, raw, error, kind.cost_cents) if again[0] == 'failed' else (*again, cost)
 
 
 def _call(kind, params, waits=(2, 3, 4)):
@@ -242,11 +281,11 @@ def order(car, kind, user, annual_km=None, paid=False, before_commit=None):
     if not paid and spent_today_cents() + kind.cost_cents > cap_cents():
         return None, "Today's spending limit for reports has been reached. Try again tomorrow."
     mileage = car.latest_mileage if kind.needs_mileage else None
-    status, raw, error = _call(kind, _params(car, kind, mileage, annual_km))
+    status, raw, error, cost = _ask(car, kind, mileage, annual_km)
     report = CarReport(car_id=car.id, user_id=user.id if user is not None else None, kind=kind.key, status=status, mileage=mileage,
                        raw_response=raw, error=error,
                        # A failure is recorded at no cost; the provider's bill is the last word.
-                       cost_cents=0 if status == 'failed' else kind.cost_cents)
+                       cost_cents=0 if status == 'failed' else cost)
     db.session.add(report)
     if status == 'ready' and kind.key == 'refresh':
         apply_refresh(car, report)
@@ -262,13 +301,12 @@ def check_again(report, annual_km=None):
     """Ask once more for a report the provider was still preparing. Not
     charged again here: it is the same order."""
     kind = KINDS[report.kind]
-    status, raw, error = _call(kind, _params(report.car, kind, report.mileage, annual_km), waits=(3,))
+    status, raw, error, cost = _ask(report.car, kind, report.mileage, annual_km, waits=(3,))
     if status != 'pending':
         report.status, report.error = status, error
         report.raw_response = raw or report.raw_response
-        if status == 'failed':
-            report.cost_cents = 0
-        elif report.kind in KEEP_HOURS:
+        report.cost_cents = 0 if status == 'failed' else cost
+        if status != 'failed' and report.kind in KEEP_HOURS:
             report.date_added = datetime.utcnow()    # its short stay starts when the answer arrives
         db.session.commit()
     return report
