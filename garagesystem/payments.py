@@ -163,12 +163,13 @@ def begin(car, kind, user, garage, amount_cents):
     return purchase
 
 
-def checkout(purchase, kind, car, user, return_url, cancel_url):
+def checkout(purchase, kind, car, user, return_url, cancel_url, about=None):
     """Open Stripe's payment page for this purchase and return its address.
     car and user are None for a check bought before there is an account
-    (checks.py): Stripe then asks for the email itself."""
-    registration = car.registration if car is not None else purchase.registration
-    where = 'Delivered to your garage as soon as you pay.' if user is not None else 'Ready as soon as you pay.'
+    (checks.py): Stripe then asks for the email itself. about: what it is
+    for, when that isn't a car with a registration (quick.py)."""
+    registration = about or (car.registration if car is not None else purchase.registration)
+    where = ('Ready as soon as you pay.' if user is None or about else 'Delivered to your garage as soon as you pay.')
     data = {
         'mode': 'payment',
         'client_reference_id': str(purchase.id),
@@ -263,7 +264,10 @@ def settle(purchase, session, now=None):
     db.session.refresh(purchase)
     if not taken:
         return purchase
-    if purchase.car_id is None and purchase.registration:
+    from garagesystem import quick
+    if purchase.kind in quick.KINDS:
+        quick.deliver(purchase, now)                # not about a car in a garage at all
+    elif purchase.car_id is None and purchase.registration:
         from garagesystem import checks
         checks.paid(purchase, session, now)         # a car in nobody's garage yet
     else:
@@ -388,11 +392,17 @@ STATUS_WORDS = {'paid': 'Being fetched', 'delivered': 'Delivered', 'refunded': '
 
 def purchases_of(user):
     """What this person has paid for, newest first, for the Account page."""
+    from flask import url_for
+    from garagesystem import quick
     from garagesystem.cars import reports
     rows = []
     for p in (Purchase.query.filter(Purchase.user_id == user.id, Purchase.status.in_(tuple(STATUS_WORDS)))
               .order_by(Purchase.date_added.desc()).limit(50)):
-        kind = reports.KINDS.get(p.kind)
+        kind = reports.KINDS.get(p.kind) or quick.KINDS.get(p.kind)
+        own_page = p.kind in quick.KINDS and p.token
         rows.append({'purchase': p, 'name': kind.name if kind else p.kind, 'status': STATUS_WORDS[p.status],
-                     'car': db.session.get(Car, p.car_id) if p.car_id else None})
+                     'car': db.session.get(Car, p.car_id) if p.car_id else None,
+                     # Something not about a car in the garage is read on a page of its own.
+                     'link': url_for('quick.bought', token=p.token) if own_page and p.status == 'delivered' else None,
+                     'about': quick.about(p) if own_page else ''})
     return rows

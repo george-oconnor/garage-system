@@ -62,6 +62,9 @@
             {% for kind, cents in reports %}
             <li><div><strong>{{ kind.name }}</strong><span>{{ kind.blurb }}</span></div><em>{{ euro(cents) }}</em></li>
             {% endfor %}
+            {% if vin_price %}
+            <li><div><strong><a href="{{ url_for('quick.vin') }}">VIN Decoder</a></strong><span>The make, model, version, engine, paint and trim behind a 17-character VIN. Works for imports and cars with no Irish plate.</span></div><em>{{ euro(vin_price) }}</em></li>
+            {% endif %}
         </ul>
     </div>
 </section>

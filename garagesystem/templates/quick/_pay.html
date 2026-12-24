@@ -1,0 +1,20 @@
+{# The price and the button of an order page for something not about a car
+   in the garage. Sits inside the page's own <form method="POST">. #}
+<p class="cp-label mt-4">Price</p>
+<p class="cp-figure">€{{ '%.2f'|format(price / 100) }}</p>
+{% if by_card %}
+{% if current_user.is_admin %}<input type="hidden" name="card" value="1">{% endif %}
+<p class="mt-4 mb-0">Card payment secured by Stripe.</p>
+{% if test_card %}<div class="cp-note mt-3">Test keys: use a Stripe test card. The answer itself is real and is paid for from the site's One Auto credit.</div>{% endif %}
+<div class="form-check my-4">
+    <input class="form-check-input" type="checkbox" id="agree" name="agree" value="1" required>
+    <label class="form-check-label" for="agree">Deliver it straight away. I understand it can't be cancelled once it's delivered.</label>
+</div>
+<button type="submit" class="cp-do"><i class="bi bi-lock-fill me-1"></i>Pay €{{ '%.2f'|format(price / 100) }}</button>
+{% else %}
+<p class="mt-3 mb-4">Taken from the site's One Auto credit as soon as you press the button.</p>
+<div class="d-flex flex-wrap gap-2">
+    <button type="submit" class="cp-do">Get it for €{{ '%.2f'|format(price / 100) }}</button>
+    {% if can_pay %}<a class="cp-quiet" href="{{ url_for(kind.endpoint, card=1) }}">Pay by card instead</a>{% endif %}
+</div>
+{% endif %}

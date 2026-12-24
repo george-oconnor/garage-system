@@ -257,6 +257,8 @@ def create_app():
     app.register_blueprint(shelf)
     app.register_blueprint(upkeep)
     app.register_blueprint(shop)
+    from garagesystem.shop.quick_routes import quick_pages
+    app.register_blueprint(quick_pages)
     app.register_blueprint(people)
 
     @app.cli.command('read-certificates')

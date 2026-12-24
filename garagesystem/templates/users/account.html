@@ -101,8 +101,8 @@
         {% set p = row.purchase %}
         <div class="cp-row">
             <div class="cp-row-main">
-                <p class="cp-title">{% if p.status == 'delivered' and row.car and p.report_id %}<a href="{{ url_for('cars.view_report', car_id=row.car.id, report_id=p.report_id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</p>
-                <p class="cp-meta">{{ p.date_added.strftime('%d %b %Y') }}{% if row.car %} · <span class="text-nowrap">{{ row.car.registration | format_reg }}</span>{% endif %}</p>
+                <p class="cp-title">{% if row.link %}<a href="{{ row.link }}">{{ row.name }}</a>{% elif p.status == 'delivered' and row.car and p.report_id %}<a href="{{ url_for('cars.view_report', car_id=row.car.id, report_id=p.report_id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</p>
+                <p class="cp-meta">{{ p.date_added.strftime('%d %b %Y') }}{% if row.car %} · <span class="text-nowrap">{{ row.car.registration | format_reg }}</span>{% elif row.about %} · {{ row.about }}{% endif %}</p>
             </div>
             <div class="ac-end">
                 {% if p.status != 'delivered' %}<span class="cp-pill{{ '' if p.status == 'refunded' else ' cp-pill-amber' }}">{{ row.status }}</span>{% endif %}

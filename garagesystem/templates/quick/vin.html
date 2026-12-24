@@ -1,0 +1,102 @@
+{% extends "layout.html" %}
+{# The VIN Decoder's page. A visitor sees what it is and types a VIN, which
+   leads to an account and back here; someone logged in orders it here. #}
+{% set euros = '€%.2f' | format(price / 100) %}
+{% block head %}
+{% include 'cars/_head.html' %}
+{% if seo.canonical %}
+<script type="application/ld+json">
+{{ {
+    "@context": "https://schema.org",
+    "@graph": [
+        {"@type": "Service", "name": "VIN decoder", "serviceType": "Vehicle identification number lookup",
+         "url": seo.canonical, "description": seo.description, "inLanguage": "en-IE",
+         "provider": {"@type": "Organization", "name": app_name, "url": home_url},
+         "offers": {"@type": "Offer", "price": '%.2f' | format(price / 100), "priceCurrency": "EUR", "url": seo.canonical}},
+        {"@type": "FAQPage", "mainEntity": faq_ld}
+    ]
+} | tojson }}
+</script>
+{% endif %}
+{% endblock head %}
+
+{% block page_width %}container-lg{% endblock %}
+{% block hero %}
+{% if not current_user.is_authenticated %}
+<section class="tmc-hero">
+    <div class="container-lg px-3">
+        <div class="row align-items-center g-5">
+            <div class="col-lg-7">
+                <h1 class="tmc-hero-title" style="text-wrap: balance">VIN decoder.<br><span>What car is it, exactly?</span></h1>
+                <p class="tmc-hero-lead">Type a car's 17-character VIN and get its make, model, version, engine, paint and
+                    more for {{ euros }}. Works for imports and cars with no Irish plate.</p>
+                {% if problem %}<div class="alert alert-warning py-2">{{ problem }}</div>{% endif %}
+                <form method="POST" class="d-flex flex-wrap gap-2">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input class="form-control form-control-lg qk-vin" name="vin" value="{{ vin }}" placeholder="17-character VIN" aria-label="VIN"
+                           required minlength="17" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false">
+                    <button type="submit" class="btn btn-primary btn-lg px-4">Decode this VIN</button>
+                </form>
+            </div>
+            <div class="col-lg-5 d-none d-lg-block" aria-hidden="true">
+                <div class="tmc-due">
+                    <div class="tmc-due-head">An example</div>
+                    <div class="tmc-due-row"><span class="tmc-dot green"></span><div><strong>2020 MINI Hatch</strong><small>1.5 Cooper Classic 3dr</small></div><em>Petrol</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot green"></span><div><strong>Engine</strong><small>136 bhp, front-wheel drive</small></div><em>Manual</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot amber"></span><div><strong>Paint</strong><small>Leather interior</small></div><em>Moonwalk Grey</em></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endif %}
+{% endblock hero %}
+
+{% block content %}
+{% if current_user.is_authenticated %}
+<div class="cp cp-narrow">
+    <section class="cp-band">
+        <h1>VIN Decoder</h1>
+        <p class="cp-band-sub">Make, model, version, engine, paint and more, from a car's 17-character VIN.</p>
+    </section>
+    <div class="cp-card cp-pad">
+        {% if problem %}<div class="cp-note mb-3">{{ problem }}</div>{% endif %}
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="form-label" for="vin">VIN</label>
+            <input class="form-control qk-vin" id="vin" name="vin" value="{{ vin }}" required minlength="17" maxlength="20"
+                   autocapitalize="characters" autocomplete="off" spellcheck="false" autofocus style="max-width: 24rem">
+            {% include 'quick/_pay.html' %}
+        </form>
+    </div>
+</div>
+{% else %}
+<section class="tmc-section">
+    <h2 class="tmc-h2">What a VIN tells you</h2>
+    <div class="row g-4">
+        {% for icon, title, text in [
+            ('car-front', 'The car itself', 'Make, model, version and body, the fuel and gearbox, and the year it was built.'),
+            ('gear-wide-connected', 'How it left the factory', "Where the manufacturer holds a record: engine, power, drive, model year, paint and interior trim."),
+            ('globe2', 'Any plate, or none', 'It goes by the VIN, so it works for a UK import, a car from the continent, or one not registered here yet.'),
+        ] %}
+        <div class="col-md-6 col-lg-4">
+            <div class="tmc-feature h-100">
+                <span class="tmc-feature-icon"><i class="bi bi-{{ icon }}"></i></span>
+                <h3>{{ title }}</h3>
+                <p>{{ text }}</p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="tmc-section">
+    <h2 class="tmc-h2">Questions about VINs</h2>
+    <div class="row g-4">
+        {% for question, answer in faq %}
+        <div class="col-md-6"><div class="tmc-plain h-100"><h3>{{ question }}</h3><p>{{ answer }}</p></div></div>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+{% endblock content %}

@@ -1,6 +1,7 @@
 {% extends "layout.html" %}
-{# Every report sold, on one page (shop.services). The three bought by reg
-   with no account lead to their own pages; the rest need the car in a garage. #}
+{# Everything sold, on one page (shop.services). The three bought by reg with
+   no account lead to their own pages, as do the two bought with an account;
+   the rest need the car in a garage. #}
 {% block head %}
 {% if seo.canonical %}
 <script type="application/ld+json">
@@ -58,6 +59,15 @@
     <h2 class="tmc-h2">{{ 'Buy for this car' if car else 'Buy by reg, with no account' }}</h2>
     {% include 'shop/_services.html' %}
 </section>
+
+{% if with_account %}
+<section class="tmc-section">
+    <h2 class="tmc-h2">No registration to go by? With a free account</h2>
+    {% with services = with_account %}
+    {% include 'shop/_services.html' %}
+    {% endwith %}
+</section>
+{% endif %}
 
 {% if more %}
 <section class="tmc-section">

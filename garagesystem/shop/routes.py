@@ -382,11 +382,35 @@ def garage_services():
             for key, icon in icons.items() if reports.customer_price(reports.KINDS[key])]
 
 
+def account_services():
+    """What is sold about a car that isn't in a garage and has no Irish
+    plate to go by (quick.py): bought with an account, from its own page."""
+    from garagesystem import quick
+    member = current_user.is_authenticated
+    if not (quick.open_to(current_user) if member else quick.on_sale()):
+        return []
+    garage = current_garage() if member else None
+
+    def card(key, icon, title, text, button):
+        kind = quick.KINDS[key]
+        return {'kind': kind, 'icon': icon, 'title': title, 'text': text, 'price': quick.price_cents(kind, garage),
+                'url': url_for(kind.endpoint), 'button': button}
+    return [
+        card('vin_decode', 'upc-scan', 'VIN decoder',
+             'The make, model, version, engine, paint and trim behind a 17-character VIN. Works for imports and cars '
+             'with no Irish plate.', 'Decode a VIN'),
+        card('model_value', 'search', 'Valuation by make and model',
+             'What a car is worth when there is no registration to go by: choose its version, and give when it was '
+             'first registered and its mileage.', 'Value by model'),
+    ]
+
+
 @shop.route('/services')
 def services():
-    """Every report sold, on one page: the ones bought by reg with no
-    account, each leading to its own page, and the ones for a car already in
-    a garage. A visitor can look a car up here first; the cards then lead
+    """Everything sold, on one page: the reports bought by reg with no
+    account, each leading to its own page, the two bought with an account
+    for a car with no plate to go by, and the ones for a car already in a
+    garage. A visitor can look a car up here first; the cards then lead
     straight to that car's order forms. ?other=1 brings the plate box back."""
     from garagesystem.cars import lookup
     from garagesystem.cars.lookup import visitor_lookups_open
@@ -405,9 +429,10 @@ def services():
     analytics.viewed_list([analytics.report_item(s['kind'], s['price']) for s in direct], 'Services')
     return render_template(
         'shop/services.html', title='Services', services=direct, more=garage_services(), car=car,
+        with_account=account_services(),
         offers_ld=[{'@type': 'Offer', 'price': '%.2f' % (s['price'] / 100), 'priceCurrency': 'EUR',
                     'itemOffered': {'@type': 'Service', 'name': s['title'], 'description': s['text']}}
-                   for s in direct + garage_services()],
+                   for s in direct + account_services() + garage_services()],
         plate_lookup=plate_lookup, can_join=registration_open(), home_url=base_url() + url_for('main.index'),
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if plate_lookup and turnstile_enabled() else None)
 
