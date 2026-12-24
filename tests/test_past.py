@@ -206,7 +206,7 @@ def test_history_check_page_shows_everything(admin, car):
     report = _check(car)
     page = admin.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
     assert 'Its life in one picture' in page and 'id="lifeChart"' in page and 'chart.umd' in page
-    assert 'Everything in the report' in page and "Cartell's own copy" in page
+    assert 'Everything in the report' in page and 'could not be read just now' not in page    # said only when Cartell's copy is missing
     assert '<caption>Sale Type History</caption>' in page and 'Unknown to Garage' in page
     assert 'class="pl-flag"' in page and 'Cartell highlights 1 thing' in page
     # The fact cards sit in the side column beside the test history, not in a row below it.

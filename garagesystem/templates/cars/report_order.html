@@ -11,10 +11,10 @@
         {% if offer.tag %}<p class="cp-label">{{ offer.tag }}</p>{% endif %}
         <p>{{ offer.blurb }}</p>
         {% if kind.needs_mileage and car.latest_mileage %}
-        <p class="cp-meta">It will be asked for at the car's latest mileage, {{ '{:,}'.format(car.latest_mileage) }} km.</p>
+        <p>It will be asked for at the car's latest mileage, {{ '{:,}'.format(car.latest_mileage) }} km.</p>
         {% endif %}
         {% if previous %}
-        <p class="cp-meta">You already have one from {{ day_text(previous.date_added) }}:
+        <p>You already have one from {{ day_text(previous.date_added) }}:
             <a class="fw-semibold" href="{{ url_for('cars.view_report', car_id=car.id, report_id=previous.id) }}">read it again for free</a>.</p>
         {% endif %}
         {% if problem %}
@@ -27,6 +27,9 @@
         <form method="POST">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if current_user.is_admin %}<input type="hidden" name="card" value="1">{% endif %}
+            {# What paying means is said before the button, in plain text, not in small print under it. #}
+            <p class="mt-4 mb-0">You pay by card through Stripe, and you're refunded automatically if the report can't be fetched.</p>
+            {% if test_card %}<div class="cp-note mt-3">Test keys: use a Stripe test card. The report itself is real and costs the site €{{ '%.2f'|format(kind.cost_cents / 100) }}.</div>{% endif %}
             <div class="form-check my-4">
                 <input class="form-check-input" type="checkbox" id="agree" name="agree" value="1" required>
                 <label class="form-check-label" for="agree">Deliver it straight away. I understand it can't be cancelled once it's delivered.</label>
@@ -35,10 +38,9 @@
                 <button type="submit" class="cp-do"><i class="bi bi-lock-fill me-1"></i>Pay €{{ '%.2f'|format(price / 100) }}</button>
                 <a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Cancel</a>
             </div>
-            <p class="cp-meta mt-3 mb-0">Card payment by Stripe. Refunded automatically if the report can't be fetched.{% if test_card %} <strong>Test keys: use a Stripe test card. The report itself is real and costs the site €{{ '%.2f'|format(kind.cost_cents / 100) }}.</strong>{% endif %}</p>
         </form>
         {% else %}
-        <p class="cp-meta mb-4">Taken from the site's One Auto credit as soon as you press the button.</p>
+        <p class="mt-3 mb-4">Taken from the site's One Auto credit as soon as you press the button.</p>
         <form method="POST" class="d-flex flex-wrap gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="cp-do">Get it for €{{ '%.2f'|format(price / 100) }}</button>
