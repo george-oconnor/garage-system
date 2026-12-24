@@ -79,10 +79,13 @@
 <div class="cp-tiles">
     {% for t in tiles %}
     <div class="cp-tile cp-tone-{{ t.tone }}">
-        <span class="cp-tile-top"><span class="cp-label">{{ t.label }}</span>{% if t.price %}<span class="cp-price"{% if t.price.note %} tabindex="0" data-tip="{{ t.price.note }}"{% endif %}>{{ t.price.text }}</span>{% endif %}</span>
+        {# A link that would be a line of its own under the tile's text goes top right instead. #}
+        {% set corner = t.link and t.sub and not t.price %}
+        {% macro tile_link(cls) %}<a class="{{ cls }}" href="{{ t.href }}"{% if t.external %} target="_blank" rel="noopener"{% endif %}>{{ t.link }}{% if t.external %} <i class="bi bi-box-arrow-up-right"></i>{% endif %}</a>{% endmacro %}
+        <span class="cp-tile-top"><span class="cp-label">{{ t.label }}</span>{% if t.price %}<span class="cp-price"{% if t.price.note %} tabindex="0" data-tip="{{ t.price.note }}"{% endif %}>{{ t.price.text }}</span>{% elif corner %}{{ tile_link('cp-corner') }}{% endif %}</span>
         <span class="cp-big">{{ t.big }}</span>
         {% if t.sub %}<span class="cp-sub">{{ t.sub }}</span>{% endif %}
-        {% if t.link %}<a class="cp-sub{{ ' cp-book' if t.external }}" href="{{ t.href }}"{% if t.external %} target="_blank" rel="noopener"{% endif %}>{{ t.link }}{% if t.external %} <i class="bi bi-box-arrow-up-right"></i>{% endif %}</a>{% endif %}
+        {% if t.link and not corner %}{{ tile_link('cp-sub' + (' cp-book' if t.external else '')) }}{% endif %}
         {% if t.pct is not none %}<div class="cp-bar"><span style="width: {{ t.pct }}%"></span></div>{% endif %}
     </div>
     {% endfor %}

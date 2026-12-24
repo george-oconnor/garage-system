@@ -329,6 +329,8 @@ class ServiceEvent(db.Model):
     # The certificate itself (PDF or photo) where it is a separate document: the commercial
     # test hands over a pass statement on the day and posts the certificate days later.
     certificate_filename = db.Column(db.String(200), nullable=True)
+    # The uploaded test report turned out to hold the certificate too, so there is none to ask for.
+    certificate_in_report = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     # Manual override for the next NCT due date (Pass results only) — takes
     # priority over the estimate derived from Irish NCT interval rules.
     nct_next_due = db.Column(db.Date, nullable=True)

@@ -39,6 +39,7 @@ _ODOMETER = re.compile(r'od[o0]m[ea]t', re.I)
 FOLLOWING_LINES = 6      # a table of readings under an "Odometer" heading
 _VERDICT = re.compile(r'(?:NCT\s+Report|TEST\s+RESULT)\s*:?\s*(PASS|FAIL)', re.I)
 _CERTIFICATE = re.compile(r'NCT\s+CERTIFICATE|CERTIFICATE\s+OF\s+ROADWORTHINESS', re.I)
+_NOT_ONE = re.compile(r'NOT\s+AN?\s+(?:NCT\s+)?CERTIFICATE', re.I)      # a pass statement says so of itself
 SAME_TEST_DAYS = 2       # a test already logged this close to a reading's date is that test
 
 
@@ -77,6 +78,15 @@ def readings_in(text):
     return sorted(found.items())
 
 
+def _heads_certificate(line):
+    return bool(_CERTIFICATE.search(line)) and not _NOT_ONE.search(line)
+
+
+def holds_certificate(text):
+    """Whether this paperwork is, or includes, the certificate itself."""
+    return any(_heads_certificate(line) for line in text.splitlines())
+
+
 def results_in(text):
     """How the test on each dated reading went, where the paperwork says:
     {date: 'Pass' or 'Fail'}. A test report says so at its head. A certificate
@@ -87,7 +97,7 @@ def results_in(text):
         said = _VERDICT.search(line)
         if said:
             verdict = said.group(1).capitalize()
-        elif _CERTIFICATE.search(line):
+        elif _heads_certificate(line):
             verdict = 'certificate'
         if verdict is None or not _ODOMETER.search(line) or not _READING.search(line):
             continue
@@ -178,13 +188,17 @@ def is_commercial(car, event):
 
 
 def wants_certificate(car, event):
-    """A passed commercial test with only the pass statement on file."""
-    return (event.event_type == 'NCT' and event.nct_result == 'Pass' and not event.certificate_filename
-            and is_commercial(car, event))
+    """A passed test with no certificate on file. The certificate is what
+    lists the readings from the tests before, so it is worth asking for: a
+    commercial test's comes by post after the pass statement, and an NCT's is
+    a separate page from the test report."""
+    if event.event_type != 'NCT' or event.nct_result != 'Pass' or event.certificate_filename:
+        return False
+    return is_commercial(car, event) or not (event.certificate_in_report and event.nct_cert_filename)
 
 
 def awaiting_certificate(car):
-    """The car's latest passed test, when it is a commercial one still waiting for its certificate."""
+    """The car's latest passed test, when its certificate hasn't been added."""
     passes = [e for e in car.service_events if e.event_type == 'NCT' and e.nct_result == 'Pass']
     latest = max(passes, key=lambda e: e.date, default=None)
     return latest if latest is not None and wants_certificate(car, latest) else None
@@ -260,6 +274,8 @@ def read_into_history(car, event, filename):
     found in it."""
     path = uploads.existing_path(car.garage_id, uploads.NCT_CERTS, filename) if filename else None
     text = text_of(path) if path else ''
+    if filename and filename == event.nct_cert_filename:
+        event.certificate_in_report = holds_certificate(text)
     readings = readings_in(text)
     if not readings:
         return None

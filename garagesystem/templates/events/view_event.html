@@ -149,6 +149,8 @@
                                     </a>
                                 {% elif wants_certificate %}
                                     <strong>Not added yet</strong>
+                                {% elif event.certificate_in_report %}
+                                    <span class="text-muted">With the test report</span>
                                 {% endif %}
                                 <details class="mt-1"{% if wants_certificate %} open{% endif %}>
                                     <summary class="small text-muted">{{ 'Replace' if event.certificate_filename else 'Add the certificate' }}</summary>
