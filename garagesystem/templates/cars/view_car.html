@@ -426,7 +426,11 @@
     <div class="cp-card cp-pad">
         <div class="cp-head">
             <div><h2>From the register</h2><p class="cp-src">Last check {{ day(register_as_of) }}</p></div>
-            {% if report_latest and report_latest.refresh %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything</a>{% endif %}
+            {# Register Details isn't among the reports on offer once the car has this record, so the way to ask again is here. #}
+            <div class="d-flex flex-wrap gap-3">
+                {% if recheck_kind %}<a href="{{ url_for('cars.order_report', car_id=car.id, kind=recheck_kind.key) }}">Check again · {{ price(recheck_kind) }}</a>{% endif %}
+                {% if report_latest and report_latest.refresh %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything</a>{% endif %}
+            </div>
         </div>
         <div class="cp-facts">
             {{ fact('First registered', day(facts.first_registered) if facts.first_registered) }}
