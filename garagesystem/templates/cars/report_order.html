@@ -8,7 +8,8 @@
         <p class="cp-band-sub"><span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span></p>
     </section>
     <div class="cp-card cp-pad">
-        <p>{{ kind.blurb }}</p>
+        {% if offer.tag %}<p class="cp-label">{{ offer.tag }}</p>{% endif %}
+        <p>{{ offer.blurb }}</p>
         {% if kind.needs_mileage and car.latest_mileage %}
         <p class="cp-meta">It will be asked for at the car's latest mileage, {{ '{:,}'.format(car.latest_mileage) }} km.</p>
         {% endif %}

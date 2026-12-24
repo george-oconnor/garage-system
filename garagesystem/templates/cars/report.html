@@ -52,6 +52,21 @@
 {% if value.future and value.now.retail_average is number and value.future.retail_average is number %}
 <p class="mb-0">Expected to lose about <strong>{{ euro(value.now.retail_average - value.future.retail_average) }}</strong> over the year.</p>
 {% endif %}
+{% if first_opinion %}
+<div class="cp-card cp-pad">
+    <div class="cp-head"><h2>Beside Your History Check</h2>
+        <a class="cp-src" href="{{ url_for('cars.view_report', car_id=car.id, report_id=first_opinion.report.id) }}">History check of {{ day_text(first_opinion.report.date_added) }}</a></div>
+    <table class="table table-sm align-middle mb-0 ad-table rp-beside">
+        <thead><tr><th></th><th>This valuation</th><th>History check</th><th>Difference</th></tr></thead>
+        <tbody>
+            {% for label, mine, theirs in [('To buy from a dealer', value.now.retail_average, first_opinion.retail), ('As a trade-in', value.now.trade_average, first_opinion.trade)] if mine is number and theirs is number %}
+            <tr><td>{{ label }}</td><td>{{ euro(mine) }}</td><td>{{ euro(theirs) }}</td>
+                <td>{% if mine == theirs %}The same{% else %}{{ euro((mine - theirs) | abs) }} {{ 'higher' if mine > theirs else 'lower' }}{% endif %}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
 <p class="cp-src">{% if result.vehicle_desc %}Valued as: {{ result.vehicle_desc }}. {% endif %}A guide from Brego market data, not an offer.</p>
 {% endif %}
 
