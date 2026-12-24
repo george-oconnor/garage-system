@@ -35,13 +35,13 @@
 
 <div class="cp">
 
-{% if car.watching %}
-<form method="POST" action="{{ url_for('cars.bought_car', car_id=car.id) }}" class="cp-note d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <strong>A car you're looking at</strong>
-    <button type="submit" class="cp-quiet">I bought it</button>
-</form>
-{% endif %}
+{# A car the garage is only looking at (bought a check for before buying) gets
+   a cut-down page: what is known about it, and none of an owner's upkeep. The
+   upkeep tabs are still in the page, unreachable, because the charts and
+   pop-ups further down are written around them. #}
+{% set watching = car.watching %}
+{% set latest_check = ready_reports | selectattr('kind', 'equalto', 'history_check') | first %}
+{% set first_tab = ('reports' if show_reports else 'past') if watching else 'now' %}
 
 {# ---------- Top band ---------- #}
 <section class="cp-hero">
@@ -53,12 +53,23 @@
         </div>
         <h1>{{ nice(car.make) }} {{ nice(car.model) }}</h1>
         <div class="cp-chips">
+            {% if watching %}<span class="cp-chip cp-chip-note">A car you're looking at</span>{% endif %}
             {% if car.fuel_type %}<span class="cp-chip">{{ car.fuel_type }}</span>{% endif %}
             {% if car.transmission %}<span class="cp-chip">{{ car.transmission }}</span>{% endif %}
             {% if facts.power_bhp %}<span class="cp-chip">{{ facts.power_bhp }} bhp</span>{% endif %}
             {% if car.color %}<span class="cp-chip">{{ nice(car.color) }}</span>{% endif %}
             {% if car.latest_mileage %}<span class="cp-chip">{{ '{:,}'.format(car.latest_mileage) }} km</span>{% endif %}
         </div>
+        {% if watching %}
+        <div class="cp-actions">
+            <form method="POST" action="{{ url_for('cars.bought_car', car_id=car.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="cp-btn cp-btn-main">I bought it</button>
+            </form>
+            {% if latest_check %}<a class="cp-btn" href="{{ url_for('cars.view_report', car_id=car.id, report_id=latest_check.id) }}">History Check</a>{% endif %}
+            <button type="button" class="cp-btn cp-btn-danger" data-bs-toggle="modal" data-bs-target="#deleteCarModal">Remove</button>
+        </div>
+        {% else %}
         <div class="cp-actions">
             <a href="{{ url_for('events.add_event', car_id=car.id) }}" class="cp-btn cp-btn-main"><i class="bi bi-plus-lg me-1"></i>Add event</a>
             <button type="button" class="cp-btn" data-bs-toggle="modal" data-bs-target="#fuelModal">Log fill-up</button>
@@ -84,24 +95,28 @@
                 </ul>
             </div>
         </div>
+        {% endif %}
     </div>
+    {% if display_img or not watching %}
     <div class="cp-photo">
         {% if display_img %}<img src="{{ display_img }}" alt="{{ car.make }} {{ car.model }}">
         {% else %}<a href="{{ url_for('cars.edit_car', car_id=car.id) }}"><i class="bi bi-camera me-1"></i>Add a photo</a>{% endif %}
     </div>
+    {% endif %}
 </section>
 
 {# ---------- Status tiles ---------- #}
 <div class="cp-tiles">
-    {% for t in tiles %}
+    {# For a car being looked at: its test and its tax when they are known, and nothing to do about either. #}
+    {% for t in tiles if not watching or (t.label not in ('Next service', 'Insurance') and t.big not in ('Not set', 'Not known', 'Check it')) %}
     <div class="cp-tile cp-tone-{{ t.tone }}">
         {# A link that would be a line of its own under the tile's text goes top right instead. #}
-        {% set corner = t.link and t.sub and not t.price %}
+        {% set corner = t.link and t.sub and not t.price and not watching %}
         {% macro tile_link(cls) %}<a class="{{ cls }}" href="{{ t.href }}"{% if t.external %} target="_blank" rel="noopener"{% endif %}>{{ t.link }}{% if t.external %} <i class="bi bi-box-arrow-up-right"></i>{% endif %}</a>{% endmacro %}
         <span class="cp-tile-top"><span class="cp-label">{{ t.label }}</span>{% if t.price %}<span class="cp-price"{% if t.price.note %} tabindex="0" data-tip="{{ t.price.note }}"{% endif %}>{{ t.price.text }}</span>{% elif corner %}{{ tile_link('cp-corner') }}{% endif %}</span>
         <span class="cp-big">{{ t.big }}</span>
         {% if t.sub %}<span class="cp-sub">{{ t.sub }}</span>{% endif %}
-        {% if t.link and not corner %}{{ tile_link('cp-sub' + (' cp-book' if t.external else '')) }}{% endif %}
+        {% if t.link and not corner and not watching %}{{ tile_link('cp-sub' + (' cp-book' if t.external else '')) }}{% endif %}
         {% if t.pct is not none %}<div class="cp-bar"><span style="width: {{ t.pct }}%"></span></div>{% endif %}
     </div>
     {% endfor %}
@@ -110,6 +125,11 @@
 {# ---------- Tabs ---------- #}
 {% macro tab(name, label, active=false) %}<li class="nav-item" role="presentation"><button class="nav-link{{ ' active' if active }}" id="{{ name }}-tab" data-bs-toggle="tab" data-bs-target="#{{ name }}" type="button" role="tab" aria-controls="{{ name }}" aria-selected="{{ 'true' if active else 'false' }}">{{ label }}{{ caller() if caller }}</button></li>{% endmacro %}
 <ul class="nav cp-tabs" id="records" role="tablist">
+    {% if watching %}
+    {% if show_reports %}{% call tab('reports', 'Reports', first_tab == 'reports') %}{% if ready_reports %}<span class="cp-count">{{ ready_reports | length }}</span>{% endif %}{% endcall %}{% endif %}
+    {{ tab('past', 'Past life', first_tab == 'past') }}
+    {{ tab('spec', 'Specification') }}
+    {% else %}
     {{ tab('now', 'Now', true) }}
     {% call tab('history', 'Events') %}{% if car.event_count %}<span class="cp-count">{{ car.event_count }}</span>{% endif %}{% endcall %}
     {% call tab('schedule', 'Schedule') %}{% if sched_attention %}<span class="cp-count cp-count-alert" title="Overdue or due soon">{{ sched_attention }}</span>{% endif %}{% endcall %}
@@ -117,12 +137,13 @@
     {{ tab('spec', 'Specification') }}
     {{ tab('past', 'Past life') }}
     {% if show_reports %}{% call tab('reports', 'Reports') %}{% if ready_reports %}<span class="cp-count">{{ ready_reports | length }}</span>{% endif %}{% endcall %}{% endif %}
+    {% endif %}
 </ul>
 
 <div class="tab-content">
 
 {# ====================== Now ====================== #}
-<div class="tab-pane fade show active" id="now" role="tabpanel" aria-labelledby="now-tab" tabindex="0">
+<div class="tab-pane fade{{ ' show active' if first_tab == 'now' }}" id="now" role="tabpanel" aria-labelledby="now-tab" tabindex="0">
 <div class="cp-cols">
     <div class="cp-main">
 
@@ -509,7 +530,7 @@
 </div>
 
 {# ====================== Past life ====================== #}
-<div class="tab-pane fade" id="past" role="tabpanel" aria-labelledby="past-tab" tabindex="0">
+<div class="tab-pane fade{{ ' show active' if first_tab == 'past' }}" id="past" role="tabpanel" aria-labelledby="past-tab" tabindex="0">
 <div class="cp-stack">
     {% if check and past %}
     {% set side_extra %}{% with d = check_details %}{% include 'cars/_check_facts.html' %}{% endwith %}{% endset %}
@@ -548,7 +569,7 @@
 
 {# ====================== Reports ====================== #}
 {% if show_reports %}
-<div class="tab-pane fade" id="reports" role="tabpanel" aria-labelledby="reports-tab" tabindex="0">
+<div class="tab-pane fade{{ ' show active' if first_tab == 'reports' }}" id="reports" role="tabpanel" aria-labelledby="reports-tab" tabindex="0">
 <div class="cp-stack">
     {% for r in reports_pending %}
     <div class="cp-note">A report is still being prepared. <a class="fw-semibold" href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">Check on it</a>.</div>
@@ -848,7 +869,7 @@
         var name = button.getAttribute('data-bs-target').slice(1);
         tabs[name] = button;
         button.addEventListener('shown.bs.tab', function () {
-            history.replaceState(null, '', name === 'now' ? location.pathname + location.search : '#' + name);
+            history.replaceState(null, '', name === '{{ first_tab }}' ? location.pathname + location.search : '#' + name);
         });
     });
     function openFromHash() {

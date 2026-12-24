@@ -153,7 +153,16 @@ def test_pay_then_sign_up_then_read_it(app, anon, world):
     # In the garage it sits apart, and isn't counted as one of their cars
     page = anon.get('/cars').get_data(as_text=True)
     assert "Cars I'm Looking At" in page and 'No cars yet' in page and f'/cars/{car.id}/reports/{report.id}' in page
-    assert "A car you're looking at" in anon.get(f'/cars/{car.id}').get_data(as_text=True)
+    # Its own page is cut down to what matters before buying
+    page = anon.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert "A car you're looking at" in page and f'action="/cars/{car.id}/bought"' in page
+    tabs = re.findall(r'data-bs-target="#(\w+)" type="button" role="tab"', page)
+    assert tabs == ['reports', 'past', 'spec']
+    assert 'class="tab-pane fade show active" id="reports"' in page and 'class="tab-pane fade" id="now"' in page
+    header = page[page.index('cp-hero'):page.index('id="records"')]
+    for owners in ('Add event', 'Log fill-up', 'Update mileage', 'Edit car', 'Next service', 'Insurance', 'Add a photo', 'Book now'):
+        assert owners not in header, owners
+    assert f'/cars/{car.id}/reports/{report.id}' in header and '>Remove<' in header
     assert 'Skoda' not in anon.get('/home').get_data(as_text=True)
     # The link keeps working, and is nobody else's way in
     assert anon.get(f'/check/{purchase.token}').headers['Location'].endswith(f'/reports/{report.id}')
