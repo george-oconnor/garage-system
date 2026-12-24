@@ -578,9 +578,11 @@
                     <span class="cp-num rp-price">€{{ '%.2f' | format(report_price(kind) / 100) }}</span>
                 </div>
                 <p class="cp-meta">{{ o.blurb }}</p>
-                <div class="d-flex flex-wrap align-items-center gap-3 mt-auto">
+                {# The button sits on the card's bottom edge, so a row of cards has its buttons in line; when the
+                   car has one already, the date it was last got is beside the button, never on a line under it. #}
+                <div class="rp-foot">
                     <a class="{{ 'cp-quiet' if last else 'cp-do' }}" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">{{ 'Get it again' if last else 'Get it' }}</a>
-                    {% if last %}<span class="cp-src">You have one from {{ day(last.date_added) }}</span>{% endif %}
+                    {% if last %}<span class="cp-src">Last checked {{ day(last.date_added) }}</span>{% endif %}
                 </div>
             </div>
             {% endfor %}
