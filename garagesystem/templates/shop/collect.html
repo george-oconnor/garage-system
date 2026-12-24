@@ -8,8 +8,8 @@
                 <span class="reg-plate">{{ purchase.registration | format_reg }}</span>
                 <span class="badge text-bg-success">Paid</span>
             </div>
-            <h1>{{ car.name or 'History Check' }}</h1>
-            <p class="tmc-due-head mb-0">History Check</p>
+            <h1>{{ car.name or kind.name }}</h1>
+            <p class="tmc-due-head mb-0">{{ kind.name }}</p>
         </div>
     </div>
     <div class="col-lg-5">
@@ -25,7 +25,7 @@
                     {% include 'users/_register_fields.html' %}
                 </form>
                 <p class="text-center text-muted small mt-3 mb-0">
-                    Already have an account? <a href="{{ url_for('shop.check_result', token=purchase.token, login=1) }}" data-show="login">Log in</a>
+                    Already have an account? <a href="{{ here(purchase, login=1) }}" data-show="login">Log in</a>
                 </p>
             </div>
             {% endif %}
@@ -46,7 +46,7 @@
                 </form>
                 <p class="text-center text-muted small mt-3 mb-0">
                     <a href="{{ url_for('users.reset_request') }}">Forgot your password?</a>
-                    {% if can_join %}<br>New here? <a href="{{ url_for('shop.check_result', token=purchase.token) }}" data-show="join">Create an account</a>{% endif %}
+                    {% if can_join %}<br>New here? <a href="{{ here(purchase) }}" data-show="join">Create an account</a>{% endif %}
                 </p>
             </div>
         </div>

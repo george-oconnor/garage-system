@@ -70,6 +70,10 @@ def visitor_lookup():
         from garagesystem import checks
         if checks.open_to(current_user):
             return redirect(url_for('shop.check'))
+    if after == 'valuation' and data:
+        from garagesystem.shop.routes import valuation_open
+        if valuation_open():
+            return redirect(url_for('shop.valuation'))      # its order form, now that there is a car
     return redirect(url_for('main.your_car'))
 
 

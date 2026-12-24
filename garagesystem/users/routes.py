@@ -79,7 +79,7 @@ def login():
             login_user(user, remember=form.remember.data)
             held = checks.waiting_for(user, session)
             if held is not None:
-                return redirect(url_for('shop.check_result', token=held.token))
+                return redirect(checks.collect_url(held))
             invited = sharing.waiting_for(session)
             if invited is not None:
                 return redirect(url_for('people.join', token=invited.token))
@@ -227,7 +227,7 @@ def verify_email(token):
             flash('Email confirmed. Welcome!', 'success')
             held = checks.waiting_for(user, session)
             if held is not None:
-                return redirect(url_for('shop.check_result', token=held.token))
+                return redirect(checks.collect_url(held))
             invited = sharing.waiting_for(session)
             if invited is not None:
                 return redirect(url_for('people.join', token=invited.token))
