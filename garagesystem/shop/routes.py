@@ -73,6 +73,8 @@ def _outcome(purchase):
         flash('No payment was taken.', 'info')
         if car is not None and kind is not None:
             return redirect(url_for('cars.order_report', car_id=car.id, kind=kind.key))
+        if purchase.registration and purchase.kind == checks.VALUATION:
+            return redirect(url_for('shop.valuation'))
         if purchase.registration:
             return redirect(url_for('shop.check', registration=purchase.registration))
     return redirect(back)
@@ -120,6 +122,25 @@ def _check_public():
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if plate_lookup and turnstile_enabled() else None)
 
 
+def _pay_first(kind_key, reg, known, image, garage, no_mileage, cancel_url):
+    """An order form for a car that is in no garage yet, sent in: off to
+    Stripe to pay. Returns (the redirect, None), or (None, what is wrong)."""
+    member = current_user.is_authenticated
+    km = checks.to_km(request.form.get('mileage'), request.form.get('unit'))
+    if km is None:
+        return None, no_mileage
+    if request.form.get('agree') != '1':
+        return None, 'Tick the box to have it delivered straight away.'
+    try:
+        purchase = checks.begin(reg, km, known[0], known[1], image, current_user if member else None, garage, kind_key)
+        return redirect(payments.checkout(
+            purchase, reports.KINDS[kind_key], None, current_user if member else None,
+            return_url=checks.collect_url(purchase, _external=True), cancel_url=cancel_url), code=303), None
+    except payments.PaymentError as e:
+        current_app.logger.error(f'{kind_key} for a car in no garage: {e}')
+        return None, "Card payment isn't working just now. Nothing was charged."
+
+
 @shop.route('/check', methods=['GET', 'POST'])
 @limiter.limit('20 per hour', methods=['POST'])
 def check():
@@ -162,21 +183,11 @@ def check():
 
     problem = None
     if request.method == 'POST':
-        km = checks.to_km(request.form.get('mileage'), request.form.get('unit'))
-        if km is None:
-            problem = "Enter the mileage from the advert, in numbers."
-        elif request.form.get('agree') != '1':
-            problem = 'Tick the box to have it delivered straight away.'
-        else:
-            try:
-                purchase = checks.begin(reg, km, known[0], known[1], image, current_user if member else None, garage)
-                return redirect(payments.checkout(
-                    purchase, checks.kind(), None, current_user if member else None,
-                    return_url=url_for('shop.check_result', token=purchase.token, _external=True),
-                    cancel_url=url_for('shop.check', registration=reg if member else None, _external=True)), code=303)
-            except payments.PaymentError as e:
-                current_app.logger.error(f'history check for a car to buy: {e}')
-                problem = "Card payment isn't working just now. Nothing was charged."
+        paying, problem = _pay_first(
+            checks.KIND, reg, known, image, garage, "Enter the mileage from the advert, in numbers.",
+            cancel_url=url_for('shop.check', registration=reg if member else None, _external=True))
+        if paying is not None:
+            return paying
     item = analytics.report_item(checks.kind(), checks.price_cents(garage))
     analytics.viewed(item)
     return render_template('shop/check.html', title='History Check', car=car, kind=checks.kind(), back=back, problem=problem,
@@ -185,14 +196,17 @@ def check():
                            mileage=request.form.get('mileage', ''), unit=request.form.get('unit', 'km'))
 
 
+@shop.route('/collect/<token>', endpoint='collect')
 @shop.route('/check/<token>')
 @limiter.limit('120 per hour')
 def check_result(token):
     """Back from paying, and the link in the email. With an account the
-    check is collected and opened; without one, this is where to make one."""
+    report is collected and opened; without one, this is where to make one.
+    A History Check's links say /check/, a Valuation's /collect/."""
     purchase = Purchase.query.filter_by(token=token).first() if 20 <= len(token) <= 64 else None
     if purchase is None:
         abort(404)
+    kind = reports.KINDS.get(purchase.kind) or checks.kind()
     _ask_stripe(purchase)
 
     if current_user.is_authenticated:
@@ -212,7 +226,8 @@ def check_result(token):
         session.pop('visitor_car', None)        # it is being looked at, not added to a garage
         analytics.bought(purchase)              # paid for, though not yet theirs to read
         return render_template(
-            'shop/collect.html', title='History Check', purchase=purchase, car=visitor_teaser(purchase.registration),
+            'shop/collect.html', title=kind.name, kind=kind, here=checks.collect_url,
+            purchase=purchase, car=visitor_teaser(purchase.registration),
             form=RegisterForm(email=purchase.email), login_form=LoginForm(email=purchase.email),
             logging_in=request.args.get('login') == '1' or not registration_open(), can_join=registration_open(),
             turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
@@ -220,9 +235,9 @@ def check_result(token):
         return redirect(front_door())
     if purchase.status in ('created', 'expired'):
         flash('No payment was taken.', 'info')
-        return redirect(url_for('shop.check'))
+        return redirect(url_for('shop.valuation' if purchase.kind == checks.VALUATION else 'shop.check'))
     # Collected already: it is in somebody's account.
-    return redirect(url_for('users.login', next=url_for('shop.check_result', token=token)))
+    return redirect(url_for('users.login', next=checks.collect_url(purchase)))
 
 
 # ── The valuation's public page ─────────────────────────────
@@ -238,13 +253,14 @@ def valuation_faq(price_cents, forecast_cents):
          'What the car would cost to buy from a dealer and what it is worth as a trade-in, each as a low, a typical '
          'and a high figure.'),
         ('How much does a valuation cost?',
-         f'{euro(price_cents)} for one valuation, or {euro(forecast_cents)} with a forecast of its value in a year. '
-         'There is no subscription, and looking a car up by its reg is free.'),
+         f'{euro(price_cents)} for one valuation, paid by card. There is no subscription, and looking a car up by '
+         f'its reg is free. A valuation with a forecast of its value in a year is {euro(forecast_cents)}, from the '
+         "car's page once it is in your garage."),
         ('What do I need?',
          "The registration and the car's current mileage. The valuation is for cars registered in Ireland."),
-        ('Why do I need an account?',
-         'A valuation is kept with the car in your garage, so you can read it again whenever you like. '
-         'The account is free, and so is keeping one car in it.'),
+        ('Do I need an account?',
+         'Not to look the car up or to pay. You create a free account to read the valuation, and the car is kept '
+         'there with it. The account is free, and so is keeping one car in it.'),
         ("What if the car can't be valued?",
          "If the valuation can't be fetched after you have paid, the payment is refunded."),
     ]
@@ -255,16 +271,47 @@ def valuation_open():
     return checks.open_to(None)
 
 
-@shop.route('/valuation')
+@shop.route('/valuation', methods=['GET', 'POST'])
+@limiter.limit('20 per hour', methods=['POST'])
 def valuation():
-    """The public page about valuations. A valuation is ordered from a car's
-    own page, so this page's plate box leads a visitor to an account with the
-    car in it and then to its order page (main.visitor_lookup, users.routes)."""
+    """The public page about valuations, and where a visitor buys one. Like
+    the History Check: once this browser has looked a car up (the page's own
+    plate box), the address shows that car's order form, paid for before
+    there is an account (checks.py). ?other=1 is the way back to the page
+    itself, to value a different car. Someone logged in orders from a car's
+    own page, so they are only ever shown the page."""
+    from garagesystem.cars import lookup
+    if not valuation_open():
+        abort(404)
+    looked_up = None if current_user.is_authenticated or request.args.get('other') else lookup.waiting_car(session)
+    if not looked_up:
+        return _valuation_public() if request.method == 'GET' else redirect(url_for('shop.valuation'))
+    reg, image = lookup.normalise_registration(looked_up['registration']), looked_up.get('image')
+    known = lookup.known(reg)
+    car = lookup.visitor_teaser(reg)
+    if not known or not car['found']:
+        flash("We couldn't look that car up, so it can't be valued just now.", 'warning')
+        return redirect(url_for('main.your_car'))
+    kind, price = reports.KINDS[checks.VALUATION], checks.price_cents(None, checks.VALUATION)
+    problem = None
+    if request.method == 'POST':
+        paying, problem = _pay_first(checks.VALUATION, reg, known, image, None, "Enter the car's mileage, in numbers.",
+                                     cancel_url=url_for('shop.valuation', _external=True))
+        if paying is not None:
+            return paying
+    item = analytics.report_item(kind, price)
+    analytics.viewed(item)
+    return render_template('shop/check.html', title=kind.name, heading=kind.name, label='Your Car',
+                           mileage_label="The car's mileage today", other=url_for('shop.valuation', other=1),
+                           car=car, kind=kind, back=url_for('main.your_car'), problem=problem,
+                           price=price, test_card=payments.test_mode(), checkout_event=analytics.checkout_event(item),
+                           mileage=request.form.get('mileage', ''), unit=request.form.get('unit', 'km'))
+
+
+def _valuation_public():
     from garagesystem.cars.lookup import visitor_lookups_open
     from garagesystem.seo import base_url
     from garagesystem.users.utils import registration_open, turnstile_enabled
-    if not valuation_open():
-        abort(404)
     price = reports.customer_price(reports.KINDS['valuation'])
     forecast = reports.customer_price(reports.KINDS['forecast'])
     faq = valuation_faq(price, forecast)

@@ -1,7 +1,8 @@
-"""A History Check for a car you might buy.
+"""Reports bought for a car that isn't in a garage yet: a History Check for
+a car you might buy, and a Valuation bought from its public page.
 
-The car isn't yours, so it isn't in your garage, and you may not have an
-account at all. Either way the check is paid for first:
+The car isn't in your garage, and you may not have an account at all. Either
+way the report is paid for first. For a History Check:
 
   with an account     pay, and the car appears under "Cars I'm Looking At"
                       with its check (hand_over)
@@ -13,8 +14,13 @@ account at all. Either way the check is paid for first:
 A held purchase is found again by the link's token, by the same browser's
 session, or by the email given to Stripe matching a confirmed account's.
 
-The car is kept as a Car with watching set: its page and its report work
-like any other car's, but it isn't one of the garage's own (tenancy.py).
+A checked car is kept as a Car with watching set: its page and its report
+work like any other car's, but it isn't one of the garage's own (tenancy.py).
+
+A Valuation works the same way for someone with no account, with one
+difference: the car is taken to be their own, so it goes into their garage
+as an ordinary car. Only if the garage has no room for another does it go
+under "Cars I'm Looking At" instead.
 """
 import json
 import secrets
@@ -29,6 +35,7 @@ from garagesystem.mail import send_email
 from garagesystem.models import Car, Garage, MileageLog, Purchase, User
 
 KIND = 'history_check'
+VALUATION = 'valuation'
 SESSION_KEY = 'check_token'
 MAX_KM = 1_500_000
 
@@ -46,8 +53,15 @@ def open_to(user):
     return payments.state() == 'open'
 
 
-def price_cents(garage=None):
-    return reports.customer_price(kind(), garage)
+def price_cents(garage=None, kind_key=KIND):
+    return reports.customer_price(reports.KINDS[kind_key], garage)
+
+
+def collect_url(purchase, **more):
+    """Where a paid-for report is collected: the address Stripe returns to,
+    and the link in the email."""
+    endpoint = 'shop.check_result' if purchase.kind == KIND else 'shop.collect'
+    return url_for(endpoint, token=purchase.token, **more)
 
 
 def to_km(mileage, unit):
@@ -60,11 +74,11 @@ def to_km(mileage, unit):
     return km if 0 < km <= MAX_KM else None
 
 
-def begin(registration, mileage_km, data, raw=None, image=None, user=None, garage=None):
+def begin(registration, mileage_km, data, raw=None, image=None, user=None, garage=None, kind_key=KIND):
     """Record what is about to be paid for. Nothing has been charged yet."""
     purchase = Purchase(
         user_id=user.id if user is not None else None, garage_id=garage.id if garage is not None else None,
-        kind=KIND, amount_cents=price_cents(garage), live=not payments.test_mode(), agreed_at=datetime.utcnow(),
+        kind=kind_key, amount_cents=price_cents(garage, kind_key), live=not payments.test_mode(), agreed_at=datetime.utcnow(),
         registration=normalise_registration(registration), mileage=mileage_km, token=secrets.token_urlsafe(32),
         details=json.dumps({'data': data, 'raw': raw, 'image': image}))
     db.session.add(purchase)
@@ -91,13 +105,14 @@ def paid(purchase, session, now):
 
 
 def send_link(purchase):
-    """Email the way back to a held check, in case the browser is closed."""
+    """Email the way back to a held report, in case the browser is closed."""
     if not purchase.email:
         return False
     name = current_app.config.get('APP_NAME', 'Too Many Cars')
-    link = url_for('shop.check_result', token=purchase.token, _external=True)
-    return send_email(purchase.email, f'{name}: your History Check for {purchase.registration}', (
-        f'Thanks for buying a History Check for {purchase.registration}.\n\n'
+    link = collect_url(purchase, _external=True)
+    what = reports.KINDS[purchase.kind].name if purchase.kind in reports.KINDS else 'report'
+    return send_email(purchase.email, f'{name}: your {what} for {purchase.registration}', (
+        f'Thanks for buying a {what} for {purchase.registration}.\n\n'
         f'It is paid for and waiting. Create your free {name} account, or log in, to read it:\n{link}\n\n'
         'Keep this email: the link is how you get back to it.\n'
     ))
@@ -129,9 +144,17 @@ def claim(purchase, user, now=None):
     return purchase
 
 
+def _room_in(garage, user):
+    """Whether this garage can take another car of its own on its plan."""
+    from garagesystem import tiers
+    limit = tiers.limits_for(user, garage).cars
+    return limit is None or Car.query.filter_by(garage_id=garage.id, watching=False).count() < limit
+
+
 def hand_over(purchase, user, now):
-    """Put the car under the garage's "Cars I'm Looking At" and fetch its
-    check, or give the money back."""
+    """Put the car in the garage and fetch its report, or give the money
+    back. A checked car goes under "Cars I'm Looking At"; a valued one is
+    taken to be their own, unless the garage has no room for another."""
     garage = (db.session.get(Garage, purchase.garage_id) if purchase.garage_id else None) or user.garage
     if garage is None:
         return payments.refund(purchase, 'There is no garage to put it in.')
@@ -143,18 +166,22 @@ def hand_over(purchase, user, now):
             found = json.loads(purchase.details or '{}')
         except ValueError:
             found = {}
-        car = car_from(garage.id, reg, found.get('data'), found.get('raw'), found.get('image'), watching=True)
+        car = car_from(garage.id, reg, found.get('data'), found.get('raw'), found.get('image'),
+                       watching=purchase.kind == KIND or not _room_in(garage, user))
         if car is None:
             return payments.refund(purchase, 'The car could not be identified.')
-    if purchase.mileage and (made or not car.latest_mileage):
+    # A check's reading is the advert's, kept only for a car that has none. A valuation's is the
+    # owner's own, so it is kept whenever it moves the car on.
+    newer = purchase.kind != KIND and (purchase.mileage or 0) > (car.latest_mileage or 0)
+    if purchase.mileage and (made or not car.latest_mileage or newer):
         db.session.add(MileageLog(car_id=car.id, mileage=purchase.mileage, date=date.today(),
                                   notes='As advertised' if car.watching else None))
     purchase.user_id, purchase.garage_id, purchase.car_id = user.id, garage.id, car.id
     db.session.commit()
     db.session.refresh(car)
     payments._deliver(purchase, now)
-    if made and purchase.status in ('refunded', 'refund_due'):
-        # Nothing came of it: don't leave an empty car behind.
+    if made and car.watching and purchase.status in ('refunded', 'refund_due'):
+        # Nothing came of it: don't leave an empty car behind. (Their own car stays: it is in their garage now.)
         gone = db.session.get(Car, car.id)
         if gone is not None and all(r.status == 'failed' for r in gone.reports):
             db.session.delete(gone)

@@ -4,12 +4,12 @@
 <div class="cp cp-narrow">
     <section class="cp-band">
         {% if car %}<a class="cp-back" href="{{ back }}"><i class="bi bi-arrow-left me-1"></i>Back</a>{% endif %}
-        <h1>History Check</h1>
+        <h1>{{ heading or 'History Check' }}</h1>
         {% if car %}<p class="cp-band-sub"><span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span> <span class="ms-2">{{ car.name }}</span></p>{% endif %}
     </section>
     <div class="cp-card cp-pad">
         <div class="cp-head">
-            <p class="cp-label mb-0">A Car You Might Buy</p>
+            <p class="cp-label mb-0">{{ label or 'A Car You Might Buy' }}</p>
             <p class="cp-figure">€{{ '%.2f'|format(price / 100) }}</p>
         </div>
         {% if not car %}
@@ -24,7 +24,7 @@
         <form method="POST"{% if checkout_event %} data-ga-submit='{{ checkout_event | tojson }}'{% endif %}>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if current_user.is_authenticated %}<input type="hidden" name="registration" value="{{ car.registration }}">{% endif %}
-            <label class="form-label" for="mileage">Mileage in the advert</label>
+            <label class="form-label" for="mileage">{{ mileage_label or 'Mileage in the advert' }}</label>
             <div class="input-group" style="max-width: 20rem">
                 <input class="form-control" id="mileage" name="mileage" inputmode="numeric" required maxlength="9" value="{{ mileage }}">
                 <select class="form-select" name="unit" aria-label="Unit" style="max-width: 6.5rem">
@@ -32,6 +32,9 @@
                     <option value="miles"{{ ' selected' if unit == 'miles' }}>miles</option>
                 </select>
             </div>
+            {# What paying means is said before the button, in plain text, not in small print under it. #}
+            <p class="mt-4 mb-0">Card payment secured by Stripe.{% if not current_user.is_authenticated %} You'll create a free account to read it.{% endif %}</p>
+            {% if test_card %}<div class="cp-note mt-3">Test keys: use a Stripe test card. The report itself is real and costs the site €{{ '%.2f'|format(kind.cost_cents / 100) }}.</div>{% endif %}
             <div class="form-check my-4">
                 <input class="form-check-input" type="checkbox" id="agree" name="agree" value="1" required>
                 <label class="form-check-label" for="agree">Deliver it straight away. I understand it can't be cancelled once it's delivered.</label>
@@ -39,8 +42,8 @@
             <div class="d-flex flex-wrap gap-2">
                 <button type="submit" class="cp-do"><i class="bi bi-lock-fill me-1"></i>Pay €{{ '%.2f'|format(price / 100) }}</button>
                 <a class="cp-quiet" href="{{ back }}">Cancel</a>
+                {% if other %}<a class="cp-quiet" href="{{ other }}">A different car</a>{% endif %}
             </div>
-            <p class="cp-meta mt-3 mb-0">Card payment secured by Stripe.{% if not current_user.is_authenticated %} You'll create a free account to read it.{% endif %}{% if test_card %} <strong>Test keys: use a Stripe test card. The check itself is real and costs the site €{{ '%.2f'|format(kind.cost_cents / 100) }}.</strong>{% endif %}</p>
         </form>
         {% endif %}
     </div>

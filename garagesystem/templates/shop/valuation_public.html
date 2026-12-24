@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {# The valuation's public page: what someone searching for a car valuation
-   by reg lands on. A valuation is bought for a car in a garage, so the plate
-   box leads to a free account with the car in it, then to its order page. #}
+   by reg lands on. Its plate box leads to the order form for that car, at
+   this same address, paid for before there is an account (shop.valuation). #}
 {% set euros = '€%.2f' | format(price / 100) %}
 {% set forecast_euros = '€%.2f' | format(forecast_price / 100) %}
 {% block head %}
@@ -29,8 +29,8 @@
         <div class="row align-items-center g-5">
             <div class="col-lg-7">
                 <h1 class="tmc-hero-title" style="text-wrap: balance">Car valuation by reg.<br><span>What is it worth today?</span></h1>
-                <p class="tmc-hero-lead">Type the registration of your car, add it to a free garage, and get what it is
-                    worth today at its mileage for {{ euros }}: to buy from a dealer, and as a trade-in.</p>
+                <p class="tmc-hero-lead">Type the registration of your car and get what it is worth today at its
+                    mileage for {{ euros }}: to buy from a dealer, and as a trade-in.</p>
                 {% if current_user.is_authenticated %}
                 <div class="d-flex flex-wrap gap-2">
                     <a href="{{ url_for('cars.cars_list') }}" class="btn btn-primary btn-lg px-4">Choose a car to value</a>
@@ -82,7 +82,8 @@
     <div class="tmc-plain">
         <h2 class="tmc-h2 mb-2">Or with a forecast, for {{ forecast_euros }}</h2>
         <p>Today's value, and what the car is expected to be worth in a year at the rate you drive. Useful for
-            deciding whether to sell now or keep it another year.</p>
+            deciding whether to sell now or keep it another year. Order it from the car's page once the car is in
+            your garage.</p>
     </div>
 </section>
 
@@ -91,10 +92,10 @@
     <div class="row g-4">
         <div class="col-md-4"><div class="tmc-step h-100"><span>1</span><h3>Type the registration</h3>
             <p>Free: the make, model, version, colour, engine and when it was first registered.</p></div></div>
-        <div class="col-md-4"><div class="tmc-step h-100"><span>2</span><h3>Add it to your garage</h3>
-            <p>Create a free account and the car goes in with it. One car costs nothing to keep.</p></div></div>
-        <div class="col-md-4"><div class="tmc-step h-100"><span>3</span><h3>Give its mileage and pay</h3>
-            <p>{{ euros }} by card, one payment for one valuation. It is fetched straight away and kept with the car.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step h-100"><span>2</span><h3>Give its mileage and pay</h3>
+            <p>{{ euros }} by card. One payment for one valuation, with no subscription.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step h-100"><span>3</span><h3>Read it straight away</h3>
+            <p>Create a free account to read the valuation. The car goes into your garage with it, free to keep.</p></div></div>
     </div>
 </section>
 

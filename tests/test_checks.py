@@ -10,7 +10,7 @@ from garagesystem.models import Car, CarReport, MaintenanceSchedule, MileageLog,
 from garagesystem.tenancy import create_user_with_garage
 from tests.conftest import login
 from tests.test_payments import FAILED, WEBHOOK_SECRET, Stripe, _event, _signed
-from tests.test_reports import Answer
+from tests.test_reports import Answer, VALUATION
 from tests.test_visitor_lookup import FOUND, RAW
 
 CHECK = {'success': True, 'result': {'report_details': {
@@ -135,9 +135,9 @@ def test_check_has_a_public_page_that_search_engines_can_find(app, anon, world):
 
 
 def test_valuation_has_a_public_page_that_leads_to_its_order_page(app, anon, world):
-    """Someone searching for a car valuation lands on /valuation. A valuation
-    is ordered for a car in a garage, so its plate box leads through a free
-    account to that car's order page."""
+    """Someone searching for a car valuation lands on /valuation, whose plate
+    box leads to the order form for that car. Someone who goes back and signs
+    up first is still taken to the valuation, on the car's own order page."""
     from datetime import date
     app.config.update(SITE_URL='https://cars.example', SYSTEM='PRODUCTION')     # development is noindex throughout
     r = anon.get('/valuation')
@@ -156,8 +156,9 @@ def test_valuation_has_a_public_page_that_leads_to_its_order_page(app, anon, wor
 
     # A mistyped plate comes back here
     assert anon.post('/lookup', data={'registration': '!', 'after': 'valuation'}).headers['Location'].endswith('/valuation')
-    # The car is shown beside the sign-up form, which says where it leads
-    assert anon.post('/lookup', data={'registration': '201D12345', 'after': 'valuation'}).headers['Location'].endswith('/your-car')
+    # A car that is found goes to its order form, at the same address
+    assert anon.post('/lookup', data={'registration': '201D12345', 'after': 'valuation'}).headers['Location'].endswith('/valuation')
+    # Going back from it shows the car beside the sign-up form, which says where signing up leads
     beside = anon.get('/your-car').get_data(as_text=True)
     assert 'be taken straight to it' in beside and '€2.99' in beside
     # Signing up and confirming lands on the valuation's order page for that car
@@ -192,6 +193,96 @@ def test_valuation_has_a_public_page_that_leads_to_its_order_page(app, anon, wor
     assert fresh.get('/valuation').status_code == 404
     assert '/valuation' not in fresh.get('/sitemap.xml').get_data(as_text=True)
     assert 'href="/valuation"' not in fresh.get('/').get_data(as_text=True)
+
+
+def test_a_visitor_buys_a_valuation_from_its_page(app, anon, world):
+    """Paid for before there is an account, like the History Check; but the
+    car is their own, so it goes into their garage as an ordinary car."""
+    anon.post('/lookup', data={'registration': '201D12345', 'after': 'valuation'})
+    page = anon.get('/valuation').get_data(as_text=True)
+    assert '2020 Skoda Octavia' in page and 'mileage today' in page and 'Pay €2.99' in page
+    assert 'Mileage in the advert' not in page and '<h1>Valuation</h1>' in page and "You'll create a free account" in page.replace('&#39;', "'")
+    assert '>Car valuation by reg.<br>' in anon.get('/valuation?other=1').get_data(as_text=True)      # to value a different car
+    # The mileage and the tick are needed
+    assert 'mileage, in numbers' in anon.post('/valuation', data={'mileage': 'lots', 'agree': '1'}).get_data(as_text=True)
+    assert 'Tick the box' in anon.post('/valuation', data={'mileage': '52000'}).get_data(as_text=True)
+    assert Purchase.query.count() == 0
+
+    r = anon.post('/valuation', data={'mileage': '52,000', 'unit': 'km', 'agree': '1'})
+    assert r.status_code == 303 and r.headers['Location'].startswith('https://checkout.stripe.test/')
+    purchase = Purchase.query.one()
+    assert (purchase.kind, purchase.amount_cents, purchase.mileage, purchase.user_id) == ('valuation', 299, 52000, None)
+    asked = world['stripe'].made('/checkout/sessions')[0][2]
+    assert asked['success_url'].endswith(f'/collect/{purchase.token}') and asked['cancel_url'].endswith('/valuation')
+    assert asked['line_items[0][price_data][product_data][name]'] == 'Valuation'
+
+    # Back from Stripe: paid, held, nothing fetched, and a link in the post
+    _pay(world, purchase)
+    page = anon.get(f'/collect/{purchase.token}').get_data(as_text=True)
+    assert 'Create Your Account To Read It' in page and '>Paid<' in page
+    assert '<p class="tmc-due-head mb-0">Valuation</p>' in page and f'/collect/{purchase.token}?login=1' in page
+    assert Purchase.query.one().status == 'held' and world['calls'] == []
+    sent = mail.outbox[-1]
+    assert f'/collect/{purchase.token}' in sent['body'] and 'your Valuation for 201D12345' in sent['subject']
+
+    # Sign up and confirm: straight to the valuation
+    anon.post('/register', data=FORM)
+    assert Car.query.count() == 0
+    world['answers'] = [Answer(VALUATION)]
+    r = _confirm(anon)
+    assert r.headers['Location'].endswith(f'/collect/{purchase.token}')
+    r = anon.get(r.headers['Location'])
+    car = Car.query.filter_by(registration='201D12345').one()
+    report = CarReport.query.one()
+    assert r.headers['Location'].endswith(f'/cars/{car.id}/reports/{report.id}')
+    assert '€22,767' in anon.get(r.headers['Location']).get_data(as_text=True)
+    purchase = Purchase.query.one()
+    assert (purchase.status, purchase.car_id, purchase.report_id) == ('delivered', car.id, report.id)
+    assert world['calls'][0][1]['current_kms'] == 52000
+    # It is their own car: in the garage, with its mileage and a service schedule, not set apart
+    log = MileageLog.query.filter_by(car_id=car.id).one()
+    assert car.watching is False and (log.mileage, log.notes) == (52000, None)
+    assert MaintenanceSchedule.query.filter_by(car_id=car.id).count() > 0
+    assert 'Skoda' in anon.get('/dashboard').get_data(as_text=True)
+    # The link keeps working, and is nobody else's way in
+    assert anon.get(f'/collect/{purchase.token}').headers['Location'].endswith(f'/reports/{report.id}')
+    assert '/login' in app.test_client().get(f'/collect/{purchase.token}').headers['Location']
+
+
+def test_a_valuation_for_a_full_garage_and_one_that_fails(app, anon, world):
+    # An account on the free plan that already has its one car: the valued car is set apart, not refused
+    app.config['TIERS_ENFORCED'] = True
+    user = create_user_with_garage('Mary', 'mary@example.com', bcrypt.generate_password_hash('correct horse').decode(), verified=True)
+    _db.session.commit()
+    _db.session.add(Car(garage_id=user.garage.id, registration='191C999', make='Ford', model='Focus', year=2019))
+    _db.session.commit()
+    anon.post('/lookup', data={'registration': '201D12345', 'after': 'valuation'})
+    anon.post('/valuation', data={'mileage': '52000', 'unit': 'km', 'agree': '1'})
+    purchase = Purchase.query.one()
+    _pay(world, purchase)
+    assert 'Log in and read it' in anon.get(f'/collect/{purchase.token}').get_data(as_text=True)
+    world['answers'] = [Answer(VALUATION)]
+    r = anon.post('/login', data={'email': 'mary@example.com', 'password': 'correct horse'})
+    assert r.headers['Location'].endswith(f'/collect/{purchase.token}')
+    assert '/reports/' in anon.get(r.headers['Location']).headers['Location']
+    car = Car.query.filter_by(registration='201D12345').one()
+    assert car.watching is True and Purchase.query.one().status == 'delivered'
+
+    # One that can't be fetched is refunded; a car of their own stays in the garage, an empty watched one doesn't
+    app.config['TIERS_ENFORCED'] = False
+    other = app.test_client()
+    other.post('/lookup', data={'registration': '211G777', 'after': 'valuation'})
+    other.post('/valuation', data={'mileage': '30000', 'unit': 'km', 'agree': '1'})
+    second = Purchase.query.order_by(Purchase.id.desc()).first()
+    _pay(world, second, email='joe@example.com')
+    other.get(f'/collect/{second.token}')
+    other.post('/register', data={**FORM, 'email': 'joe@example.com', 'first_name': 'Joe'})
+    world['answers'] = [Answer(FAILED, 404)]
+    r = other.get(_confirm(other).headers['Location'])
+    page = other.get(r.headers['Location']).get_data(as_text=True)
+    assert 'You have been refunded €2.99.' in page
+    assert Purchase.query.order_by(Purchase.id.desc()).first().status == 'refunded'
+    assert Car.query.filter_by(registration='211G777').one().watching is False
 
 
 def test_nothing_to_check_without_a_lookup(anon, world):
