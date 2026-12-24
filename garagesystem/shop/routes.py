@@ -73,8 +73,8 @@ def _outcome(purchase):
         flash('No payment was taken.', 'info')
         if car is not None and kind is not None:
             return redirect(url_for('cars.order_report', car_id=car.id, kind=kind.key))
-        if purchase.registration and purchase.kind == checks.VALUATION:
-            return redirect(url_for('shop.valuation'))
+        if purchase.registration and purchase.kind in checks.OWN:
+            return redirect(url_for('shop.valuation', forecast=1 if purchase.kind == checks.FORECAST else None))
         if purchase.registration:
             return redirect(url_for('shop.check', registration=purchase.registration))
     return redirect(back)
@@ -129,6 +129,11 @@ def _pay_first(kind_key, reg, known, image, garage, no_mileage, cancel_url):
     km = checks.to_km(request.form.get('mileage'), request.form.get('unit'))
     if km is None:
         return None, no_mileage
+    annual = None
+    if kind_key == checks.FORECAST:
+        annual = checks.annual_km(request.form.get('annual'), request.form.get('unit'))
+        if annual is None:
+            return None, 'Enter how far the car is driven in a year, in numbers.'
     if request.form.get('agree') != '1':
         return None, 'Tick the box to have it delivered straight away.'
     try:
@@ -136,7 +141,7 @@ def _pay_first(kind_key, reg, known, image, garage, no_mileage, cancel_url):
             from garagesystem.cars import photos
             image = photos.first_picture(known[0].get('make'), known[0].get('model'), known[0].get('year') or None,
                                          known[0].get('colour'), same_age=True)
-        purchase = checks.begin(reg, km, known[0], known[1], image, current_user if member else None, garage, kind_key)
+        purchase = checks.begin(reg, km, known[0], known[1], image, current_user if member else None, garage, kind_key, annual)
         return redirect(payments.checkout(
             purchase, reports.KINDS[kind_key], None, current_user if member else None,
             return_url=checks.collect_url(purchase, _external=True), cancel_url=cancel_url), code=303), None
@@ -239,7 +244,7 @@ def check_result(token):
         return redirect(front_door())
     if purchase.status in ('created', 'expired'):
         flash('No payment was taken.', 'info')
-        return redirect(url_for('shop.valuation' if purchase.kind == checks.VALUATION else 'shop.check'))
+        return redirect(url_for('shop.valuation' if purchase.kind in checks.OWN else 'shop.check'))
     # Collected already: it is in somebody's account.
     return redirect(url_for('users.login', next=checks.collect_url(purchase)))
 
@@ -257,9 +262,8 @@ def valuation_faq(price_cents, forecast_cents):
          'What the car would cost to buy from a dealer and what it is worth as a trade-in, each as a low, a typical '
          'and a high figure.'),
         ('How much does a valuation cost?',
-         f'{euro(price_cents)} for one valuation, paid by card. There is no subscription, and looking a car up by '
-         f'its reg is free. A valuation with a forecast of its value in a year is {euro(forecast_cents)}, from the '
-         "car's page once it is in your garage."),
+         f'{euro(price_cents)} for one valuation, or {euro(forecast_cents)} with a forecast of its value in a year, '
+         'paid by card. There is no subscription, and looking a car up by its reg is free.'),
         ('What do I need?',
          "The registration and the car's current mileage. The valuation is for cars registered in Ireland."),
         ('Do I need an account?',
@@ -281,8 +285,10 @@ def valuation():
     """The public page about valuations, and where a visitor buys one. Like
     the History Check: once this browser has looked a car up (the page's own
     plate box), the address shows that car's order form, paid for before
-    there is an account (checks.py). ?other=1 is the way back to the page
-    itself, to value a different car. Someone logged in orders from a car's
+    there is an account (checks.py). ?forecast=1 is the same form for the
+    valuation with its forecast, which also asks how far the car is driven
+    in a year. ?other=1 is the way back to the page itself, to value a
+    different car. Someone logged in orders from a car's
     own page, so they are only ever shown the page."""
     from garagesystem.cars import lookup
     if not valuation_open():
@@ -296,20 +302,26 @@ def valuation():
     if not known or not car['found']:
         flash("We couldn't look that car up, so it can't be valued just now.", 'warning')
         return redirect(url_for('main.your_car'))
-    kind, price = reports.KINDS[checks.VALUATION], checks.price_cents(None, checks.VALUATION)
+    forecast = request.args.get('forecast') == '1'
+    key = checks.FORECAST if forecast else checks.VALUATION
+    kind, price = reports.KINDS[key], checks.price_cents(None, key)
     problem = None
     if request.method == 'POST':
-        paying, problem = _pay_first(checks.VALUATION, reg, known, image, None, "Enter the car's mileage, in numbers.",
-                                     cancel_url=url_for('shop.valuation', _external=True))
+        paying, problem = _pay_first(key, reg, known, image, None, "Enter the car's mileage, in numbers.",
+                                     cancel_url=url_for('shop.valuation', forecast=1 if forecast else None, _external=True))
         if paying is not None:
             return paying
     item = analytics.report_item(kind, price)
     analytics.viewed(item)
-    return render_template('shop/check.html', title=kind.name, heading=kind.name, label='Your Car',
+    # The two valuations are one form: a pair of links switches between them.
+    choices = [(reports.KINDS[k].name, checks.price_cents(None, k), url_for('shop.valuation', forecast=1 if k == checks.FORECAST else None), k == key)
+               for k in checks.OWN]
+    return render_template('shop/check.html', title=kind.name, heading=kind.name, label='Your Car', choices=choices,
                            mileage_label="The car's mileage today", other=url_for('shop.valuation', other=1),
-                           car=car, kind=kind, back=url_for('main.your_car'), problem=problem,
+                           car=car, kind=kind, back=url_for('main.your_car'), problem=problem, wants_annual=forecast,
                            price=price, test_card=payments.test_mode(), checkout_event=analytics.checkout_event(item),
-                           mileage=request.form.get('mileage', ''), unit=request.form.get('unit', 'km'))
+                           mileage=request.form.get('mileage', ''), unit=request.form.get('unit', 'km'),
+                           annual=request.form.get('annual', ''))
 
 
 def _valuation_public():
@@ -322,9 +334,81 @@ def _valuation_public():
     plate_lookup = not current_user.is_authenticated and registration_open() and visitor_lookups_open()
     return render_template(
         'shop/valuation_public.html', title='Car Valuation', price=price, forecast_price=forecast, faq=faq,
+        after='forecast' if request.args.get('forecast') == '1' else 'valuation',
         plate_lookup=plate_lookup, home_url=base_url() + url_for('main.index'),
         check_price=checks.price_cents() if checks.open_to(current_user) else None,
         faq_ld=[{'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}} for q, a in faq],
+        turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if plate_lookup and turnstile_enabled() else None)
+
+
+# ── Everything sold, on one page ────────────────────────────
+
+def direct_services():
+    """The reports that can be bought for a car by its reg alone, before
+    there is an account, as the cards that offer them: the front page and
+    the services page both show these. Empty while reports aren't sold.
+    Someone logged in values a car from its own page, so their valuation
+    buttons lead to their cars."""
+    if not valuation_open():
+        return []
+    member = current_user.is_authenticated
+    cars = url_for('cars.cars_list')
+
+    def card(key, icon, title, text, url, button):
+        kind = reports.KINDS[key]
+        return {'kind': kind, 'icon': icon, 'title': title, 'text': text, 'price': checks.price_cents(None, key),
+                'url': cars if member and key in checks.OWN else url, 'button': 'Choose a car' if member and key in checks.OWN else button}
+    return [
+        card(checks.KIND, 'shield-check', 'Car history check',
+             'For a car you might buy. Outstanding finance, write-offs, mileage readings, owners, NCT and tax history, '
+             'from Cartell.', url_for('shop.check'), 'Check a car'),
+        card(checks.VALUATION, 'cash-coin', 'Car valuation',
+             'What your car is worth today at its mileage, to buy from a dealer and as a trade-in, from Brego market '
+             'data.', url_for('shop.valuation'), 'Value a car'),
+        card(checks.FORECAST, 'graph-up-arrow', 'Valuation with forecast',
+             "Today's value, and what the car is expected to be worth in a year at the distance you drive.",
+             url_for('shop.valuation', forecast=1), 'Value and forecast'),
+    ]
+
+
+def garage_services():
+    """The reports that need the car in a garage first: they are asked for
+    by its VIN, from the car's own page."""
+    if not valuation_open():
+        return []
+    icons = {'schedule': 'wrench-adjustable', 'dealer_history': 'journal-check', 'build_sheet': 'card-list'}
+    return [{'kind': reports.KINDS[key], 'icon': icon, 'title': reports.KINDS[key].name, 'text': reports.KINDS[key].blurb,
+             'price': reports.customer_price(reports.KINDS[key])}
+            for key, icon in icons.items() if reports.customer_price(reports.KINDS[key])]
+
+
+@shop.route('/services')
+def services():
+    """Every report sold, on one page: the ones bought by reg with no
+    account, each leading to its own page, and the ones for a car already in
+    a garage. A visitor can look a car up here first; the cards then lead
+    straight to that car's order forms. ?other=1 brings the plate box back."""
+    from garagesystem.cars import lookup
+    from garagesystem.cars.lookup import visitor_lookups_open
+    from garagesystem.seo import base_url
+    from garagesystem.users.utils import registration_open, turnstile_enabled
+    direct = direct_services()
+    if not direct:
+        abort(404)
+    member = current_user.is_authenticated
+    car = None
+    if not member and not request.args.get('other'):
+        looked_up = lookup.waiting_car(session)
+        found = lookup.visitor_teaser(lookup.normalise_registration(looked_up['registration'])) if looked_up else None
+        car = found if found and found['found'] else None
+    plate_lookup = not member and car is None and registration_open() and visitor_lookups_open()
+    analytics.viewed_list([analytics.report_item(s['kind'], s['price']) for s in direct], 'Services')
+    return render_template(
+        'shop/services.html', title='Services', services=direct, more=garage_services(), car=car,
+        offers_ld=[{'@type': 'Offer', 'price': '%.2f' % (s['price'] / 100), 'priceCurrency': 'EUR',
+                    'itemOffered': {'@type': 'Service', 'name': s['title'], 'description': s['text']}}
+                   for s in direct + garage_services()],
+        plate_lookup=plate_lookup, can_join=registration_open(), home_url=base_url() + url_for('main.index'),
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if plate_lookup and turnstile_enabled() else None)
 
 

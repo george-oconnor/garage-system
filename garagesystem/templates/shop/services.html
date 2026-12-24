@@ -1,0 +1,97 @@
+{% extends "layout.html" %}
+{# Every report sold, on one page (shop.services). The three bought by reg
+   with no account lead to their own pages; the rest need the car in a garage. #}
+{% block head %}
+{% if seo.canonical %}
+<script type="application/ld+json">
+{{ {
+    "@context": "https://schema.org",
+    "@type": "OfferCatalog", "name": "Car reports by reg", "url": seo.canonical, "description": seo.description,
+    "itemListElement": offers_ld
+} | tojson }}
+</script>
+{% endif %}
+{% endblock head %}
+
+{% block page_width %}container-lg{% endblock %}
+{% block hero %}
+<section class="tmc-hero">
+    <div class="container-lg px-3">
+        <div class="row align-items-center g-5">
+            <div class="col-lg-7">
+                <h1 class="tmc-hero-title" style="text-wrap: balance">Car reports by reg.<br><span>No account needed to buy.</span></h1>
+                <p class="tmc-hero-lead">Look a car up by its registration, choose a report and pay by card. You create a
+                    free account afterwards to read it.</p>
+                {% if car %}
+                <div class="tmc-found tmc-found-body">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <span class="reg-plate">{{ car.registration | format_reg }}</span>
+                        <a class="btn btn-outline-primary" href="{{ url_for('shop.services', other=1) }}">A different car</a>
+                    </div>
+                    <h2 class="tmc-h2 mt-3 mb-0">{{ car.name }}</h2>
+                </div>
+                {% elif plate_lookup %}
+                {% with after = 'services', button = 'Find the car' %}
+                {% include '_plate_form.html' %}
+                {% endwith %}
+                {% elif current_user.is_authenticated %}
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{{ url_for('cars.cars_list') }}" class="btn btn-primary btn-lg px-4">Go to your cars</a>
+                </div>
+                {% endif %}
+            </div>
+            <div class="col-lg-5 d-none d-lg-block" aria-hidden="true">
+                <div class="tmc-due">
+                    <div class="tmc-due-head">Bought by reg</div>
+                    {% for service in services %}
+                    <div class="tmc-due-row"><span class="tmc-dot green"></span><div><strong>{{ service.title }}</strong></div><em>€{{ '%.2f' | format(service.price / 100) }}</em></div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock hero %}
+
+{% block content %}
+<section class="tmc-section">
+    <h2 class="tmc-h2">{{ 'Buy for this car' if car else 'Buy by reg, with no account' }}</h2>
+    {% include 'shop/_services.html' %}
+</section>
+
+{% if more %}
+<section class="tmc-section">
+    <h2 class="tmc-h2">For a car in your garage</h2>
+    {% with services = more %}
+    {% include 'shop/_services.html' %}
+    {% endwith %}
+    <div class="tmc-plain mt-4">
+        <div class="row g-3 align-items-center">
+            <div class="col-md-8"><p>These are asked for by the car's chassis number, so they are ordered from the car's own page
+                once it is in your garage. A garage with one car is free.</p></div>
+            <div class="col-md-4 text-md-end">
+                {% if current_user.is_authenticated %}
+                <a href="{{ url_for('cars.cars_list') }}" class="btn btn-primary btn-lg px-4">Go to your cars</a>
+                {% elif can_join %}
+                <a href="{{ url_for('users.register') }}" class="btn btn-primary btn-lg px-4">Create a free garage</a>
+                {% else %}
+                <a href="{{ url_for('users.login') }}" class="btn btn-primary btn-lg px-4">Log in</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+{% endif %}
+
+<section class="tmc-section">
+    <h2 class="tmc-h2">How buying a report works</h2>
+    <div class="row g-4">
+        <div class="col-md-4"><div class="tmc-step h-100"><span>1</span><h3>Type the registration</h3>
+            <p>Free: the make, model, version, colour, engine and when it was first registered.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step h-100"><span>2</span><h3>Give its mileage and pay</h3>
+            <p>One card payment for one report, with no subscription.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step h-100"><span>3</span><h3>Read it straight away</h3>
+            <p>Create a free account to read it. If the report can't be fetched, the payment is refunded.</p></div></div>
+    </div>
+</section>
+{% endblock content %}

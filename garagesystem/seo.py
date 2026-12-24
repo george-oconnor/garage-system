@@ -1,7 +1,7 @@
 """What search engines and link previews see.
 
 Only a handful of pages are public and worth finding: the front page, the
-history check and the valuation (while they are sold), sign-up (when open),
+history check, the valuation and the services page (while reports are sold), sign-up (when open),
 pricing, login, and the two policies. Those get a canonical address, a
 description and share tags, and are listed in /sitemap.xml. Every other page
 is marked noindex, and robots.txt keeps crawlers out of it too.
@@ -17,6 +17,8 @@ PUBLIC_PAGES = {
                    'NCT and tax history from Cartell for {price}. Looking the car up is free.'),
     'shop.valuation': ('Car valuation by reg for Irish cars: what yours is worth today at its mileage, to buy from a '
                        'dealer and as a trade-in, from Brego market data for {price}. Looking the car up is free.'),
+    'shop.services': ('Car reports by reg for Irish cars, bought one at a time with no account: a history check, a '
+                      'valuation and a valuation with a forecast. Looking the car up is free.'),
     'users.register': ('Create a free {app} account and keep track of the NCT, motor tax, insurance and '
                        'servicing for every car you own.'),
     'users.login': 'Log in to {app} to see what\'s due on your cars.',
@@ -34,6 +36,7 @@ FRONT_PAGE_TITLE = '{app}: look up your car and track its NCT, tax and servicing
 FRONT_PAGE_TITLE_WITH_CHECK = '{app}: car reg check, service history, NCT and tax tracker'
 CHECK_TITLE = 'Car reg check Ireland: car history check by reg | {app}'
 VALUATION_TITLE = 'Car valuation Ireland: value your car by reg | {app}'
+SERVICES_TITLE = 'Car reports by reg: history check, valuation and forecast | {app}'
 
 
 def base_url():
@@ -72,7 +75,7 @@ def listed_endpoints():
     """The public pages that currently exist, in sitemap order."""
     pages = ['main.index']
     if _check_open():
-        pages += ['shop.check', 'shop.valuation']      # both are sold while reports are
+        pages += ['shop.check', 'shop.valuation', 'shop.services']      # all sold while reports are
     if _registration_open():
         pages.append('users.register')
     from garagesystem import tiers
@@ -93,7 +96,7 @@ def seo_context():
         and (endpoint == 'main.index' or not current_user.is_authenticated)
         and (endpoint != 'users.register' or _registration_open())
         and (endpoint != 'main.pricing' or _tiers_enforced())
-        and (endpoint not in ('shop.check', 'shop.valuation') or _check_open())
+        and (endpoint not in ('shop.check', 'shop.valuation', 'shop.services') or _check_open())
     )
     seo = {
         'indexable': public and cfg.get('SYSTEM') != 'DEVELOPMENT',
@@ -110,6 +113,8 @@ def seo_context():
             description, full_title = description.replace('{price}', _check_price()), CHECK_TITLE
         elif endpoint == 'shop.valuation':
             description, full_title = description.replace('{price}', _valuation_price()), VALUATION_TITLE
+        elif endpoint == 'shop.services':
+            full_title = SERVICES_TITLE
         seo.update(
             canonical=base + url_for(endpoint),
             description=description.format(app=app_name),

@@ -17,8 +17,8 @@ session, or by the email given to Stripe matching a confirmed account's.
 A checked car is kept as a Car with watching set: its page and its report
 work like any other car's, but it isn't one of the garage's own (tenancy.py).
 
-A Valuation works the same way for someone with no account, with one
-difference: the car is taken to be their own, so it goes into their garage
+A Valuation, with or without its forecast, works the same way for someone
+with no account, with one difference: the car is taken to be their own, so it goes into their garage
 as an ordinary car. Only if the garage has no room for another does it go
 under "Cars I'm Looking At" instead.
 """
@@ -36,6 +36,9 @@ from garagesystem.models import Car, Garage, MileageLog, Purchase, User
 
 KIND = 'history_check'
 VALUATION = 'valuation'
+FORECAST = 'forecast'
+OWN = (VALUATION, FORECAST)         # bought for the buyer's own car, from the valuation's page
+MAX_ANNUAL_KM = 200_000
 SESSION_KEY = 'check_token'
 MAX_KM = 1_500_000
 
@@ -74,13 +77,28 @@ def to_km(mileage, unit):
     return km if 0 < km <= MAX_KM else None
 
 
-def begin(registration, mileage_km, data, raw=None, image=None, user=None, garage=None, kind_key=KIND):
-    """Record what is about to be paid for. Nothing has been charged yet."""
+def annual_km(distance, unit):
+    """How far the car is driven in a year, as typed in, in km. None if it isn't sensible."""
+    km = to_km(distance, unit)
+    return km if km is not None and km <= MAX_ANNUAL_KM else None
+
+
+def stated_annual_km(purchase):
+    """The yearly distance the buyer gave for a forecast, if they gave one."""
+    try:
+        return int(json.loads(purchase.details or '{}').get('annual_km') or 0) or None
+    except (TypeError, ValueError):
+        return None
+
+
+def begin(registration, mileage_km, data, raw=None, image=None, user=None, garage=None, kind_key=KIND, annual=None):
+    """Record what is about to be paid for. Nothing has been charged yet.
+    annual: the km a year a forecast is to be worked out at."""
     purchase = Purchase(
         user_id=user.id if user is not None else None, garage_id=garage.id if garage is not None else None,
         kind=kind_key, amount_cents=price_cents(garage, kind_key), live=not payments.test_mode(), agreed_at=datetime.utcnow(),
         registration=normalise_registration(registration), mileage=mileage_km, token=secrets.token_urlsafe(32),
-        details=json.dumps({'data': data, 'raw': raw, 'image': image}))
+        details=json.dumps({'data': data, 'raw': raw, 'image': image, 'annual_km': annual}))
     db.session.add(purchase)
     db.session.commit()
     return purchase

@@ -83,34 +83,13 @@
     </div>
 </section>
 
-{% if check_price %}
+{% if services %}
 <section class="tmc-section">
-    <div class="tmc-plain">
-        <div class="row g-4 align-items-center">
-            <div class="col-md-8">
-                <h2 class="tmc-h2 mb-2">Buying a car? Check its history first</h2>
-                <p>A car history check by reg, from Cartell: outstanding finance, write-offs, mileage readings, owners,
-                    NCT and tax history, for €{{ '%.2f' | format(check_price / 100) }}.</p>
-            </div>
-            <div class="col-md-4 text-md-end">
-                <a href="{{ url_for('shop.check') }}" class="btn btn-primary btn-lg px-4">Car history check</a>
-            </div>
-        </div>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <h2 class="tmc-h2 mb-0">Car reports by reg, with no account</h2>
+        <a href="{{ url_for('shop.services') }}" class="btn btn-outline-primary">All services</a>
     </div>
-</section>
-<section class="tmc-section">
-    <div class="tmc-plain">
-        <div class="row g-4 align-items-center">
-            <div class="col-md-8">
-                <h2 class="tmc-h2 mb-2">Selling, or just curious? See what it's worth</h2>
-                <p>A car valuation by reg, from Brego market data: what yours is worth today at its mileage, to buy
-                    from a dealer and as a trade-in, for €{{ '%.2f' | format(valuation_price / 100) }}.</p>
-            </div>
-            <div class="col-md-4 text-md-end">
-                <a href="{{ url_for('shop.valuation') }}" class="btn btn-primary btn-lg px-4">Car valuation</a>
-            </div>
-        </div>
-    </div>
+    {% include 'shop/_services.html' %}
 </section>
 {% endif %}
 

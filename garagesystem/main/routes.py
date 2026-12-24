@@ -22,13 +22,11 @@ def index():
     place of the sign-up ones."""
     from garagesystem.cars.lookup import visitor_lookups_open
     from garagesystem.users.utils import registration_open, turnstile_enabled
-    from garagesystem import checks
-    from garagesystem.cars import reports
+    from garagesystem.shop.routes import direct_services
     is_open = registration_open()
     return render_template(
         'landing.html', registration_open=is_open, plate_lookup=is_open and visitor_lookups_open(),
-        check_price=checks.price_cents() if checks.open_to(current_user) else None,
-        valuation_price=reports.customer_price(reports.KINDS['valuation']),
+        services=direct_services(),
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
 
 
@@ -40,11 +38,13 @@ def visitor_lookup():
     form (your_car below), or on the check's order page if they came for that."""
     after = request.form.get('after')
     for_check = after == 'check'
-    back = url_for({'check': 'shop.check', 'valuation': 'shop.valuation'}.get(after, 'main.index'))
+    forecast = 1 if after == 'forecast' else None
+    back = url_for({'check': 'shop.check', 'valuation': 'shop.valuation', 'forecast': 'shop.valuation',
+                    'services': 'shop.services'}.get(after, 'main.index'), forecast=forecast)
     # Someone who came for a valuation is taken to it once the car is in their garage (users.routes.car_stop).
     session.pop('visitor_wants', None)
-    if after == 'valuation':
-        session['visitor_wants'] = 'valuation'
+    if after in ('valuation', 'forecast'):
+        session['visitor_wants'] = after
     if current_user.is_authenticated:
         return redirect(url_for('shop.check') if for_check else url_for('cars.add_car_step1'))
     from garagesystem.cars.lookup import lookup_for_visitor, normalise_registration, visitor_lookups_open
@@ -70,10 +70,12 @@ def visitor_lookup():
         from garagesystem import checks
         if checks.open_to(current_user):
             return redirect(url_for('shop.check'))
-    if after == 'valuation' and data:
+    if after in ('valuation', 'forecast', 'services') and data:
         from garagesystem.shop.routes import valuation_open
         if valuation_open():
-            return redirect(url_for('shop.valuation'))      # its order form, now that there is a car
+            if after == 'services':
+                return redirect(url_for('shop.services'))       # to choose what to buy for it
+            return redirect(url_for('shop.valuation', forecast=forecast))      # its order form, now that there is a car
     return redirect(url_for('main.your_car'))
 
 
