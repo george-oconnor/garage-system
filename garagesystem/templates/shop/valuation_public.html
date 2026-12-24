@@ -111,7 +111,7 @@
 {% if not current_user.is_authenticated %}
 <section class="tmc-section text-center">
     <h2 class="tmc-h2 mb-2">No registration to hand?</h2>
-    <p class="mb-3">Value a car by its make, model and version instead, for the same {{ euros }}. You need a free account.</p>
+    <p class="mb-3">Value a car by its make, model and version instead, for the same {{ euros }}.</p>
     <div class="d-inline-flex flex-wrap gap-2 justify-content-center">
         <a href="{{ url_for('quick.value') }}" class="btn btn-outline-primary btn-lg px-4">Value by make and model</a>
     </div>
