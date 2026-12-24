@@ -38,6 +38,8 @@ VISITOR_CAR_WAITS = timedelta(hours=2)
 # 'cache', 'limit' (allowance used up) or 'off' (no provider configured).
 LookupResult = namedtuple('LookupResult', 'data error raw source')
 
+PLATE_CENTS = 18            # what One Auto charges for a plate looked up on the register
+
 NOT_FOUND_MESSAGE = "We couldn't find details for that registration. Please fill them in below."
 
 

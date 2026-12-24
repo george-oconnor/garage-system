@@ -111,7 +111,7 @@ def test_a_new_car_gets_one_for_a_week_with_the_way_to_its_own_photo(client, ima
     _db.session.commit()
     assert photos.retire() == 1 and photos.retire() == 0
     car = Car.query.filter_by(make='Skoda').one()
-    assert (car.image_url, car.image_until) == ('https://example.org/free.jpg', None) and StockPhoto.query.count() == 0
+    assert (car.image_url, car.image_until) == ('https://example.org/free.jpg', None) and StockPhoto.query.one().url == ''
     page = client.get(f'/cars/{car.id}').get_data(as_text=True)
     assert 'https://example.org/free.jpg' in page and 'cp-stock' not in page and 'Add your own photo' not in page
 

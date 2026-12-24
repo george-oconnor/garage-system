@@ -17,7 +17,7 @@ from flask import current_app
 from sqlalchemy import func
 
 from garagesystem import db
-from garagesystem.models import Car, CarReport, Garage, GarageMember, Purchase, ReminderSent, ServiceEvent, User, VehicleLookup
+from garagesystem.models import Car, CarReport, Garage, GarageMember, Purchase, ReminderSent, ServiceEvent, StockPhoto, User, VehicleLookup
 
 EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'STRIPE_TEST_MODE', 'MEMBERSHIPS_OPEN', 'PLAN_EXTRAS_ON', 'PLAN_EXTRAS_DAILY_CAP_EUR', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'STOCK_PHOTOS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
             'CAR_REPORTS_DAILY_CAP_EUR', 'REMINDER_EMAILS', 'VEHICLE_LOOKUP_USERNAME', 'VEHICLEDATAGLOBAL_API_KEY',
@@ -187,6 +187,46 @@ def services(now):
     ]
 
 
+def other_spend(since=None):
+    """What One Auto charged for things that aren't a report on a car, as
+    [{'title', 'bought', 'cents'}]: plate and VIN lookups, stock photos, and
+    what is sold without a car in the garage."""
+    import json
+    from garagesystem import quick
+    from garagesystem.cars import lookup, photos, vin
+    rows = []
+
+    def add(title, bought, cents):
+        if bought:
+            rows.append({'title': title, 'bought': bought, 'cents': cents})
+
+    for title, provider, each in (('Plate lookups', 'oneauto', lookup.PLATE_CENTS), ('VIN lookups', lookup.VIN_PROVIDER, vin.DECODER_CENTS)):
+        where = [VehicleLookup.provider == provider, VehicleLookup.charged.is_(True)]
+        if since is not None:
+            where.append(VehicleLookup.date_added >= since)
+        made = db.session.query(func.count(VehicleLookup.id)).filter(*where).scalar() or 0
+        add(title, made, made * each)
+
+    where = [StockPhoto.issued_at >= since] if since is not None else []
+    made = db.session.query(func.count(StockPhoto.id)).filter(*where).scalar() or 0
+    add('Stock photos', made, made * photos.CENTS)
+
+    where = [Purchase.kind.in_(list(quick.KINDS)), Purchase.status == 'delivered']
+    if since is not None:
+        where.append(Purchase.date_added >= since)
+    costs = {}
+    for kind, details in db.session.query(Purchase.kind, Purchase.details).filter(*where).all():
+        try:
+            cents = int((json.loads(details or '{}') or {}).get('cost_cents') or 0)
+        except (ValueError, TypeError):
+            cents = 0
+        bought, total = costs.get(kind, (0, 0))
+        costs[kind] = (bought + 1, total + cents)
+    for kind, (bought, total) in costs.items():
+        add('Valuation by model' if kind == 'model_value' else quick.KINDS[kind].name, bought, total)
+    return rows
+
+
 def overview(now=None):
     """Everything the Admin page draws."""
     from garagesystem import tiers
@@ -221,7 +261,10 @@ def overview(now=None):
                                 .filter(CarReport.status == 'ready').group_by(CarReport.kind).all()):
         known = reports.KINDS.get(kind)
         by_kind.append({'title': known.name if known else kind, 'bought': bought, 'cents': cents or 0})
+    others = other_spend()
+    by_kind += others
     by_kind.sort(key=lambda k: -k['cents'])
+    others_ever, others_month = sum(k['cents'] for k in others), sum(k['cents'] for k in other_spend(month))
     recent = [{'report': r, 'title': reports.KINDS[r.kind].name if r.kind in reports.KINDS else r.kind,
                'car': db.session.get(Car, r.car_id), 'who': db.session.get(User, r.user_id) if r.user_id else None}
               for r in CarReport.query.order_by(CarReport.date_added.desc()).limit(8)]
@@ -249,8 +292,8 @@ def overview(now=None):
                     'paid': count(VehicleLookup, VehicleLookup.date_added >= month, VehicleLookup.charged.is_(True)),
                     'missed': count(VehicleLookup, VehicleLookup.date_added >= month, VehicleLookup.success.is_(False)),
                     'visitors_today': lookup.visitor_lookups_today(now), 'visitor_cap': lookup.visitor_daily_cap()},
-        'spend': {'today': reports.spent_today_cents(), 'cap': reports.cap_cents(), 'month': spent(CarReport.date_added >= month),
-                  'ever': spent(), 'by_kind': by_kind, 'recent': recent,
+        'spend': {'today': reports.spent_today_cents(), 'cap': reports.cap_cents(), 'month': spent(CarReport.date_added >= month) + others_month,
+                  'ever': spent() + others_ever, 'by_kind': by_kind, 'recent': recent,
                   'failed': count(CarReport, CarReport.status == 'failed')},
         'accounts': accounts, 'signup': signup(), 'services': services(now), 'providers': PROVIDERS,
         'tiers': [tiers.TIERS[k] for k in tiers.ORDER],

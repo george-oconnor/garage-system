@@ -604,7 +604,8 @@ class StockItem(db.Model):
 class StockPhoto(db.Model):
     """A link to a stock photo of a model in a colour, issued by the image
     service (garagesystem/cars/photos.py). Kept for the seven days the link
-    may be used, so cars alike share one, then deleted."""
+    may be used, so cars alike share one. After that the link is blanked
+    and the row kept, as a record of what was paid for."""
     id = db.Column(db.Integer, primary_key=True)
     key = db.Column(db.String(200), nullable=False, index=True)      # make|model|year|colour
     url = db.Column(db.Text, nullable=False)
