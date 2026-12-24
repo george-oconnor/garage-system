@@ -19,7 +19,7 @@ from sqlalchemy import func
 from garagesystem import db
 from garagesystem.models import Car, CarReport, Garage, GarageMember, Purchase, ReminderSent, ServiceEvent, User, VehicleLookup
 
-EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'STRIPE_TEST_MODE', 'MEMBERSHIPS_OPEN', 'PLAN_EXTRAS_ON', 'PLAN_EXTRAS_DAILY_CAP_EUR', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
+EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'STRIPE_TEST_MODE', 'MEMBERSHIPS_OPEN', 'PLAN_EXTRAS_ON', 'PLAN_EXTRAS_DAILY_CAP_EUR', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'STOCK_PHOTOS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
             'CAR_REPORTS_DAILY_CAP_EUR', 'REMINDER_EMAILS', 'VEHICLE_LOOKUP_USERNAME', 'VEHICLEDATAGLOBAL_API_KEY',
             'VEHICLEDATAGLOBAL_ENDPOINT', 'VEHICLEDATAGLOBAL_PACKAGE')
 # Never shown or changed on the Admin page, but picked up from the file
@@ -118,6 +118,8 @@ def from_form(form):
         'VEHICLE_LOOKUPS_PER_MONTH': number('lookups_per_month', 'Lookups per account', int, 1000),
         'VISITOR_LOOKUPS_PER_DAY': (number('visitor_lookups_per_day', 'Home page lookups a day', int, 10000)
                                     if 'visitor_lookups_per_day' in form else cfg.get('VISITOR_LOOKUPS_PER_DAY')),
+        'STOCK_PHOTOS_PER_DAY': (number('stock_photos_per_day', 'Stock photos a day', int, 10000)
+                                 if 'stock_photos_per_day' in form else cfg.get('STOCK_PHOTOS_PER_DAY')),
         'CAR_REPORTS_DAILY_CAP_EUR': number('reports_daily_cap', 'The daily limit on reports', float, 10000),
         'VEHICLE_LOOKUP_USERNAME': form.get('vehicle_lookup_username', '').strip(),
         'VEHICLEDATAGLOBAL_ENDPOINT': (form.get('vehicledataglobal_endpoint', '').strip()

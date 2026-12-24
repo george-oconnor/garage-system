@@ -308,6 +308,8 @@ def create_app():
         print(f'==> Removed {accounts} unconfirmed account(s) and {lookups} old lookup record(s)')
         from garagesystem.cars import reports
         print(f'==> Wiped {reports.drop_expired()} report answer(s) held as long as allowed')
+        from garagesystem.cars import photos
+        print(f'==> Took down {photos.retire()} stock photo(s) past their seven days')
         raised = failed = 0
         for (gid,) in db.session.query(Garage.id).all():
             try:

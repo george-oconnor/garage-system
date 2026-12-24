@@ -102,6 +102,11 @@
                         <input class="form-control" type="number" min="0" max="10000" id="visitor_lookups_per_day" name="visitor_lookups_per_day"
                                value="{{ config['VISITOR_LOOKUPS_PER_DAY'] }}">
                     </div>
+                    <div>
+                        <label class="form-label" for="stock_photos_per_day">Stock photos, a day (0 is off)</label>
+                        <input class="form-control" type="number" min="0" max="10000" id="stock_photos_per_day" name="stock_photos_per_day"
+                               value="{{ config['STOCK_PHOTOS_PER_DAY'] }}">
+                    </div>
                 </div>
                 <details>
                     <summary>Other providers</summary>

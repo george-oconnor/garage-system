@@ -48,7 +48,7 @@ def visitor_lookup():
     if current_user.is_authenticated:
         return redirect(url_for('shop.check') if for_check else url_for('cars.add_car_step1'))
     from garagesystem.cars.lookup import lookup_for_visitor, normalise_registration, visitor_lookups_open
-    from garagesystem.cars.utils import fetch_car_image
+    from garagesystem.cars import photos
     from garagesystem.users.utils import client_ip, registration_open, turnstile_passed
     if not (registration_open() and visitor_lookups_open()):
         return redirect(url_for('main.index'))
@@ -62,10 +62,8 @@ def visitor_lookup():
     data = lookup_for_visitor(reg, client_ip()).data
     image = None
     if data and data.get('make') and data.get('model'):
-        try:
-            image = fetch_car_image(data['make'], data['model'], data.get('year') or None, same_age=True)
-        except Exception:        # a picture is a nicety; never lose the lookup over it
-            image = None
+        # A picture is a nicety: first_picture never loses the lookup over one.
+        image = photos.first_picture(data['make'], data['model'], data.get('year') or None, data.get('colour'), same_age=True)
     from datetime import datetime
     session['visitor_car'] = {'registration': reg, 'image': image, 'at': datetime.utcnow().isoformat()}
     if for_check and data:
@@ -98,6 +96,7 @@ def _wanted_kind():
 def your_car_page(form=None, login_form=None):
     """The page itself. The sign-up and login routes render it too, to show a
     mistake in either form beside the car."""
+    from garagesystem.cars import photos
     from garagesystem.cars.lookup import visitor_teaser
     from garagesystem.users.forms import LoginForm, RegisterForm
     from garagesystem.users.utils import turnstile_enabled
@@ -105,7 +104,7 @@ def your_car_page(form=None, login_form=None):
     looked_up = session['visitor_car']
     return render_template(
         'your_car.html', title='Your Car', car=visitor_teaser(looked_up['registration']), image=looked_up.get('image'),
-        wants=_wanted_kind(),
+        stock=photos.until_of(looked_up.get('image')) is not None, wants=_wanted_kind(),
         check_price=checks.price_cents() if checks.open_to(current_user) else None,
         form=form or RegisterForm(), login_form=login_form or LoginForm(),
         logging_in=login_form is not None or request.args.get('login') == '1',

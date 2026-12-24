@@ -7,7 +7,7 @@
 {% macro day(d) %}{{ d.day }} {{ d.strftime('%b %Y') }}{% endmacro %}
 {% macro fact(label, value) %}{% if value %}<div><p class="cp-label">{{ label }}</p><p class="cp-value">{{ value }}</p></div>{% endif %}{% endmacro %}
 {% macro verdict(bad, good_word, bad_word) %}{% if bad is none %}<span class="cp-meta">Not stated</span>{% elif bad %}<span class="cp-warn">{{ bad_word }}</span>{% else %}<span class="cp-good">{{ good_word }}</span>{% endif %}{% endmacro %}
-{% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.image_url %}
+{% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.picture %}
 {% set sched_attention = schedule | selectattr('1.status', 'in', ['overdue', 'due_soon']) | list | length %}
 {% set ready_reports = car.reports | selectattr('status', 'equalto', 'ready') | list %}
 {% set show_reports = report_kinds or car.reports %}
@@ -99,7 +99,9 @@
     </div>
     {% if display_img or not watching %}
     <div class="cp-photo">
-        {% if display_img %}<img src="{{ display_img }}" alt="{{ car.make }} {{ car.model }}">
+        {% if display_img %}<img src="{{ display_img }}" alt="{{ car.make }} {{ car.model }}"{% if car.stock_until %} class="cp-stock"{% endif %}>
+        {# A stock photo is only on loan: the way to a picture of their own sits on it. #}
+        {% if car.stock_until and not watching %}<a class="cp-own-photo" href="{{ url_for('cars.edit_car', car_id=car.id) }}" data-tip="A stock photo, here until {{ car.stock_until.strftime('%-d %B') }}."><i class="bi bi-camera me-1"></i>Add your own photo</a>{% endif %}
         {% else %}<a href="{{ url_for('cars.edit_car', car_id=car.id) }}"><i class="bi bi-camera me-1"></i>Add a photo</a>{% endif %}
     </div>
     {% endif %}
