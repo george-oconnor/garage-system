@@ -82,3 +82,11 @@ def test_google_verification_tag_only_when_configured(app, anon):
 def test_share_image_is_served(anon):
     image = anon.get('/static/share.png')
     assert image.status_code == 200 and image.mimetype == 'image/png'
+
+
+def test_public_pages_answer_head_requests(app):
+    """Uptime monitors and link checkers ask with HEAD. The front page builds
+    its search-engine data from the same values, and used to fall over."""
+    anon = app.test_client()
+    for url in ('/', '/login', '/privacy', '/terms'):
+        assert anon.head(url).status_code == 200, url

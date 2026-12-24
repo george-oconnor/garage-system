@@ -58,7 +58,7 @@ def seo_context():
     endpoint = request.endpoint
     public = (
         endpoint in PUBLIC_PAGES
-        and request.method == 'GET'
+        and request.method in ('GET', 'HEAD')      # uptime monitors and link checkers ask with HEAD
         and not current_user.is_authenticated
         and (endpoint != 'users.register' or _registration_open())
         and (endpoint != 'main.pricing' or _tiers_enforced())
