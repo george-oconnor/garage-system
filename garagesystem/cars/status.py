@@ -45,11 +45,14 @@ def _ago(days):
     return 'Today' if days == 0 else ('Yesterday' if days == 1 else f'{days} days ago')
 
 
-def _tile(label, big, sub='', tone='none', pct=None, href=None, link=None, price=None):
+def _tile(label, big, sub='', tone='none', pct=None, href=None, link=None, price=None, external=False):
     """`price` is what the thing costs, shown at the top right of the tile:
     {'text', 'amount', 'yearly', 'note' (where an estimate comes from)}."""
     return {'label': label, 'big': big, 'sub': sub, 'tone': tone, 'pct': pct, 'href': href, 'link': link,
-            'price': price}
+            'price': price, 'external': external}
+
+
+BOOK_TEST = {'nct': 'https://www.ncts.ie/', 'cvrt': 'https://www.cvrt.ie/'}
 
 
 def _test(insights, facts, today, certificate_href=None):
@@ -61,10 +64,14 @@ def _test(insights, facts, today, certificate_href=None):
     nct = insights.get('nct')
     if not nct:
         return _tile(label, 'Not known', 'Log the last test to track it')
+    # A test that needs doing and isn't booked: point at where to book it.
+    booked = nct.get('booked_date')
+    book = {} if booked else {'href': BOOK_TEST['cvrt' if goods else 'nct'], 'link': 'Book now', 'external': True}
     if nct['status'] == 'retest_required':
-        return _tile(label, 'Retest needed', f"Failed {_day(nct['basis_date'])}", 'bad')
+        sub = f"Failed {_day(nct['basis_date'])}" + (f' · booked {booked.day} {booked:%b}' if booked else '')
+        return _tile(label, 'Retest needed', sub, 'bad', **book)
     if nct['status'] == 'overdue_unknown' or not nct.get('due_date'):
-        return _tile(label, 'Check it', 'Probably overdue. Log the last test', 'soon')
+        return _tile(label, 'Check it', 'Probably overdue. Log the last test', 'soon', **book)
     due, basis = nct['due_date'], nct.get('basis_date')
     days = (due - today).days
     pct = _pct(days, (due - basis).days if basis else 365)
@@ -77,7 +84,7 @@ def _test(insights, facts, today, certificate_href=None):
         sub += ' (estimated)'
     elif nct.get('from_lookup'):
         sub += ' · from the register'
-    return _tile(label, _left(days), sub, _tone(days), pct, **ask)
+    return _tile(label, _left(days), sub, _tone(days), pct, **(book if _tone(days) in ('bad', 'soon') else ask))
 
 
 def _renewal(label, renewal, today, add_href, estimate=None, fallback=None, cost=None):

@@ -322,3 +322,8 @@ i.pl-x-none { background: #dfe5ec; }
 .ad-table td { padding-top: 10px; padding-bottom: 10px; border-color: #edf1f5; }
 .ad-ok { color: #1f8a55; font-size: 1.125rem; }
 .ad-no { color: #b42318; font-size: 1.125rem; }
+
+/* ---------- Book now on a tile; earlier readings in Past life ---------- */
+.cp-tile a.cp-book { font-weight: 600; color: #0f5f93; }
+.cp-tile a.cp-book i { font-size: .75em; }
+.pl-reading { font-size: 1.0625rem; font-weight: 700; white-space: nowrap; }

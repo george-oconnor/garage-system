@@ -265,6 +265,7 @@ def view_car(car_id):
         my_reports=[(r, reports.KINDS[r.kind], reports.headline(r)) for r in car.reports
                     if r.kind in reports.KINDS and r.status != 'pending'],
         earlier_points=reports.earlier_readings(car, car.records_start or date.today()),
+        earlier_tests=past.earlier_tests(car) if not check else [],
         past_years=reports.timeline_by_year(check['report']) if check else [],
         build=build if build is not None and build.status == 'ready' else None,
         built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,

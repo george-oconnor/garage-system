@@ -72,3 +72,16 @@ def test_names_stored_in_capitals_are_tidied():
     assert tidy_caps('BMW') == 'BMW' and tidy_caps('HYUNDAI I30') == 'Hyundai I30'
     assert tidy_caps('Škoda Octavia vRS') == 'Škoda Octavia vRS' and tidy_caps(None) is None
 
+
+
+def test_a_test_that_needs_doing_and_is_not_booked_offers_to_book_it():
+    failed = {'status': 'retest_required', 'basis_date': date(2026, 7, 29)}
+    nct = tiles({'nct': failed})['NCT']
+    assert (nct['link'], nct['href'], nct['external']) == ('Book now', 'https://www.ncts.ie/', True)
+    assert tiles({'nct': failed}, {'tax_basis': 'GOODS'})['Commercial test']['href'] == 'https://www.cvrt.ie/'
+    booked = tiles({'nct': {**failed, 'booked_date': date(2027, 1, 12)}})['NCT']
+    assert booked['link'] is None and booked['sub'] == 'Failed 29 Jul 2026 · booked 12 Jan'
+    # Due soon or overdue gets it too; a test that is months away does not.
+    soon = {'status': 'scheduled', 'due_date': date(2027, 1, 10), 'basis_date': date(2026, 1, 10)}
+    assert tiles({'nct': soon})['NCT']['link'] == 'Book now'
+    assert tiles({'nct': {**soon, 'due_date': date(2027, 9, 1)}})['NCT']['link'] is None

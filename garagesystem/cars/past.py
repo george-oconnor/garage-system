@@ -111,6 +111,23 @@ def gaps(report, since=None):
     return [group for group in found if group['spans']]
 
 
+def earlier_tests(car):
+    """Odometer readings from tests before the owner had the car, taken off a
+    certificate they uploaded, newest first: [{'date', 'km', 'since' (the
+    distance covered since the reading before, in words)}]."""
+    start = car.records_start
+    logs = sorted((l for l in car.mileage_logs if l.certificate_event_id and start and l.date < start), key=lambda l: l.date)
+    rows = []
+    for before, log in zip([None] + logs, logs):
+        since = ''
+        if before is not None and log.mileage >= before.mileage:
+            months = max(round((log.date - before.date).days / 30.44), 1)
+            span = 'a year' if months == 12 else f'{months} months'
+            since = f'{log.mileage - before.mileage:,} km in {span}'
+        rows.append({'date': log.date, 'km': log.mileage, 'since': since})
+    return rows[::-1]
+
+
 def life_chart(report, own=()):
     """The car's mileage over its whole life with what happened marked on it:
     {'line': [{'x', 'y', 'source'}], 'marks': [{'label', 'colour', 'style',
