@@ -12,11 +12,17 @@ The order of things, for every sale:
 
 Nothing here handles card details: those never reach this site.
 
-Keys: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in instance/config.json.
+Keys, in instance/config.json (scripts/set_secret.py puts them there):
+STRIPE_LIVE_SECRET_KEY and STRIPE_LIVE_WEBHOOK_SECRET, and for testing
+STRIPE_TEST_SECRET_KEY and STRIPE_TEST_WEBHOOK_SECRET. The older pair
+STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET still counts, as whichever of
+the two its key says it is.
+
 With Stripe's test keys only administrators can pay, since a test card costs
 nothing and the report it buys costs the site real money. With live keys,
 administrators can pay at any time and everyone else once REPORT_SALES_OPEN
-is switched on (Admin page).
+is switched on (Admin page). With both, the site is live for everyone and
+STRIPE_TEST_MODE (Admin page) puts administrators alone on the test keys.
 """
 import hashlib
 import hmac
@@ -24,8 +30,11 @@ import json
 import time
 from datetime import datetime, timedelta
 
+from contextlib import contextmanager
+
 import requests
-from flask import current_app
+from flask import current_app, g, has_request_context
+from flask_login import current_user
 
 from garagesystem import db
 from garagesystem.models import Car, Purchase, User
@@ -49,17 +58,61 @@ class PaymentError(Exception):
 
 # ── Whether cards can be taken ──────────────────────────────
 
+def _pairs():
+    """The secret key and webhook secret for each side: {False: live, True: test}."""
+    read = lambda name: (current_app.config.get(name) or '').strip()
+    old = (read('STRIPE_SECRET_KEY'), read('STRIPE_WEBHOOK_SECRET'))
+    pairs = {False: (read('STRIPE_LIVE_SECRET_KEY'), read('STRIPE_LIVE_WEBHOOK_SECRET')),
+             True: (read('STRIPE_TEST_SECRET_KEY'), read('STRIPE_TEST_WEBHOOK_SECRET'))}
+    side = '_test_' in old[0]
+    if old[0] and not pairs[side][0]:
+        pairs[side] = old
+    return pairs
+
+
+def has_live():
+    return bool(_pairs()[False][0])
+
+
+def has_both():
+    pairs = _pairs()
+    return bool(pairs[False][0] and pairs[True][0])
+
+
+def test_mode():
+    """Stripe's test keys: cards are pretend, but the reports are not.
+    With both sets of keys the site is live, except for an administrator
+    while the test switch is on, and for whatever Stripe's test side sends."""
+    forced = g.get('stripe_test')
+    if forced is not None:
+        return forced
+    pairs = _pairs()
+    if not pairs[False][0]:
+        return bool(pairs[True][0])
+    if not pairs[True][0]:
+        return False
+    return bool(current_app.config.get('STRIPE_TEST_MODE')) and has_request_context() \
+        and bool(getattr(current_user, 'is_admin', False))
+
+
+@contextmanager
+def side(test):
+    """Talk to Stripe's test side (or its live one) whatever the switch says:
+    a payment is looked up and refunded where it was made."""
+    before = g.get('stripe_test')
+    g.stripe_test = bool(test)
+    try:
+        yield
+    finally:
+        g.stripe_test = before
+
+
 def _key():
-    return (current_app.config.get('STRIPE_SECRET_KEY') or '').strip()
+    return _pairs()[test_mode()][0]
 
 
 def configured():
     return bool(_key())
-
-
-def test_mode():
-    """Stripe's test keys: cards are pretend, but the reports are not."""
-    return '_test_' in _key()
 
 
 def open_to(user):
@@ -72,10 +125,11 @@ def open_to(user):
 
 
 def state():
-    """One word for the Admin page: 'off', 'test', 'closed' or 'open'."""
+    """One word for the Admin page, about everyone who isn't an
+    administrator: 'off', 'test', 'closed' or 'open'."""
     if not configured():
         return 'off'
-    if test_mode():
+    if not has_live():
         return 'test'
     return 'open' if current_app.config.get('REPORT_SALES_OPEN') else 'closed'
 
@@ -160,13 +214,14 @@ def open_page(data, key=None):
 
 def read_session(purchase):
     """Stripe's own account of this purchase's payment page, or None."""
-    if not purchase.stripe_session_id or not configured():
-        return None
-    try:
-        return _stripe('GET', f'/checkout/sessions/{purchase.stripe_session_id}')
-    except PaymentError as e:
-        current_app.logger.warning(f'purchase {purchase.id}: {e}')
-        return None
+    with side(not purchase.live):
+        if not purchase.stripe_session_id or not configured():
+            return None
+        try:
+            return _stripe('GET', f'/checkout/sessions/{purchase.stripe_session_id}')
+        except PaymentError as e:
+            current_app.logger.warning(f'purchase {purchase.id}: {e}')
+            return None
 
 
 # ── Once Stripe says it is paid ─────────────────────────────
@@ -254,9 +309,10 @@ def refund(purchase, reason):
     try:
         if not purchase.stripe_payment_intent:
             raise PaymentError('no payment to refund')
-        _stripe('POST', '/refunds', {'payment_intent': purchase.stripe_payment_intent,
-                                     'metadata[purchase_id]': str(purchase.id)},
-                idempotency_key=f'refund-{purchase.id}')
+        with side(not purchase.live):
+            _stripe('POST', '/refunds', {'payment_intent': purchase.stripe_payment_intent,
+                                         'metadata[purchase_id]': str(purchase.id)},
+                    idempotency_key=f'refund-{purchase.id}')
         purchase.status = 'refunded'
     except PaymentError as e:
         purchase.status = 'refund_due'
@@ -279,18 +335,23 @@ def report_failed(report):
 
 def verify_event(payload, header, now=None):
     """The event in a webhook call, if Stripe really sent it; otherwise None.
-    Stripe signs the time and the body with the webhook's secret."""
-    secret = (current_app.config.get('STRIPE_WEBHOOK_SECRET') or '').strip()
-    if not secret or not header:
+    Stripe signs the time and the body with the webhook's secret. The test
+    side and the live side each have their own, and whichever signed it says
+    which side the rest of this call is about."""
+    secrets = {test: secret for test, (_, secret) in _pairs().items() if secret}
+    if not secrets or not header:
         return None
     parts = [p.split('=', 1) for p in header.split(',') if '=' in p]
     stamp = next((v for k, v in parts if k.strip() == 't'), '')
     given = [v for k, v in parts if k.strip() == 'v1']
     if not stamp.isdigit() or abs((now or time.time()) - int(stamp)) > WEBHOOK_TOLERANCE:
         return None
-    expected = hmac.new(secret.encode(), stamp.encode() + b'.' + payload, hashlib.sha256).hexdigest()
-    if not any(hmac.compare_digest(expected, v) for v in given):
+    signed = stamp.encode() + b'.' + payload
+    by = [test for test, secret in secrets.items() if any(
+        hmac.compare_digest(hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest(), v) for v in given)]
+    if not by:
         return None
+    g.stripe_test = by[0]
     try:
         event = json.loads(payload)
     except ValueError:

@@ -450,3 +450,59 @@ def test_the_policies_say_so(app, stripe):
     assert '<strong>Stripe</strong>' in anon.get('/privacy').get_data(as_text=True)
     app.config['STRIPE_SECRET_KEY'] = ''
     assert '<strong>Stripe</strong>' not in anon.get('/privacy').get_data(as_text=True)
+
+
+# ── Test keys kept beside the live ones ─────────────────────
+
+def test_live_for_everyone_while_an_administrator_tests(app, client, shop, buyer, stripe, api):
+    """The old test keys stay where they are; the live pair goes in beside
+    them. Customers are on the live keys whatever the test switch says."""
+    app.config.update(STRIPE_SECRET_KEY='sk_test_old', STRIPE_WEBHOOK_SECRET='whsec_old',
+                      STRIPE_LIVE_SECRET_KEY='sk_live_new', STRIPE_LIVE_WEBHOOK_SECRET='whsec_new')
+    key = lambda call: call[4][0]
+    page = client.get('/settings').get_data(as_text=True)
+    assert 'name="stripe_test_mode"' in page and 'live, and open to everyone' in page and 'No webhook secret' not in page
+
+    app.config['STRIPE_TEST_MODE'] = True
+    assert _start(shop, buyer).status_code == 303
+    assert key(stripe.calls[-1]) == 'sk_live_new' and Purchase.query.one().live is True
+    assert 'test card' not in shop.get(_order_url(buyer)).get_data(as_text=True)
+
+    # The same person as an administrator, with the switch on: test keys
+    User.query.filter_by(id=buyer.id).update({'is_admin': True})
+    _db.session.commit()
+    assert 'test card' in shop.get(_order_url(buyer) + '?card=1').get_data(as_text=True)
+    assert _start(shop, buyer, card='1').status_code == 303
+    pretend = Purchase.query.order_by(Purchase.id.desc()).first()
+    assert key(stripe.calls[-1]) == 'sk_test_old' and pretend.live is False
+
+    # Stripe's test side calls, signed with the test secret. Nobody is signed
+    # in, and the refund still goes to the side the payment was made on.
+    api['answers'] = [Answer(FAILED), Answer(FAILED)]
+    anyone = app.test_client()
+    paid = _event('checkout.session.completed', stripe.pay(pretend.stripe_session_id), livemode=False)
+    assert anyone.post('/stripe/webhook', **_signed(paid, secret='whsec_old')).status_code == 204
+    assert _db.session.get(Purchase, pretend.id).status == 'refunded' and key(stripe.made('/refunds')[-1]) == 'sk_test_old'
+
+    # And the live side, signed with the live secret
+    real = Purchase.query.order_by(Purchase.id).first()
+    paid = _event('checkout.session.completed', stripe.pay(real.stripe_session_id))
+    assert anyone.post('/stripe/webhook', **_signed(paid, secret='whsec_new')).status_code == 204
+    assert _db.session.get(Purchase, real.id).status == 'refunded' and key(stripe.made('/refunds')[-1]) == 'sk_live_new'
+    assert anyone.post('/stripe/webhook', **_signed(paid, secret='whsec_other')).status_code == 400
+
+    # Switch off: the administrator pays for real, like anyone else
+    app.config['STRIPE_TEST_MODE'] = False
+    _start(shop, buyer, card='1')
+    assert key(stripe.calls[-1]) == 'sk_live_new'
+
+
+def test_the_test_switch_is_saved_from_the_admin_page_and_hidden_without_both(app, client, stripe):
+    assert 'name="stripe_test_mode"' not in client.get('/settings').get_data(as_text=True)
+    app.config.update(STRIPE_TEST_SECRET_KEY='sk_test_t', STRIPE_TEST_WEBHOOK_SECRET='whsec_t')
+    from garagesystem import settings
+    with app.test_request_context():
+        assert settings.from_form({'stripe_test_mode': 'on'})[0]['STRIPE_TEST_MODE'] is True
+        assert settings.from_form({})[0]['STRIPE_TEST_MODE'] is False
+    assert 'STRIPE_TEST_MODE' in settings.EDITABLE and 'STRIPE_LIVE_SECRET_KEY' in settings.RELOADED
+    assert 'STRIPE_LIVE_SECRET_KEY' not in settings.EDITABLE

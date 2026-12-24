@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Put a secret into instance/config.json without it appearing anywhere.
 
-    venv/bin/python scripts/set_secret.py STRIPE_SECRET_KEY
-    venv/bin/python scripts/set_secret.py STRIPE_WEBHOOK_SECRET
+    venv/bin/python scripts/set_secret.py STRIPE_LIVE_SECRET_KEY
+    venv/bin/python scripts/set_secret.py STRIPE_LIVE_WEBHOOK_SECRET
 
 It asks for the value with the keyboard echo off: paste it and press Enter.
 The value is never shown, never lands in the shell history and never has to
 be typed into the file by hand. Every other setting in the file is left alone.
 
-The running site reads the two Stripe secrets again by itself; any other
-secret needs a restart to take effect.
+The running site reads the Stripe secrets again by itself; any other secret
+needs a restart to take effect. Stripe's test keys have their own names,
+STRIPE_TEST_SECRET_KEY and STRIPE_TEST_WEBHOOK_SECRET, so both can be kept.
 """
 import getpass
 import json
@@ -24,10 +25,14 @@ CONFIG = os.path.join(HERE, 'instance', 'config.json')
 # What a value must start with, so a secret pasted under the wrong name is
 # caught before it replaces a working one.
 STARTS = {
+    'STRIPE_LIVE_SECRET_KEY': ('sk_live_', 'rk_live_'),
+    'STRIPE_LIVE_WEBHOOK_SECRET': ('whsec_',),
+    'STRIPE_TEST_SECRET_KEY': ('sk_test_', 'rk_test_'),
+    'STRIPE_TEST_WEBHOOK_SECRET': ('whsec_',),
     'STRIPE_SECRET_KEY': ('sk_live_', 'sk_test_', 'rk_live_', 'rk_test_'),
     'STRIPE_WEBHOOK_SECRET': ('whsec_',),
 }
-NO_RESTART = ('STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET')
+NO_RESTART = tuple(STARTS)
 
 
 def problem(name, value, known):
@@ -58,14 +63,14 @@ def store(path, name, value):
 
 def kind(name, value):
     """What was saved, in words that give nothing of it away."""
-    if name == 'STRIPE_SECRET_KEY':
+    if name in STARTS and name.endswith('_SECRET_KEY'):
         return 'a live key' if '_live_' in value else 'a test key'
     return f'{len(value)} characters'
 
 
 def main(argv, ask=getpass.getpass, path=CONFIG, out=print):
     if len(argv) != 1:
-        out('Usage: set_secret.py NAME   (for example STRIPE_SECRET_KEY)')
+        out('Usage: set_secret.py NAME   (for example STRIPE_LIVE_SECRET_KEY)')
         return 2
     name = argv[0].strip().upper()
     try:

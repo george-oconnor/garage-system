@@ -100,6 +100,16 @@ class Config:
     STRIPE_SECRET_KEY = _config.get('STRIPE_SECRET_KEY') or ''
     # Signs Stripe's calls to /stripe/webhook (whsec_...).
     STRIPE_WEBHOOK_SECRET = _config.get('STRIPE_WEBHOOK_SECRET') or ''
+    # The same two, named for the side of Stripe they belong to, so the site
+    # can hold both at once. The pair above still counts, as whichever side
+    # its key says it is. See garagesystem/payments.py.
+    STRIPE_LIVE_SECRET_KEY = _config.get('STRIPE_LIVE_SECRET_KEY') or ''
+    STRIPE_LIVE_WEBHOOK_SECRET = _config.get('STRIPE_LIVE_WEBHOOK_SECRET') or ''
+    STRIPE_TEST_SECRET_KEY = _config.get('STRIPE_TEST_SECRET_KEY') or ''
+    STRIPE_TEST_WEBHOOK_SECRET = _config.get('STRIPE_TEST_WEBHOOK_SECRET') or ''
+    # With both sets of keys: administrators pay with test cards. Everyone
+    # else stays on the live keys.
+    STRIPE_TEST_MODE = bool(_config.get('STRIPE_TEST_MODE', False))
     # Whether people other than administrators can buy reports by card.
     # Needs Stripe's live keys: see garagesystem/payments.py.
     REPORT_SALES_OPEN = bool(_config.get('REPORT_SALES_OPEN', False))

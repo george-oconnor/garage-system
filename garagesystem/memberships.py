@@ -27,7 +27,7 @@ from flask import current_app
 
 from garagesystem import db, tiers
 from garagesystem.models import Garage
-from garagesystem.payments import PaymentError, _stripe, configured, open_page, test_mode
+from garagesystem.payments import PaymentError, _stripe, configured, has_live, open_page, test_mode
 
 INTERVALS = {'year': 'a year', 'month': 'a month'}
 # Stripe's statuses under which the garage keeps what it pays for. past_due
@@ -51,7 +51,7 @@ def state():
     limits aren't applied) or 'open'."""
     if not configured():
         return 'off'
-    if test_mode():
+    if not has_live():
         return 'test'
     if not current_app.config.get('MEMBERSHIPS_OPEN'):
         return 'closed'
@@ -121,6 +121,10 @@ def _forget_other_mode(garage):
     """Ids made with test keys mean nothing to the live account, and the
     other way round: drop them rather than ask Stripe about strangers."""
     if garage.stripe_customer_id and bool(garage.stripe_live) != (not test_mode()):
+        if garage.stripe_live and garage.stripe_subscription_id and garage.sub_status in PAID:
+            # Dropping it would leave a real subscription charging with
+            # nothing on the site to show for it: leave it be.
+            return
         if garage.stripe_subscription_id:
             garage.tier = 'free'
         garage.stripe_customer_id = garage.stripe_subscription_id = None
@@ -130,6 +134,8 @@ def _forget_other_mode(garage):
 
 def _customer(garage, user):
     _forget_other_mode(garage)
+    if garage.stripe_customer_id and bool(garage.stripe_live) != (not test_mode()):
+        raise PaymentError('this garage has a live membership, so it cannot take a test one')
     if not garage.stripe_customer_id:
         garage.stripe_customer_id = _stripe('POST', '/customers', {
             'email': user.email, 'name': user.full_name or user.display_name, 'metadata[garage_id]': str(garage.id)},
@@ -206,7 +212,7 @@ def apply(garage, subscription):
 def sync(garage):
     """Ask Stripe how the garage's subscription stands and match it."""
     _forget_other_mode(garage)
-    if not garage.stripe_subscription_id or not configured():
+    if not garage.stripe_subscription_id or not configured() or bool(garage.stripe_live) != (not test_mode()):
         return garage
     try:
         return apply(garage, _stripe('GET', f'/subscriptions/{garage.stripe_subscription_id}'))

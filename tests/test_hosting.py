@@ -123,6 +123,16 @@ def test_a_secret_is_saved_without_being_shown_and_nothing_else_changes(tmp_path
         assert json.loads(path.read_text()) == saved
         assert len(value) < 4 or value not in said[0]
 
+    # The live key goes in beside the test one, and each name takes only its own kind.
+    said.clear()
+    assert set_secret.main(['STRIPE_TEST_SECRET_KEY'], ask=lambda _: 'sk_live_brandnew', path=str(path), out=said.append) == 1
+    assert set_secret.main(['STRIPE_LIVE_SECRET_KEY'], ask=lambda _: 'sk_test_old', path=str(path), out=said.append) == 1
+    assert json.loads(path.read_text()) == saved
+    said.clear()
+    assert set_secret.main(['STRIPE_LIVE_WEBHOOK_SECRET'], ask=lambda _: 'whsec_abc', path=str(path), out=said.append) == 0
+    assert said == ['STRIPE_LIVE_WEBHOOK_SECRET saved (9 characters).']
+    assert json.loads(path.read_text()) == {**saved, 'STRIPE_LIVE_WEBHOOK_SECRET': 'whsec_abc'}
+
     said.clear()
     assert set_secret.main(['SMTP_PASSWORD'], ask=lambda _: 'new-pass', path=str(path), out=said.append) == 0
     assert said == ['SMTP_PASSWORD saved (8 characters). Restart the site for it to take effect.']
