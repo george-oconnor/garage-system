@@ -124,6 +124,8 @@ def summary(now=None):
     ever = period()
     everyone = db.session.query(func.count(User.id)).scalar() or 0
     months = [period(start, end) for start, end in _months(now)]
+    # This month always; an earlier one only if something happened in it.
+    months = [m for i, m in enumerate(months) if i == 0 or m['income'] or m['spend'] or m['accounts']]
     return {
         'now': now, 'months': months, 'ever': ever,
         'where': [(title, cents, all_time) for (title, cents), (_, all_time) in zip(months[0]['where'], ever['where'])],
