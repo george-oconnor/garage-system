@@ -3,10 +3,11 @@
 A report (garagesystem/cars/reports.py) belongs to a car. These are asked
 about a car that isn't in a garage at all: what a VIN says, or what a model
 is worth when there is no registration to go by. Each is bought from its
-own page by someone with an account, paid for like a report
+own page, with or without an account, paid for like a report
 (garagesystem/payments.py), fetched as soon as it is paid for, and refunded
-if it can't be. The answer is kept on the purchase, which is how it is read
-again from the Account page.
+if it can't be. The answer is kept on the purchase and read at its own
+private address: that link is emailed to a buyer with no account, and
+listed on the Account page of one who has.
 """
 import json
 import secrets
@@ -60,7 +61,8 @@ def price_cents(kind, garage=None):
 def begin(kind, ask, user, garage, amount_cents):
     """Record what is about to be paid for (nothing has been charged yet),
     or, at no charge, what an administrator is ordering on the site's credit."""
-    purchase = Purchase(user_id=user.id, garage_id=garage.id if garage is not None else None, kind=kind.key,
+    purchase = Purchase(user_id=user.id if user is not None else None,
+                        garage_id=garage.id if garage is not None else None, kind=kind.key,
                         amount_cents=amount_cents, live=not payments.test_mode(), agreed_at=datetime.utcnow(),
                         token=secrets.token_urlsafe(32), details=json.dumps({'ask': ask}))
     db.session.add(purchase)
@@ -100,11 +102,15 @@ def _fetch(kind, ask):
     return None, 0, 'Not something this site sells.'
 
 
-def deliver(purchase, now=None):
+def deliver(purchase, now=None, session=None):
     """Fetch what a taken purchase paid for and keep the answer on it, or
-    give the money back. An administrator's own order has no money to give."""
+    give the money back. An administrator's own order has no money to give.
+    session: Stripe's, which has the email of a buyer with no account."""
     now = now or datetime.utcnow()
     kind = KINDS.get(purchase.kind)
+    if isinstance(session, dict):
+        email = ((session.get('customer_details') or {}).get('email') or session.get('customer_email') or '').strip().lower()
+        purchase.email = email[:120] or purchase.email
     found = details(purchase)
     try:
         answer, cost, error = _fetch(kind, found.get('ask') or {}) if kind else (None, 0, 'Not something this site sells.')
@@ -122,6 +128,35 @@ def deliver(purchase, now=None):
     purchase.details = json.dumps({**found, 'answer': answer, 'cost_cents': cost})
     purchase.status, purchase.done_at = 'delivered', now
     db.session.commit()
+    if purchase.user_id is None:
+        try:
+            send_link(purchase)
+        except Exception:
+            current_app.logger.exception(f'purchase {purchase.id}: the link to read it was not sent')
+    return purchase
+
+
+def send_link(purchase):
+    """Email a buyer with no account the way back to what they bought."""
+    from flask import url_for
+    from garagesystem.mail import send_email
+    if not purchase.email or not purchase.token:
+        return False
+    name = current_app.config.get('APP_NAME', 'Too Many Cars')
+    what = KINDS[purchase.kind].name
+    return send_email(purchase.email, f'{name}: your {what}', (
+        f'Thanks for buying a {what} for {about(purchase)}.\n\n'
+        f'Read it here:\n{url_for("quick.bought", token=purchase.token, _external=True)}\n\n'
+        'Keep this email: the link is how you get back to it.\n'
+    ))
+
+
+def claim(purchase, user, garage_id):
+    """Put a purchase made with no account into this person's, so it is on
+    their Account page. Does nothing to one that already has an owner."""
+    if purchase.user_id is None:
+        purchase.user_id, purchase.garage_id = user.id, garage_id
+        db.session.commit()
     return purchase
 
 

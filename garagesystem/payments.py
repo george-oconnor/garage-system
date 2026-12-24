@@ -266,7 +266,7 @@ def settle(purchase, session, now=None):
         return purchase
     from garagesystem import quick
     if purchase.kind in quick.KINDS:
-        quick.deliver(purchase, now)                # not about a car in a garage at all
+        quick.deliver(purchase, now, session)             # not about a car in a garage at all
     elif purchase.car_id is None and purchase.registration:
         from garagesystem import checks
         checks.paid(purchase, session, now)         # a car in nobody's garage yet

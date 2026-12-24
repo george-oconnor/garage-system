@@ -4,7 +4,7 @@
 {% block content %}
 <div class="cp">
     <section class="cp-band">
-        <a class="cp-back" href="{{ url_for('users.account') }}"><i class="bi bi-arrow-left me-1"></i>Account</a>
+        {% if current_user.is_authenticated %}<a class="cp-back" href="{{ url_for('users.account') }}"><i class="bi bi-arrow-left me-1"></i>Account</a>{% endif %}
         <h1>Valuation</h1>
         <p class="cp-band-sub">{{ ask.desc }}</p>
     </section>

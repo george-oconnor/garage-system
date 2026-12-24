@@ -1,6 +1,7 @@
 {% extends "layout.html" %}
-{# The VIN Decoder's page. A visitor sees what it is and types a VIN, which
-   leads to an account and back here; someone logged in orders it here. #}
+{# The VIN Decoder's page. A visitor sees what it is and types a VIN; the
+   page then becomes the order, as it is from the start for someone logged
+   in. No account is needed to buy or to read it. #}
 {% set euros = '€%.2f' | format(price / 100) %}
 {% block head %}
 {% include 'cars/_head.html' %}
@@ -22,7 +23,7 @@
 
 {% block page_width %}container-lg{% endblock %}
 {% block hero %}
-{% if not current_user.is_authenticated %}
+{% if not ordering %}
 <section class="tmc-hero">
     <div class="container-lg px-3">
         <div class="row align-items-center g-5">
@@ -31,8 +32,7 @@
                 <p class="tmc-hero-lead">Type a car's 17-character VIN and get its make, model, version, engine, paint and
                     more for {{ euros }}. Works for imports and cars with no Irish plate.</p>
                 {% if problem %}<div class="alert alert-warning py-2">{{ problem }}</div>{% endif %}
-                <form method="POST" class="d-flex flex-wrap gap-2">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <form method="GET" class="d-flex flex-wrap gap-2">
                     <input class="form-control form-control-lg qk-vin" name="vin" value="{{ vin }}" placeholder="17-character VIN" aria-label="VIN"
                            required minlength="17" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false">
                     <button type="submit" class="btn btn-primary btn-lg px-4">Decode this VIN</button>
@@ -53,8 +53,8 @@
 {% endblock hero %}
 
 {% block content %}
-{% if current_user.is_authenticated %}
-<div class="cp cp-narrow">
+{% if ordering %}
+<div class="cp cp-narrow{% if not current_user.is_authenticated %} mb-5{% endif %}">
     <section class="cp-band">
         <h1>VIN Decoder</h1>
         <p class="cp-band-sub">Make, model, version, engine, paint and more, from a car's 17-character VIN.</p>
@@ -70,7 +70,8 @@
         </form>
     </div>
 </div>
-{% else %}
+{% endif %}
+{% if not current_user.is_authenticated %}
 <section class="tmc-section">
     <h2 class="tmc-h2">What a VIN tells you</h2>
     <div class="row g-4">

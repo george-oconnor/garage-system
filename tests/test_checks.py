@@ -315,7 +315,7 @@ def test_everything_sold_is_on_one_page(app, anon, world, member):
     for title, price in (('Dealer Service History', '€5.99'), ("Manufacturer&#39;s Service Schedule", '€4.99'), ('Factory Build Sheet', '€4.99')):
         assert f'<h3>{title}</h3><strong>{price}</strong>' in page, title
     assert 'Create a free garage' in page
-    # ...and the two for a car with no plate to go by, bought with an account
+    # ...and the two for a car with no plate to go by
     assert '<h3>VIN decoder</h3><strong>€1.99</strong>' in page and '<a href="/vin" class="btn btn-primary">Decode a VIN</a>' in page
     assert '<h3>Valuation by make and model</h3><strong>€2.99</strong>' in page and 'href="/valuation/by-model"' in page
     # Search engines are told, and the footer and the front page lead here

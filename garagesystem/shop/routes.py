@@ -384,7 +384,7 @@ def garage_services():
 
 def account_services():
     """What is sold about a car that isn't in a garage and has no Irish
-    plate to go by (quick.py): bought with an account, from its own page."""
+    plate to go by (quick.py): bought from its own page, account or not."""
     from garagesystem import quick
     member = current_user.is_authenticated
     if not (quick.open_to(current_user) if member else quick.on_sale()):
