@@ -1,12 +1,12 @@
 """Where a card payment comes back to: the customer's browser after paying,
 and Stripe's own calls. The work is in garagesystem/payments.py."""
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
-from flask_login import login_required
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
 
-from garagesystem import csrf, db, limiter, payments
+from garagesystem import csrf, db, limiter, memberships, payments, tiers
 from garagesystem.cars import reports
 from garagesystem.models import Car, Purchase
-from garagesystem.tenancy import garage_id
+from garagesystem.tenancy import current_garage, garage_id
 
 shop = Blueprint('shop', __name__)
 
@@ -50,6 +50,79 @@ def purchase_return(purchase_id):
         if car is not None and kind is not None:
             return redirect(url_for('cars.order_report', car_id=car.id, kind=kind.key))
     return redirect(back)
+
+
+# ── Memberships ─────────────────────────────────────────────
+
+@shop.route('/membership/start', methods=['POST'])
+@login_required
+@limiter.limit('20 per hour')
+def membership_start():
+    """A button on the pricing page: off to Stripe to pay for a tier. A
+    garage that already has a membership goes to Stripe's manage pages
+    instead, where a change of plan is charged or credited for the difference."""
+    tier = tiers.TIERS.get(request.form.get('tier'))
+    interval = request.form.get('interval')
+    if not memberships.open_to(current_user) or tier is None or not tier.month_cents or interval not in memberships.INTERVALS:
+        abort(404)
+    garage = current_garage()
+    try:
+        if memberships.has_membership(garage):
+            return redirect(memberships.portal(garage, url_for('shop.membership_back', _external=True)), code=303)
+        return redirect(memberships.start(
+            garage, current_user, tier, interval,
+            return_url=url_for('shop.membership_return', _external=True),
+            cancel_url=url_for('main.pricing', _external=True)), code=303)
+    except payments.PaymentError as e:
+        current_app.logger.error(f'membership for garage {garage.id}: {e}')
+        flash("Card payment isn't working just now. Nothing was charged.", 'danger')
+        return redirect(url_for('main.pricing'))
+
+
+@shop.route('/membership/return')
+@login_required
+def membership_return():
+    """Back from paying. Asks Stripe what the payment page made rather than
+    believing the address."""
+    garage = current_garage()
+    try:
+        joined = memberships.finish(garage, request.args.get('session_id', ''))
+    except payments.PaymentError as e:
+        current_app.logger.warning(f'membership return for garage {garage.id}: {e}')
+        joined = memberships.has_membership(garage)
+    if joined:
+        flash(f"You're on {tiers.of(garage).name}.", 'success')
+    else:
+        flash('No payment was taken.', 'info')
+    return redirect(url_for('users.account') if joined else url_for('main.pricing'))
+
+
+@shop.route('/membership/manage', methods=['POST'])
+@login_required
+@limiter.limit('30 per hour')
+def membership_manage():
+    """Stripe's own pages: change plan, change card, invoices, cancel."""
+    garage = current_garage()
+    if not memberships.has_membership(garage):
+        abort(404)
+    try:
+        return redirect(memberships.portal(garage, url_for('shop.membership_back', _external=True)), code=303)
+    except payments.PaymentError as e:
+        current_app.logger.error(f'membership portal for garage {garage.id}: {e}')
+        flash("That isn't working just now. Try again in a minute.", 'danger')
+        return redirect(url_for('users.account'))
+
+
+@shop.route('/membership/back')
+@login_required
+def membership_back():
+    """Back from Stripe's manage pages: pick up whatever they changed."""
+    garage = current_garage()
+    try:
+        memberships.sync(garage)
+    except payments.PaymentError as e:
+        current_app.logger.warning(f'membership sync for garage {garage.id}: {e}')
+    return redirect(url_for('users.account'))
 
 
 @shop.route('/stripe/webhook', methods=['POST'])

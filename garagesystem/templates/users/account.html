@@ -11,8 +11,21 @@
             <dl class="row mb-0">
                 <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ current_user.email }} <span class="text-muted small">(you log in with this)</span></dd>
                 <dt class="col-sm-4">Garage</dt><dd class="col-sm-8">{{ garage.name }}</dd>
-                {% if pricing_open() %}
-                <dt class="col-sm-4">Plan</dt><dd class="col-sm-8">{{ plan.name }} <a class="ms-2" href="{{ url_for('main.pricing') }}">See the plans</a></dd>
+                {% if pricing_open() or membership %}
+                <dt class="col-sm-4">Plan</dt>
+                <dd class="col-sm-8">
+                    {% if membership %}
+                    {{ plan.name }} · €{{ '%.2f' | format(membership.cents / 100) }} {{ membership.per }}
+                    {% if membership.late %}<span class="badge text-bg-warning ms-1">Payment failed</span>{% endif %}
+                    {% if membership.on %}<div class="text-muted small">{{ 'Ends' if membership.ending else 'Renews' }} {{ membership.on.strftime('%d %B %Y') }}</div>{% endif %}
+                    <form method="POST" action="{{ url_for('shop.membership_manage') }}" class="mt-2">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm btn-outline-primary">Manage membership</button>
+                    </form>
+                    {% else %}
+                    {{ plan.name }} <a class="ms-2" href="{{ url_for('main.pricing') }}">See the plans</a>
+                    {% endif %}
+                </dd>
                 {% endif %}
                 <dt class="col-sm-4">Member since</dt><dd class="col-sm-8">{{ current_user.date_added.strftime('%d %B %Y') }}</dd>
             </dl>

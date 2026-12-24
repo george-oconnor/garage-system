@@ -26,8 +26,23 @@
                     {% if not current_user.is_authenticated %}
                     <a class="btn btn-primary w-100" href="{{ url_for('main.index') }}">Look up my car</a>
                     {% endif %}
+                {% elif can_buy and member %}
+                    {# Already paying: Stripe's own pages change the plan and settle the difference. #}
+                    <form method="POST" action="{{ url_for('shop.membership_manage') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-outline-primary w-100">{{ 'Manage membership' if mine == t.key else 'Change to ' ~ t.name }}</button>
+                    </form>
+                {% elif can_buy %}
+                    <form method="POST" action="{{ url_for('shop.membership_start') }}" class="d-grid gap-2">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="tier" value="{{ t.key }}">
+                        <button type="submit" name="interval" value="year" class="btn btn-primary">{{ euro(t.year_cents) }} a year</button>
+                        <button type="submit" name="interval" value="month" class="btn btn-outline-primary">{{ euro(t.month_cents) }} a month</button>
+                    </form>
+                {% elif on_sale and not current_user.is_authenticated %}
+                    <a class="btn btn-outline-primary w-100" href="{{ url_for('users.register') }}">Create a free account first</a>
                 {% elif mine != t.key %}
-                    <button type="button" class="btn btn-outline-primary w-100" disabled>{{ 'Choose ' ~ t.name if can_buy else 'Opening soon' }}</button>
+                    <button type="button" class="btn btn-outline-primary w-100" disabled>Opening soon</button>
                 {% endif %}
             </div>
         </div>

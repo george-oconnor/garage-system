@@ -28,7 +28,8 @@ who is the data controller. For anything about your data, email
         the front page before you have an account, we also keep a scrambled form of your IP address
         with that record for a few days, to limit how many lookups one visitor can make.</li>
     <li><strong>Purchases:</strong> if you buy a report, we record what you bought, for which car, what
-        you paid and when. We never see or store your card details.</li>
+        you paid and when. If you take a membership, we record which plan, when it renews and Stripe's
+        reference for it. We never see or store your card details.</li>
     <li><strong>Technical records:</strong> your IP address and browser details appear in our server logs
         and are used to limit repeated login and sign-up attempts.</li>
 </ul>
@@ -57,8 +58,9 @@ can work:</p>
     {% if legal.hosting %}<li><strong>{{ legal.hosting }}</strong> hosts the server the site and its database run on.</li>{% endif %}
     <li><strong>{{ legal.lookup_provider }}</strong> receives a registration number when you use the
         automatic lookup. It isn't told who you are.</li>
-    {% if legal.payments %}<li><strong>Stripe</strong> takes card payments. When you buy a report it receives your email
-        address, what you are buying and the card details you give it, and it sends your receipt.</li>{% endif %}
+    {% if legal.payments %}<li><strong>Stripe</strong> takes card payments. When you buy a report or a membership it receives
+        your name and email address, what you are buying and the card details you give it, and it sends
+        your receipts.</li>{% endif %}
     <li><strong>{{ legal.email_provider }}</strong> delivers our emails, so it sees your email address
         and the message.</li>
     {% if legal.sentry %}<li><strong>Sentry</strong> receives error reports when something breaks. A report can

@@ -183,11 +183,13 @@ def pricing():
     from garagesystem.tenancy import current_garage
     if not tiers.pricing_open():
         abort(404)
+    from garagesystem import memberships
     garage = current_garage() if current_user.is_authenticated else None
     sold = [(reports.KINDS[kind], cents) for kind, cents in reports.PRICE_CENTS.items()]
     return render_template(
         'pricing.html', title='Pricing', tiers=[tiers.TIERS[k] for k in tiers.ORDER],
-        mine=tiers.of(garage).key if garage is not None else None, can_buy=tiers.can_buy(), reports=sold)
+        mine=tiers.of(garage).key if garage is not None else None, can_buy=tiers.can_buy(), reports=sold,
+        member=memberships.has_membership(garage), on_sale=memberships.state() == 'open')
 
 
 @main.route('/settings/tier/<int:garage_id>', methods=['POST'])

@@ -108,6 +108,15 @@ class Garage(db.Model):
     name = db.Column(db.String(100), nullable=False)
     # 'free', 'few' or 'many': see garagesystem/tiers.py
     tier = db.Column(db.String(10), nullable=False, default='free', server_default='free')
+    # A paid membership, as Stripe has it (garagesystem/memberships.py). All
+    # blank for a free garage, and for one put on a tier by hand.
+    stripe_customer_id = db.Column(db.String(64), nullable=True, index=True)
+    stripe_subscription_id = db.Column(db.String(64), nullable=True, index=True)
+    stripe_live = db.Column(db.Boolean, nullable=True)              # False: made with Stripe's test keys
+    sub_status = db.Column(db.String(20), nullable=True)            # Stripe's word: active, past_due, ...
+    sub_interval = db.Column(db.String(5), nullable=True)           # 'month' or 'year'
+    sub_renews_at = db.Column(db.DateTime, nullable=True)           # end of the period paid for
+    sub_ending = db.Column(db.Boolean, nullable=True)               # cancelled: stops at sub_renews_at
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     members = db.relationship(

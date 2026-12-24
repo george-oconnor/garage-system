@@ -19,7 +19,7 @@ from sqlalchemy import func
 from garagesystem import db
 from garagesystem.models import Car, CarReport, Garage, GarageMember, Purchase, ReminderSent, ServiceEvent, User, VehicleLookup
 
-EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
+EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'MEMBERSHIPS_OPEN', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
             'CAR_REPORTS_DAILY_CAP_EUR', 'REMINDER_EMAILS', 'VEHICLE_LOOKUP_USERNAME', 'VEHICLEDATAGLOBAL_API_KEY',
             'VEHICLEDATAGLOBAL_ENDPOINT', 'VEHICLEDATAGLOBAL_PACKAGE')
 # Never shown or changed on the Admin page, but picked up from the file
@@ -107,6 +107,7 @@ def from_form(form):
         'TIERS_ENFORCED': form.get('tiers_enforced') == 'on',
         'CAR_REPORTS_ENABLED': form.get('car_reports_enabled') == 'on',
         'REPORT_SALES_OPEN': form.get('report_sales_open') == 'on',
+        'MEMBERSHIPS_OPEN': form.get('memberships_open') == 'on',
         'REMINDER_EMAILS': form.get('reminder_emails') == 'on',
         'VEHICLE_LOOKUP_PROVIDER': provider if provider in dict(PROVIDERS) else cfg.get('VEHICLE_LOOKUP_PROVIDER'),
         'VEHICLE_LOOKUPS_PER_MONTH': number('lookups_per_month', 'Lookups per account', int, 1000),
@@ -218,12 +219,14 @@ def overview(now=None):
                'car': db.session.get(Car, r.car_id), 'who': db.session.get(User, r.user_id) if r.user_id else None}
               for r in CarReport.query.order_by(CarReport.date_added.desc()).limit(8)]
 
-    from garagesystem import payments
+    from garagesystem import memberships, payments
     sold = Purchase.query.filter(Purchase.status == 'delivered', Purchase.live.is_(True))
     takings = lambda *where: db.session.query(func.coalesce(func.sum(Purchase.amount_cents), 0)).filter(
         Purchase.status == 'delivered', Purchase.live.is_(True), *where).scalar() or 0
     return {
         'now': now,
+        'members': {'state': memberships.state(),
+                    'paying': count(Garage, Garage.stripe_subscription_id.isnot(None), Garage.stripe_live.is_(True))},
         'sales': {'state': payments.state(), 'webhook': bool((cfg.get('STRIPE_WEBHOOK_SECRET') or '').strip()),
                   'month': takings(Purchase.date_added >= month), 'ever': takings(),
                   'count': sold.filter(Purchase.date_added >= month).count(),

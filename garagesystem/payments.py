@@ -42,8 +42,9 @@ WEBHOOK_TOLERANCE = 300
 
 class PaymentError(Exception):
     """Stripe refused or could not be reached. The message is for the log;
-    param is the request parameter Stripe objected to, if it named one."""
-    param = None
+    param is the request parameter Stripe objected to, if it named one, and
+    status the HTTP status of its answer."""
+    param = status = None
 
 
 # ── Whether cards can be taken ──────────────────────────────
@@ -84,7 +85,9 @@ def state():
 def _stripe(method, path, data=None, idempotency_key=None):
     headers = {'Idempotency-Key': idempotency_key} if idempotency_key else {}
     try:
-        response = requests.request(method, f'{API}{path}', data=data, auth=(_key(), ''), headers=headers, timeout=20)
+        asking = method == 'GET'
+        response = requests.request(method, f'{API}{path}', params=data if asking else None,
+                                    data=None if asking else data, auth=(_key(), ''), headers=headers, timeout=20)
         answer = response.json()
     except (requests.RequestException, ValueError) as e:
         raise PaymentError(f'Stripe could not be reached: {type(e).__name__}')
@@ -92,7 +95,7 @@ def _stripe(method, path, data=None, idempotency_key=None):
         error = answer.get('error', {}) if isinstance(answer, dict) else {}
         refusal = PaymentError(f"Stripe said no ({response.status_code}): {error.get('code') or error.get('type')}: "
                                f"{str(error.get('message') or '')[:300]}")
-        refusal.param = error.get('param')
+        refusal.param, refusal.status = error.get('param'), response.status_code
         raise refusal
     return answer
 
@@ -127,23 +130,28 @@ def checkout(purchase, kind, car, user, return_url, cancel_url):
         'custom_text[submit][message]': "Your report is delivered as soon as you pay, so it can't be cancelled afterwards. "
                                         "If we can't fetch it, you are refunded automatically.",
     }
-    # An ordinary payment, with this site as the seller. A Stripe account can
-    # have "Managed Payments" on by default, where Stripe becomes the seller,
-    # adds VAT and takes a further 3.5%: not what these prices were set for,
-    # and it refuses the receipt and the note above. An account that has never
-    # heard of the setting refuses the parameter instead, so then go without.
-    key = f'purchase-{purchase.id}-{purchase.live}'
+    session = open_page(data, key=f'purchase-{purchase.id}-{purchase.live}')
+    purchase.stripe_session_id = session['id']
+    db.session.commit()
+    return session['url']
+
+
+def open_page(data, key=None):
+    """Ask Stripe for a Checkout page and return its session. An ordinary
+    payment, with this site as the seller: a Stripe account can have "Managed
+    Payments" on by default, where Stripe becomes the seller, adds VAT and
+    takes a further 3.5%. That is not what these prices were set for, and it
+    refuses the receipt and the note by the pay button. An account that has
+    never heard of the setting refuses the parameter instead, so go without."""
     try:
         session = _stripe('POST', '/checkout/sessions', {**data, 'managed_payments[enabled]': 'false'}, idempotency_key=key)
     except PaymentError as e:
         if not str(e.param or '').startswith('managed_payments'):
             raise
-        session = _stripe('POST', '/checkout/sessions', data, idempotency_key=key + '-plain')
+        session = _stripe('POST', '/checkout/sessions', data, idempotency_key=key + '-plain' if key else None)
     if not session.get('url') or not session.get('id'):
         raise PaymentError('Stripe opened no payment page')
-    purchase.stripe_session_id = session['id']
-    db.session.commit()
-    return session['url']
+    return session
 
 
 def read_session(purchase):
@@ -287,6 +295,9 @@ def handle_event(event):
     didn't start are ignored."""
     kind = event.get('type')
     thing = (event.get('data') or {}).get('object') or {}
+    if str(kind).startswith('customer.subscription.') or thing.get('mode') == 'subscription':
+        from garagesystem import memberships
+        return memberships.handle_event(event)
     if kind in ('checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired'):
         purchase = Purchase.query.filter_by(stripe_session_id=thing.get('id')).first() if thing.get('id') else None
         if purchase is not None and purchase.live == bool(event.get('livemode')):
