@@ -130,7 +130,10 @@ def test_reports_need_what_they_are_asked_by(admin, car, api):
     MileageLog.query.delete()
     _db.session.commit()
     assert 'needs the car&#39;s VIN' in admin.get(f'/cars/{car.id}/reports/order/schedule').get_data(as_text=True)
-    assert 'needs a mileage reading' in admin.get(f'/cars/{car.id}/reports/order/valuation').get_data(as_text=True)
+    # A missing mileage is asked for there and then, and brings them back to the order page
+    page = admin.get(f'/cars/{car.id}/reports/order/valuation').get_data(as_text=True)
+    assert 'mileage today' in page and f'action="/cars/{car.id}/mileage/add"' in page and 'Get it for' not in page
+    assert f'name="next" value="/cars/{car.id}/reports/order/valuation"' in page
     admin.post(f'/cars/{car.id}/reports/order/schedule')
     assert api['calls'] == [] and CarReport.query.count() == 0
 

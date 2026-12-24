@@ -98,6 +98,20 @@
         </div>
     </div>
 </section>
+<section class="tmc-section">
+    <div class="tmc-plain">
+        <div class="row g-4 align-items-center">
+            <div class="col-md-8">
+                <h2 class="tmc-h2 mb-2">Selling, or just curious? See what it's worth</h2>
+                <p>A car valuation by reg, from Brego market data: what yours is worth today at its mileage, to buy
+                    from a dealer and as a trade-in, for €{{ '%.2f' | format(valuation_price / 100) }}.</p>
+            </div>
+            <div class="col-md-4 text-md-end">
+                <a href="{{ url_for('shop.valuation') }}" class="btn btn-primary btn-lg px-4">Car valuation</a>
+            </div>
+        </div>
+    </div>
+</section>
 {% endif %}
 
 <section class="tmc-section">
