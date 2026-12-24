@@ -1,0 +1,64 @@
+{# The fields of the sign-up form, shared by /register and the page a front-page lookup leads to. #}
+{{ form.hidden_tag() }}
+<div class="row g-3 mb-3">
+    <div class="col-sm-6">
+        {{ form.first_name.label(class="form-label") }}
+        {{ form.first_name(class="form-control" + (" is-invalid" if form.first_name.errors else ""),
+           autofocus=(not with_car), autocomplete="given-name") }}
+        {% for error in form.first_name.errors %}
+            <div class="invalid-feedback">{{ error }}</div>
+        {% endfor %}
+    </div>
+    <div class="col-sm-6">
+        {{ form.last_name.label(class="form-label") }}
+        {{ form.last_name(class="form-control" + (" is-invalid" if form.last_name.errors else ""),
+           autocomplete="family-name") }}
+        {% for error in form.last_name.errors %}
+            <div class="invalid-feedback">{{ error }}</div>
+        {% endfor %}
+    </div>
+</div>
+<div class="mb-3">
+    {{ form.email.label(class="form-label") }}
+    {{ form.email(class="form-control" + (" is-invalid" if form.email.errors else ""),
+       type="email", autocomplete="username", inputmode="email") }}
+    {% for error in form.email.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+</div>
+<div class="mb-3">
+    {{ form.password.label(class="form-label") }}
+    {{ form.password(class="form-control" + (" is-invalid" if form.password.errors else ""), autocomplete="new-password") }}
+    {% for error in form.password.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+    <div class="form-text">At least 8 characters.</div>
+</div>
+<div class="mb-3">
+    {{ form.confirm_password.label(class="form-label") }}
+    {{ form.confirm_password(class="form-control" + (" is-invalid" if form.confirm_password.errors else ""), autocomplete="new-password") }}
+    {% for error in form.confirm_password.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+</div>
+{% if not first_account %}
+<div class="mb-3 form-check">
+    {{ form.accept_terms(class="form-check-input" + (" is-invalid" if form.accept_terms.errors else "")) }}
+    <label class="form-check-label" for="{{ form.accept_terms.id }}">
+        I agree to the <a href="{{ url_for('main.terms') }}" target="_blank">terms of use</a>
+        and <a href="{{ url_for('main.privacy') }}" target="_blank">privacy policy</a>
+    </label>
+    {% for error in form.accept_terms.errors %}
+        <div class="invalid-feedback">{{ error }}</div>
+    {% endfor %}
+</div>
+{% endif %}
+{% if turnstile_site_key %}
+<div class="cf-turnstile mb-3" data-sitekey="{{ turnstile_site_key }}"></div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+{% endif %}
+{% if with_car %}<input type="hidden" name="with_car" value="1">{% endif %}
+{{ form.submit(class="btn btn-primary w-100", value=submit_label or form.submit.label.text) }}
+{% if not first_account %}
+<p class="text-muted small mt-3 mb-0">We'll email you a link to confirm your address.</p>
+{% endif %}

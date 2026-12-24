@@ -1,6 +1,8 @@
+import re
 from datetime import date
-from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app, abort
+from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app, abort, session
 from flask_login import login_required, current_user
+from garagesystem import limiter
 from garagesystem.models import Car, ServiceEvent, Task
 from garagesystem.tenancy import cars_query, events_query, stock_query, tasks_query
 
@@ -12,8 +14,67 @@ def index():
     """The front door: the dashboard if you're logged in, the public page if not."""
     if current_user.is_authenticated:
         return home()
+    from garagesystem.cars.lookup import visitor_lookups_open
+    from garagesystem.users.utils import registration_open, turnstile_enabled
+    is_open = registration_open()
+    return render_template(
+        'landing.html', registration_open=is_open, plate_lookup=is_open and visitor_lookups_open(),
+        turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
+
+
+@main.route('/lookup', methods=['POST'])
+@limiter.limit('10 per hour; 30 per day')
+def visitor_lookup():
+    """The plate box on the front page: look the car up for someone with no
+    account yet, then show it beside the sign-up form (your_car below)."""
+    if current_user.is_authenticated:
+        return redirect(url_for('cars.add_car_step1'))
+    from garagesystem.cars.lookup import lookup_for_visitor, normalise_registration, visitor_lookups_open
+    from garagesystem.cars.utils import fetch_car_image
+    from garagesystem.users.utils import client_ip, registration_open, turnstile_passed
+    if not (registration_open() and visitor_lookups_open()):
+        return redirect(url_for('main.index'))
+    reg = normalise_registration(request.form.get('registration'))
+    if not re.fullmatch(r'[A-Z0-9]{3,12}', reg):
+        flash('Enter your registration, like 12-D-12345.', 'warning')
+        return redirect(url_for('main.index'))
+    if not turnstile_passed():
+        flash("We couldn't confirm you're not a robot. Please try again.", 'danger')
+        return redirect(url_for('main.index'))
+    data = lookup_for_visitor(reg, client_ip()).data
+    image = None
+    if data and data.get('make') and data.get('model'):
+        try:
+            image = fetch_car_image(data['make'], data['model'], data.get('year') or None)
+        except Exception:        # a picture is a nicety; never lose the lookup over it
+            image = None
+    session['visitor_car'] = {'registration': reg, 'image': image}
+    return redirect(url_for('main.your_car'))
+
+
+@main.route('/your-car')
+def your_car():
+    """What the front-page lookup found, with the rest held back until the
+    visitor has an account. Signing up from here puts the car in their garage."""
+    if current_user.is_authenticated:
+        return redirect(url_for('main.home'))
     from garagesystem.users.utils import registration_open
-    return render_template('landing.html', registration_open=registration_open())
+    if not session.get('visitor_car') or not registration_open():
+        return redirect(url_for('main.index'))
+    return your_car_page()
+
+
+def your_car_page(form=None):
+    """The page itself; the sign-up route renders it too, to show a mistake
+    in the form beside the car."""
+    from garagesystem.cars.lookup import visitor_teaser
+    from garagesystem.users.forms import RegisterForm
+    from garagesystem.users.utils import turnstile_enabled
+    looked_up = session['visitor_car']
+    return render_template(
+        'your_car.html', title='Your Car', car=visitor_teaser(looked_up['registration']), image=looked_up.get('image'),
+        form=form or RegisterForm(), today=date.today(),
+        turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
 
 
 @main.route('/home')

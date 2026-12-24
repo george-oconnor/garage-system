@@ -20,7 +20,7 @@ def _head(html):
 
 def test_front_page_has_what_a_search_result_needs(anon):
     head = _head(anon.get('/').get_data(as_text=True))
-    assert '<title>Too Many Cars: track NCT, tax, insurance and servicing for every car</title>' in head
+    assert '<title>Too Many Cars: look up your car and track its NCT, tax and servicing</title>' in head
     assert '<link rel="canonical" href="https://cars.example/">' in head
     assert head.count('name="description"') == 1 and head.count('property="og:title"') == 1
     assert 'property="og:image" content="https://cars.example/static/share.png"' in head

@@ -92,6 +92,9 @@ class Config:
     # Paid lookups each account may make in any 30 days (administrators aren't
     # limited), and how long a result is reused for the same registration.
     VEHICLE_LOOKUPS_PER_MONTH = int(_config.get('VEHICLE_LOOKUPS_PER_MONTH', 3))
+    # Paid lookups the site makes in a day for visitors using the plate box
+    # on the home page, before they have an account. 0 takes the box away.
+    VISITOR_LOOKUPS_PER_DAY = int(_config.get('VISITOR_LOOKUPS_PER_DAY', 50))
     # Nightly emails about what's newly due. Links in them point at SITE_URL,
     # or https://CANONICAL_HOST when that is blank.
     # The content of Google Search Console's "HTML tag" verification meta tag.

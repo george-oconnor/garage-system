@@ -1,0 +1,45 @@
+{% extends "layout.html" %}
+{% block page_width %}container-lg{% endblock %}
+{% block content %}
+{% set name = ((car.year ~ ' ') if car.year else '') ~ car.make ~ ' ' ~ car.model %}
+<div class="row g-4 justify-content-center mt-2 mb-5">
+    <div class="col-lg-6">
+        <div class="tmc-found">
+            {% if image %}<img src="{{ image }}" alt="">{% endif %}
+            <div class="tmc-found-body">
+                <span class="tmc-plate tmc-plate-small"><span class="tmc-plate-eu" aria-hidden="true">IRL</span><span class="tmc-plate-text">{{ car.registration | format_reg }}</span></span>
+                {% if car.found %}
+                <h1>{{ name }}</h1>
+                <ul class="tmc-facts">
+                    {% if car.county %}<li><span>First registered</span><strong>{{ car.county }}</strong></li>{% endif %}
+                    {% if car.nct_due %}
+                    <li><span>{{ 'NCT was due' if car.nct_due < today else 'NCT due' }}</span><strong>{{ car.nct_due.strftime('%B %Y') }}</strong></li>
+                    {% endif %}
+                    {% for label in ('Colour', 'Engine and fuel', 'NCT date, with a reminder', 'Motor tax estimate') %}
+                    <li class="locked"><span>{{ label }}</span><strong><i class="bi bi-lock-fill"></i></strong></li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <h1>{% if car.year %}{{ car.year }}{% if car.county %}, {{ car.county }}{% endif %}{% else %}Your Car{% endif %}</h1>
+                <p class="text-muted mb-0">We couldn't look this one up just now. Create an account and add it from your garage.</p>
+                {% endif %}
+            </div>
+        </div>
+        <p class="mt-3 mb-0"><a href="{{ url_for('main.index') }}"><i class="bi bi-arrow-left me-1"></i>Look up a different car</a></p>
+    </div>
+    <div class="col-lg-5">
+        <div class="tmc-found tmc-found-body">
+            <h2 class="tmc-h2 mb-3">{{ 'Add It To Your Garage' if car.found else 'Create Your Garage' }}</h2>
+            <form method="POST" action="{{ url_for('users.register') }}">
+                {% set with_car = true %}
+                {% set first_account = false %}
+                {% set submit_label = 'Create free account' %}
+                {% include 'users/_register_fields.html' %}
+            </form>
+        </div>
+        <p class="text-center text-muted small mt-3">
+            Already have an account? <a href="{{ url_for('users.login') }}">Login</a>
+        </p>
+    </div>
+</div>
+{% endblock content %}

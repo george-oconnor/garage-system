@@ -8,7 +8,15 @@ Site administrators aren't limited.
 Every call is recorded in vehicle_lookup. A registration that was looked up
 successfully in the last VEHICLE_LOOKUP_CACHE_DAYS is answered from that
 record instead: no call, no charge to us, and nothing off the allowance.
+
+The home page lets a visitor look their car up before they have an account
+(lookup_for_visitor). That is paid for by the site to get people in the door,
+so it has its own limits: VISITOR_PER_DAY for one visitor, and
+VISITOR_LOOKUPS_PER_DAY for the whole site (0 switches it off). The car they
+looked up is put in their garage when they sign up (add_visitor_car).
 """
+import hashlib
+import hmac
 import json
 from collections import namedtuple
 from datetime import datetime, timedelta
@@ -20,6 +28,8 @@ from garagesystem.cars.utils import lookup_vehicle_api
 from garagesystem.models import VehicleLookup
 
 ALLOWANCE_DAYS = 30
+# Paid lookups one visitor without an account may make in a day.
+VISITOR_PER_DAY = 2
 
 # data: the provider's details as a dict, or None. error: a message for the
 # person, or ''. raw: the provider's response text. source: 'provider',
@@ -57,8 +67,8 @@ def lookups_remaining(user, now=None):
     return max(0, monthly_allowance() - used)
 
 
-def _cached(registration, now):
-    days = int(current_app.config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180))
+def _cached(registration, now, at_least_days=0):
+    days = max(int(current_app.config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180)), at_least_days)
     return (VehicleLookup.query
             .filter(VehicleLookup.registration == registration, VehicleLookup.success.is_(True),
                     # Another provider's answer has different gaps (no colour, say)
@@ -104,3 +114,126 @@ def lookup_vehicle(registration, user, garage_id, now=None):
         # Provider messages talk about API keys and Settings; not for the public.
         error = NOT_FOUND_MESSAGE
     return LookupResult(data, error or '', raw, 'provider')
+
+
+# ── Visitors, before they have an account ───────────────────
+
+def visitor_daily_cap():
+    """Paid lookups the site will make for visitors in a day; 0 is off."""
+    return max(int(current_app.config.get('VISITOR_LOOKUPS_PER_DAY', 0) or 0), 0)
+
+
+def visitor_lookups_open():
+    return provider_configured() and visitor_daily_cap() > 0
+
+
+def visitor_key(ip):
+    """A visitor's address, scrambled with the site's secret so the record
+    can count their lookups without holding the address itself."""
+    secret = str(current_app.config.get('SECRET_KEY') or '').encode()
+    return hmac.new(secret, (ip or 'unknown').encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def visitor_lookups_today(now=None):
+    since = (now or datetime.utcnow()) - timedelta(days=1)
+    return VehicleLookup.query.filter(
+        VehicleLookup.visitor_key.isnot(None), VehicleLookup.charged.is_(True), VehicleLookup.date_added >= since,
+    ).count()
+
+
+def lookup_for_visitor(registration, ip, now=None):
+    """Look a registration up for someone with no account. From the cache if
+    possible; otherwise a paid call, while this visitor and the site are both
+    within the day's limits. source is 'limit' when either has run out."""
+    now = now or datetime.utcnow()
+    reg = normalise_registration(registration)
+    if not reg or not visitor_lookups_open():
+        return LookupResult(None, '', None, 'off')
+
+    hit = _cached(reg, now)
+    if hit:
+        return LookupResult(json.loads(hit.data_json), '', hit.raw_response, 'cache')
+
+    key = visitor_key(ip)
+    since = now - timedelta(days=1)
+    mine = VehicleLookup.query.filter(
+        VehicleLookup.visitor_key == key, VehicleLookup.charged.is_(True), VehicleLookup.date_added >= since,
+    ).count()
+    if mine >= VISITOR_PER_DAY or visitor_lookups_today(now) >= visitor_daily_cap():
+        return LookupResult(None, '', None, 'limit')
+
+    data, error, raw = lookup_vehicle_api(reg)
+    answered = raw is not None and not (error or '').startswith('API returned HTTP')
+    db.session.add(VehicleLookup(
+        user_id=None, garage_id=None, visitor_key=key, registration=reg,
+        provider=current_app.config.get('VEHICLE_LOOKUP_PROVIDER') or 'regcheck',
+        success=bool(data), charged=answered,
+        data_json=json.dumps(data) if data else None, raw_response=raw if data else None,
+        date_added=now,
+    ))
+    db.session.commit()
+    return LookupResult(data, '' if data else NOT_FOUND_MESSAGE, raw, 'provider')
+
+
+def visitor_teaser(registration, now=None):
+    """What a visitor is shown about the car they looked up: enough to see
+    it's theirs, with the rest kept for when they have an account. Owner
+    count, import status and the VIN never appear here. Reads their lookup
+    back from the record, for at least a day however short the cache is."""
+    from garagesystem.cars.facts import _date
+    from garagesystem.cars.utils import parse_irish_plate
+
+    reg = normalise_registration(registration)
+    plate = parse_irish_plate(reg)
+    teaser = {
+        'registration': reg, 'found': False, 'make': '', 'model': '', 'nct_due': None,
+        'year': plate.get('year') if plate.get('parsed') else None,
+        'county': plate.get('county') if plate.get('parsed') and not str(plate.get('county')).startswith('Unknown') else '',
+    }
+    hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
+    if hit:
+        data = json.loads(hit.data_json)
+        try:
+            year = int(data.get('year') or 0) or teaser['year']
+        except (TypeError, ValueError):
+            year = teaser['year']
+        teaser.update(found=True, make=data.get('make') or '', model=data.get('model') or '', year=year,
+                      nct_due=_date(data.get('nct_due_date')))
+    return teaser
+
+
+def add_visitor_car(user, garage_id, registration, image_url=None, now=None):
+    """Put the car a visitor looked up on the home page into the garage of
+    the account they have just created, and make that lookup theirs (it is
+    the first one off their allowance). Returns the car, or None when there
+    is no lookup to build it from. The caller commits."""
+    from garagesystem.cars.routes import SERVICE_DEFAULT_KM, SERVICE_DEFAULT_MONTHS
+    from garagesystem.cars.utils import normalize_fuel_type, normalize_transmission
+    from garagesystem.models import Car, MaintenanceSchedule
+
+    reg = normalise_registration(registration)
+    hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
+    if not hit:
+        return None
+    data = json.loads(hit.data_json)
+    if not (data.get('make') and data.get('model')):
+        return None
+    try:
+        year = int(data.get('year')) if data.get('year') else None
+    except (TypeError, ValueError):
+        year = None
+    car = Car(
+        garage_id=garage_id, registration=reg, make=data['make'].strip(), model=data['model'].strip(),
+        variant=(data.get('variant') or '').strip() or None, year=year, color=data.get('colour') or None,
+        vin=(data.get('vin') or '').upper().strip() or None, engine_size=data.get('engine_size') or None,
+        fuel_type=normalize_fuel_type(data.get('fuel_type', '')) or None,
+        transmission=normalize_transmission(data.get('transmission', '')) or None,
+        lookup_data=hit.raw_response or None, image_url=image_url or None,
+    )
+    db.session.add(car)
+    db.session.flush()
+    db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
+                                       interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
+    if hit.user_id is None and hit.visitor_key:
+        hit.user_id, hit.garage_id = user.id, garage_id
+    return car
