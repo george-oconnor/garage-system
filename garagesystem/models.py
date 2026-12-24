@@ -198,6 +198,15 @@ class Car(db.Model):
         return sorted(self.mileage_logs, key=lambda l: l.date, reverse=True)
 
     @property
+    def records_start(self):
+        """The day the owner's own records begin: the day they bought the car,
+        else their first reading that didn't come off a test certificate.
+        Readings from before it belong to previous owners."""
+        if self.purchase_date:
+            return self.purchase_date
+        return min((l.date for l in self.mileage_logs if l.certificate_event_id is None), default=None)
+
+    @property
     def total_service_spend(self):
         return round(sum(e.total_cost for e in self.service_events), 2)
 
@@ -285,6 +294,13 @@ class MileageLog(db.Model):
         db.ForeignKey('fuel_log.id', ondelete='SET NULL'),
         nullable=True,
     )
+    # Set when the reading was taken off an uploaded test certificate (see cars/certs.py),
+    # which prints earlier tests' readings too.
+    certificate_event_id = db.Column(
+        db.Integer,
+        db.ForeignKey('service_event.id', ondelete='SET NULL'),
+        nullable=True,
+    )
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     def __repr__(self):
@@ -310,6 +326,9 @@ class ServiceEvent(db.Model):
     # NCT-specific fields (only meaningful when event_type == 'NCT')
     nct_result = db.Column(db.String(10), nullable=True)          # 'Pass' or 'Fail'
     nct_cert_filename = db.Column(db.String(200), nullable=True)  # uploaded PDF filename
+    # The certificate itself (PDF or photo) where it is a separate document: the commercial
+    # test hands over a pass statement on the day and posts the certificate days later.
+    certificate_filename = db.Column(db.String(200), nullable=True)
     # Manual override for the next NCT due date (Pass results only) — takes
     # priority over the estimate derived from Irish NCT interval rules.
     nct_next_due = db.Column(db.Date, nullable=True)

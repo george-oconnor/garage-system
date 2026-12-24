@@ -52,7 +52,10 @@ def _tile(label, big, sub='', tone='none', pct=None, href=None, link=None, price
             'price': price}
 
 
-def _test(insights, facts, today):
+def _test(insights, facts, today, certificate_href=None):
+    """`certificate_href` is where to add the certificate when the latest passed
+    commercial test has only its pass statement on file."""
+    ask = {'href': certificate_href, 'link': 'Add the certificate'} if certificate_href else {}
     goods = 'GOODS' in (facts.get('tax_basis') or '').upper()
     label = 'Commercial test' if goods else 'NCT'
     nct = insights.get('nct')
@@ -66,7 +69,7 @@ def _test(insights, facts, today):
     days = (due - today).days
     pct = _pct(days, (due - basis).days if basis else 365)
     if basis and days >= 0 and 0 <= (today - basis).days <= 14:
-        return _tile(label, 'Passed', f'{_ago((today - basis).days)} · next by {_day(due)}', 'ok', pct)
+        return _tile(label, 'Passed', f'{_ago((today - basis).days)} · next by {_day(due)}', 'ok', pct, **ask)
     sub = ('Was due ' if days < 0 else 'Due ') + _day(due)
     if nct.get('booked_date'):
         sub += f" · booked {nct['booked_date'].day} {nct['booked_date']:%b}"
@@ -74,7 +77,7 @@ def _test(insights, facts, today):
         sub += ' (estimated)'
     elif nct.get('from_lookup'):
         sub += ' · from the register'
-    return _tile(label, _left(days), sub, _tone(days), pct)
+    return _tile(label, _left(days), sub, _tone(days), pct, **ask)
 
 
 def _renewal(label, renewal, today, add_href, estimate=None, fallback=None, cost=None):
@@ -126,12 +129,14 @@ def _service(car, insights, today):
                  _pct(days, (item.interval_months or 12) * 30.44 if item is not None else 365))
 
 
-def status_tiles(car, insights, facts, add_event_href, tax_estimate=None, check_tax=None, today=None, tax_cost=None):
+def status_tiles(car, insights, facts, add_event_href, tax_estimate=None, check_tax=None, today=None, tax_cost=None,
+                 certificate_href=None):
     """`check_tax` is the tax expiry date a history check reported, if any,
-    and `tax_cost` what it said a year's tax costs."""
+    `tax_cost` what it said a year's tax costs, and `certificate_href` where to
+    add a commercial test certificate that hasn't been uploaded yet."""
     today = today or date.today()
     return [
-        _test(insights, facts, today),
+        _test(insights, facts, today, certificate_href),
         _renewal('Motor tax', insights.get('motor_tax'), today, add_event_href,
                  estimate=tax_estimate, fallback=(check_tax, 'from the history check'), cost=tax_cost),
         _service(car, insights, today),

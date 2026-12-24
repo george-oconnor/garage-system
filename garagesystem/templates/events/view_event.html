@@ -126,7 +126,7 @@
                             </td>
                         </tr>
                         <tr>
-                            <th class="ps-3 text-muted">Certificate</th>
+                            <th class="ps-3 text-muted">{{ 'Pass statement' if commercial and event.nct_result == 'Pass' else 'Test report' }}</th>
                             <td>
                                 {% if event.nct_cert_filename %}
                                     <a href="{{ url_for('events.view_nct_cert', event_id=event.id) }}"
@@ -138,6 +138,31 @@
                                 {% endif %}
                             </td>
                         </tr>
+                        {% if event.nct_result == 'Pass' %}
+                        <tr id="certificate"{% if wants_certificate %} class="table-warning"{% endif %}>
+                            <th class="ps-3 text-muted">Certificate</th>
+                            <td>
+                                {% if event.certificate_filename %}
+                                    <a href="{{ url_for('events.view_certificate', event_id=event.id) }}"
+                                       target="_blank" rel="noopener" class="text-decoration-none">
+                                        <i class="bi bi-file-earmark-check text-success me-1"></i>View
+                                    </a>
+                                {% elif wants_certificate %}
+                                    <strong>Not added yet</strong>
+                                {% endif %}
+                                <details class="mt-1"{% if wants_certificate %} open{% endif %}>
+                                    <summary class="small text-muted">{{ 'Replace' if event.certificate_filename else 'Add the certificate' }}</summary>
+                                    <form method="POST" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 mt-2"
+                                          action="{{ url_for('events.add_certificate', event_id=event.id) }}">
+                                        {{ certificate_form.hidden_tag() }}
+                                        {{ certificate_form.certificate(class="form-control form-control-sm", style="max-width: 22rem",
+                                                                        accept="application/pdf,image/jpeg,image/png,image/webp", required=true) }}
+                                        <button type="submit" class="btn btn-primary btn-sm">Upload</button>
+                                    </form>
+                                </details>
+                            </td>
+                        </tr>
+                        {% endif %}
                         {% if event.nct_result == 'Pass' %}
                         <tr>
                             <th class="ps-3 text-muted">Next NCT Due</th>

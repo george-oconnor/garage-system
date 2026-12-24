@@ -163,18 +163,30 @@
                                 {% if event.nct_cert_filename %}
                                     <div class="form-text mt-1">
                                         <i class="bi bi-file-earmark-pdf text-danger me-1"></i>
-                                        A certificate is currently on file
+                                        One is currently on file
                                         (<a href="{{ url_for('events.view_nct_cert', event_id=event.id) }}" target="_blank" rel="noopener">view</a>).
                                         Uploading a new file will replace it.
                                     </div>
                                     <div class="form-check mt-2">
                                         {{ form.remove_nct_cert(class="form-check-input") }}
-                                        {{ form.remove_nct_cert.label(class="form-check-label text-danger") }}
+                                        <label class="form-check-label text-danger" for="{{ form.remove_nct_cert.id }}">Remove it</label>
                                     </div>
-                                {% else %}
-                                    <div class="form-text">Upload the official NCT certificate PDF. It will be used as the event's PDF download.</div>
                                 {% endif %}
                                 {% for error in form.nct_cert.errors %}
+                                    <div class="invalid-feedback">{{ error }}</div>
+                                {% endfor %}
+                            </div>
+                            <div class="col-md-8 offset-md-4">
+                                {{ form.certificate.label(class="form-label fw-semibold") }}
+                                {{ form.certificate(class="form-control" + (" is-invalid" if form.certificate.errors else ""), accept="application/pdf,image/jpeg,image/png,image/webp") }}
+                                {% if event.certificate_filename %}
+                                    <div class="form-text mt-1">
+                                        One is currently on file
+                                        (<a href="{{ url_for('events.view_certificate', event_id=event.id) }}" target="_blank" rel="noopener">view</a>).
+                                        Uploading a new file will replace it.
+                                    </div>
+                                {% endif %}
+                                {% for error in form.certificate.errors %}
                                     <div class="invalid-feedback">{{ error }}</div>
                                 {% endfor %}
                             </div>

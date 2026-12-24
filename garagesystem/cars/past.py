@@ -115,13 +115,14 @@ def life_chart(report, own=()):
     """The car's mileage over its whole life with what happened marked on it:
     {'line': [{'x', 'y', 'source'}], 'marks': [{'label', 'colour', 'style',
     'points': [{'x', 'y', 'what', 'detail'}]}], 'gaps': see gaps()}. `own` adds the owner's own
-    readings as (date, km). Marks sit on the line at an estimated mileage."""
+    readings as (date, km) or (date, km, where it came from). Marks sit on the line at an
+    estimated mileage."""
     line = {p['x']: p for p in reports.readings_of(report)}
     if report.mileage:
         day = report.date_added.date().isoformat()
         line.setdefault(day, {'x': day, 'y': report.mileage, 'source': 'This check'})
-    for when, km in own:
-        line[when.isoformat()] = {'x': when.isoformat(), 'y': km, 'source': 'Your reading'}
+    for when, km, *source in own:
+        line[when.isoformat()] = {'x': when.isoformat(), 'y': km, 'source': source[0] if source else 'Your reading'}
     line = [line[day] for day in sorted(line)]
     anchors = [(date.fromisoformat(p['x']), p['y']) for p in line]
 

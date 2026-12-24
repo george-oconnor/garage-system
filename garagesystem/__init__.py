@@ -1,3 +1,4 @@
+import click
 import re
 from flask import Flask, redirect, request
 from flask_sqlalchemy import SQLAlchemy
@@ -202,6 +203,30 @@ def create_app():
     app.register_blueprint(board)
     app.register_blueprint(shelf)
     app.register_blueprint(upkeep)
+
+    @app.cli.command('read-certificates')
+    @click.option('--garage', type=int, default=None, help='Only this garage.')
+    @click.option('--apply', is_flag=True, help='Log the readings. Without it, only list them.')
+    def read_certificates(garage, apply):
+        """Read the test documents uploaded before certificates were read on
+        upload, and log the odometer readings printed on them."""
+        from garagesystem import db
+        from garagesystem.cars import certs
+        from garagesystem.models import Car, ServiceEvent
+        events = ServiceEvent.query.join(Car).filter(ServiceEvent.event_type == 'NCT').order_by(ServiceEvent.date)
+        if garage is not None:
+            events = events.filter(Car.garage_id == garage)
+        for event in events:
+            for filename in (event.nct_cert_filename, event.certificate_filename):
+                result = certs.read_into_history(event.car, event, filename) if filename else None
+                for message, _ in certs.told(result):
+                    print(f'car {event.car_id}, event {event.id} ({event.date}): {message}')
+        if apply:
+            db.session.commit()
+            print('==> Logged.')
+        else:
+            db.session.rollback()
+            print('==> Nothing saved. Run again with --apply to log them.')
 
     @app.cli.command('move-uploads')
     def move_uploads():

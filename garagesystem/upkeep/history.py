@@ -25,6 +25,10 @@ def _attachments(car, include_certs, include_invoices):
             if path:
                 result = f' ({e.nct_result})' if e.nct_result else ''
                 found.append((e, f"NCT certificate {e.date.strftime('%d/%m/%Y')}{result}", path))
+        if include_certs and e.event_type == 'NCT' and (e.certificate_filename or '').endswith('.pdf'):
+            path = uploads.existing_path(car.garage_id, uploads.NCT_CERTS, e.certificate_filename)
+            if path:
+                found.append((e, f"Test certificate {e.date.strftime('%d/%m/%Y')}", path))
         if include_invoices and e.invoice_filename:
             path = uploads.existing_path(car.garage_id, uploads.INVOICES, e.invoice_filename)
             if path:

@@ -559,11 +559,14 @@ def readings_of(report, before=None):
 def earlier_readings(car, before):
     """Odometer readings from before the owner's own records, for the mileage
     chart. They come from the history check (adverts, the trade, first
-    registration)."""
+    registration) and from earlier tests printed on an uploaded certificate."""
     report = latest(car, 'history_check')
-    if report is None or report.status != 'ready':
-        return []
-    return readings_of(report, before)
+    points = {p['x']: p for p in (readings_of(report, before) if report is not None and report.status == 'ready' else [])}
+    for log in car.mileage_logs:
+        if log.date < before:
+            points[log.date.isoformat()] = {'x': log.date.isoformat(), 'y': log.mileage,
+                                            'source': 'Test certificate' if log.certificate_event_id else 'Your reading'}
+    return [points[day] for day in sorted(points)]
 
 
 def timeline_by_year(report):

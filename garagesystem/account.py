@@ -79,7 +79,7 @@ def export_zip(user):
             'Your data, exported on request.\n\n'
             'data.json holds your account, cars, events, mileage, fuel, schedule, shelf and whiteboard.\n'
             'uploads/ holds the photos, invoices and NCT certificates you uploaded; their names match\n'
-            'the image_custom, invoice_filename and nct_cert_filename fields in data.json.\n'
+            'the image_custom, invoice_filename, nct_cert_filename and certificate_filename fields in data.json.\n'
         ))
         garage = user.garage
         if garage is not None:

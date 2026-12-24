@@ -82,6 +82,19 @@ class PdfContent:
             raise ValidationError("That file isn't a PDF.")
 
 
+def document_extension(upload):
+    """'.pdf', '.jpg', '.png' or '.webp' from the file's own header, else None."""
+    return '.pdf' if is_pdf(upload) else image_extension(upload)
+
+
+class DocumentContent:
+    """WTForms validator: the upload really is a PDF or a JPEG, PNG or WebP photo."""
+
+    def __call__(self, form, field):
+        if _has_file(field) and document_extension(field.data) is None:
+            raise ValidationError('The file must be a PDF or a JPEG, PNG or WebP photo.')
+
+
 class ImageContent:
     """WTForms validator: the upload really is a JPEG, PNG or WebP image."""
 

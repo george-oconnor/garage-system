@@ -273,10 +273,14 @@ def compute_car_insights(car, today=None):
         'avg_cost_per_event': None,
     }
 
-    # --- Annual mileage: rate of change between the earliest and latest known readings ---
-    if len(anchors) >= 2:
-        first_date, first_mileage = anchors[0]
-        last_date, last_mileage = anchors[-1]
+    # --- Annual mileage: rate of change between the owner's earliest and latest readings.
+    # Readings from before their own records (off an old test certificate) are
+    # previous owners' driving, so they don't count here. ---
+    start = car.records_start
+    own = [a for a in anchors if start is None or a[0] >= start]
+    if len(own) >= 2:
+        first_date, first_mileage = own[0]
+        last_date, last_mileage = own[-1]
         span_days = (last_date - first_date).days
         if span_days > 0 and last_mileage > first_mileage:
             insights['annual_mileage'] = round((last_mileage - first_mileage) / span_days * 365.25)
@@ -284,7 +288,7 @@ def compute_car_insights(car, today=None):
         # --- Last 12 months: actual mileage covered since ~12 months before the
         # latest reading (interpolated), rather than the lifetime average above. ---
         cutoff = add_months(last_date, -12)
-        mileage_at_cutoff = estimate_mileage_at_date(anchors, cutoff)
+        mileage_at_cutoff = estimate_mileage_at_date(own, cutoff)
         if mileage_at_cutoff is not None and last_mileage >= mileage_at_cutoff:
             insights['last_12_months_mileage'] = round(last_mileage - mileage_at_cutoff)
 
@@ -369,7 +373,7 @@ def compute_car_insights(car, today=None):
 
     # --- Running costs ---
     total_spend = car.total_service_spend
-    baseline_mileage = car.purchase_mileage if car.purchase_mileage is not None else (anchors[0][1] if anchors else None)
+    baseline_mileage = car.purchase_mileage if car.purchase_mileage is not None else (own[0][1] if own else None)
     if baseline_mileage is not None and latest_mileage is not None and latest_mileage > baseline_mileage:
         insights['cost_per_km'] = round(total_spend / (latest_mileage - baseline_mileage), 3)
     if car.event_count:

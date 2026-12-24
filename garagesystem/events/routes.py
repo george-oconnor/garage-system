@@ -10,9 +10,10 @@ from garagesystem import uploads
 from garagesystem.tenancy import (
     garage_id, get_car_or_404, get_event_or_404, get_line_item_or_404, get_stock, get_task, stock_query, tasks_query,
 )
-from garagesystem.events.forms import AddEventForm, EditEventForm, AddLineItemForm
+from garagesystem.events.forms import AddEventForm, EditEventForm, AddLineItemForm, CertificateForm
 from garagesystem.events.utils import generate_event_pdf
 from garagesystem.cars.utils import convert_mileage_to_km
+from garagesystem.cars import certs
 
 events = Blueprint('events', __name__)
 
@@ -24,6 +25,25 @@ def _save_nct_cert(upload, event_id):
 
 def _delete_nct_cert(filename):
     uploads.delete_upload(garage_id(), uploads.NCT_CERTS, filename)
+
+
+def _store_certificate(event, upload):
+    """Keep an uploaded certificate (PDF or photo) on the event, replacing any earlier one."""
+    if event.certificate_filename:
+        _delete_nct_cert(event.certificate_filename)
+    event.certificate_filename = uploads.save_upload(
+        upload, garage_id(), uploads.NCT_CERTS, f'cert_{event.id}', uploads.document_extension(upload))
+
+
+def _read_test_documents(car, event, filenames, say_if_unread=False):
+    """Log the odometer readings printed on freshly uploaded test documents,
+    and tell the owner what was added."""
+    for filename in filenames:
+        result = certs.read_into_history(car, event, filename)
+        for message, category in certs.told(result):
+            flash(message, category)
+        if result is None and say_if_unread:
+            flash("Couldn't find any dated odometer readings on that file.", 'info')
 
 
 def _save_invoice(upload, event_id):
@@ -218,13 +238,21 @@ def add_event(car_id):
             if invoice_upload and getattr(invoice_upload, 'filename', ''):
                 event.invoice_filename = _save_invoice(invoice_upload, event.id)
         # Handle NCT cert upload (only if event is NCT)
+        fresh = []
         if event.event_type == 'NCT':
             upload = form.nct_cert.data
             if upload and getattr(upload, 'filename', ''):
                 event.nct_cert_filename = _save_nct_cert(upload, event.id)
+                fresh.append(event.nct_cert_filename)
+            upload = form.certificate.data
+            if upload and getattr(upload, 'filename', '') and event.nct_result == 'Pass':
+                _store_certificate(event, upload)
+                fresh.append(event.certificate_filename)
         short = _complete_task_with_event(task, event) if task else []
         db.session.commit()
         flash(f'Event "{event.title}" created.', 'success')
+        _read_test_documents(car, event, fresh)
+        db.session.commit()
         if task:
             flash(f'Whiteboard card "{task.title}" ticked off.', 'info')
         if short:
@@ -252,6 +280,9 @@ def view_event(event_id):
         form=form,
         stock_data=stock_data,
         tasks=tasks_query().filter_by(event_id=event.id).all(),
+        commercial=event.event_type == 'NCT' and certs.is_commercial(event.car, event),
+        wants_certificate=certs.wants_certificate(event.car, event),
+        certificate_form=CertificateForm(),
     )
 
 
@@ -264,6 +295,7 @@ def edit_event(event_id):
     if request.method == 'GET':
         form.schedule_items.data = [i.id for i in event.schedule_items]
     if form.validate_on_submit():
+        fresh = []      # test documents uploaded just now, to read for odometer readings
         event.title = form.title.data.strip()
         event.event_type = form.event_type.data
         # NCT tests are always carried out by a third-party test centre.
@@ -320,11 +352,20 @@ def edit_event(event_id):
                 if event.nct_cert_filename:
                     _delete_nct_cert(event.nct_cert_filename)
                 event.nct_cert_filename = _save_nct_cert(upload, event.id)
+                fresh.append(event.nct_cert_filename)
+            upload = form.certificate.data
+            if upload and getattr(upload, 'filename', '') and event.nct_result == 'Pass':
+                _store_certificate(event, upload)
+                fresh.append(event.certificate_filename)
+            elif event.nct_result != 'Pass' and event.certificate_filename:
+                _delete_nct_cert(event.certificate_filename)
+                event.certificate_filename = None
         else:
             # Event is no longer NCT — clear NCT fields and delete any cert
-            if event.nct_cert_filename:
-                _delete_nct_cert(event.nct_cert_filename)
-                event.nct_cert_filename = None
+            for name in (event.nct_cert_filename, event.certificate_filename):
+                if name:
+                    _delete_nct_cert(name)
+            event.nct_cert_filename = event.certificate_filename = None
             event.nct_result = None
             event.nct_next_due = None
 
@@ -339,6 +380,8 @@ def edit_event(event_id):
         _sync_mileage_log(event.car, event)
         db.session.commit()
         flash('Event updated.', 'success')
+        _read_test_documents(event.car, event, fresh)
+        db.session.commit()
         return redirect(url_for('events.view_event', event_id=event.id))
 
     return render_template('events/edit_event.html', title='Edit Event', form=form, event=event)
@@ -351,6 +394,7 @@ def delete_event(event_id):
     car_id = event.car_id
     title = event.title
     cert_to_remove = event.nct_cert_filename
+    certificate_to_remove = event.certificate_filename
     invoice_to_remove = event.invoice_filename
     # Remove the auto-created mileage log linked to this event (if any)
     linked_log = MileageLog.query.filter_by(source_event_id=event.id).first()
@@ -361,8 +405,9 @@ def delete_event(event_id):
     tasks_query().filter_by(event_id=event.id).update({'event_id': None})
     db.session.delete(event)
     db.session.commit()
-    if cert_to_remove:
-        _delete_nct_cert(cert_to_remove)
+    for name in (cert_to_remove, certificate_to_remove):
+        if name:
+            _delete_nct_cert(name)
     if invoice_to_remove:
         _delete_invoice(invoice_to_remove)
     flash(f'Event "{title}" deleted.', 'success')
@@ -438,6 +483,36 @@ def view_nct_cert(event_id):
     """The uploaded NCT certificate, shown in the browser."""
     event = get_event_or_404(event_id)
     return uploads.send_upload(garage_id(), uploads.NCT_CERTS, event.nct_cert_filename)
+
+
+@events.route('/events/<int:event_id>/certificate')
+@login_required
+def view_certificate(event_id):
+    """The uploaded certificate itself (PDF or photo), shown in the browser."""
+    event = get_event_or_404(event_id)
+    return uploads.send_upload(garage_id(), uploads.NCT_CERTS, event.certificate_filename)
+
+
+@events.route('/events/<int:event_id>/certificate', methods=['POST'])
+@login_required
+def add_certificate(event_id):
+    """Add (or replace) a passed test's certificate from the event's page,
+    and log the earlier odometer readings printed on it."""
+    event = get_event_or_404(event_id)
+    form = CertificateForm()
+    if event.event_type != 'NCT' or event.nct_result != 'Pass':
+        flash('Only a passed test has a certificate.', 'warning')
+    elif form.validate_on_submit():
+        _store_certificate(event, form.certificate.data)
+        db.session.commit()
+        flash('Certificate added.', 'success')
+        _read_test_documents(event.car, event, [event.certificate_filename], say_if_unread=True)
+        db.session.commit()
+    else:
+        for errors in form.errors.values():
+            for error in errors:
+                flash(error, 'danger')
+    return redirect(url_for('events.view_event', event_id=event.id))
 
 
 @events.route('/events/<int:event_id>/pdf')
