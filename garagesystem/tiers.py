@@ -108,11 +108,11 @@ def room_for_a_car(garage=None):
     return limit is None or Car.query.filter_by(garage_id=garage.id).count() < limit
 
 
-def needs_upgrade(what):
+def needs_upgrade(what, garage=None):
     """Send someone who has reached their tier's limit to the pricing page,
     saying what they ran into. Returns the redirect."""
     from garagesystem.tenancy import current_garage
-    tier = of(current_garage())
+    tier = of(garage or current_garage())
     higher = next_up(tier)
     if what == 'car':
         cars = 'one car' if tier.cars == 1 else f'{tier.cars} cars'

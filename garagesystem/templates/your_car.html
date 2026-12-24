@@ -1,21 +1,19 @@
 {% extends "layout.html" %}
 {% block page_width %}container-lg{% endblock %}
 {% block content %}
-{% set name = ((car.year ~ ' ') if car.year else '') ~ car.make ~ ' ' ~ car.model %}
 <div class="row g-4 justify-content-center mt-2 mb-5">
     <div class="col-lg-6">
         <div class="tmc-found">
             {% if image %}<img src="{{ image }}" alt="">{% endif %}
             <div class="tmc-found-body">
-                <span class="tmc-plate tmc-plate-small"><span class="tmc-plate-eu" aria-hidden="true">IRL</span><span class="tmc-plate-text">{{ car.registration | format_reg }}</span></span>
+                <span class="reg-plate">{{ car.registration | format_reg }}</span>
                 {% if car.found %}
-                <h1>{{ name }}</h1>
+                <h1>{{ car.name }}</h1>
                 <ul class="tmc-facts">
-                    {% if car.county %}<li><span>First registered</span><strong>{{ car.county }}</strong></li>{% endif %}
-                    {% if car.nct_due %}
-                    <li><span>{{ 'NCT was due' if car.nct_due < today else 'NCT due' }}</span><strong>{{ car.nct_due.strftime('%B %Y') }}</strong></li>
-                    {% endif %}
-                    {% for label in ('Colour', 'Engine and fuel', 'NCT date, with a reminder', 'Motor tax estimate') %}
+                    {% for label, value in car.facts %}
+                    <li><span>{{ label }}</span><strong>{{ value }}</strong></li>
+                    {% endfor %}
+                    {% for label in ('Power and CO₂', 'Motor tax estimate', 'Previous owners') %}
                     <li class="locked"><span>{{ label }}</span><strong><i class="bi bi-lock-fill"></i></strong></li>
                     {% endfor %}
                 </ul>
@@ -30,16 +28,54 @@
     <div class="col-lg-5">
         <div class="tmc-found tmc-found-body">
             <h2 class="tmc-h2 mb-3">{{ 'Add It To Your Garage' if car.found else 'Create Your Garage' }}</h2>
-            <form method="POST" action="{{ url_for('users.register') }}">
-                {% set with_car = true %}
-                {% set first_account = false %}
-                {% set submit_label = 'Create free account' %}
-                {% include 'users/_register_fields.html' %}
-            </form>
+
+            <div id="join"{{ ' hidden' if logging_in }}>
+                <form method="POST" action="{{ url_for('users.register') }}">
+                    {% set with_car = true %}
+                    {% set first_account = false %}
+                    {% set submit_label = 'Create free account' %}
+                    {% include 'users/_register_fields.html' %}
+                </form>
+                <p class="text-center text-muted small mt-3 mb-0">
+                    Already have an account? <a href="{{ url_for('main.your_car', login=1) }}" data-show="login">Log in</a>
+                </p>
+            </div>
+
+            <div id="login"{{ ' hidden' if not logging_in }}>
+                <form method="POST" action="{{ url_for('users.login') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label class="form-label" for="login-email">Email</label>
+                        <input class="form-control" id="login-email" name="email" type="email" required maxlength="120"
+                               autocomplete="username" inputmode="email" value="{{ login_form.email.data or '' }}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="login-password">Password</label>
+                        <input class="form-control" id="login-password" name="password" type="password" required autocomplete="current-password">
+                    </div>
+                    <div class="mb-3 form-check">
+                        <input class="form-check-input" id="login-remember" name="remember" type="checkbox" value="y">
+                        <label class="form-check-label" for="login-remember">Remember Me</label>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">{{ 'Log in and add it' if car.found else 'Log in' }}</button>
+                </form>
+                <p class="text-center text-muted small mt-3 mb-0">
+                    <a href="{{ url_for('users.reset_request') }}">Forgot your password?</a><br>
+                    New here? <a href="{{ url_for('main.your_car') }}" data-show="join">Create an account</a>
+                </p>
+            </div>
         </div>
-        <p class="text-center text-muted small mt-3">
-            Already have an account? <a href="{{ url_for('users.login') }}">Login</a>
-        </p>
     </div>
 </div>
+<script>
+// Swap between signing up and logging in without leaving the car behind.
+document.querySelectorAll('[data-show]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+        e.preventDefault();
+        ['join', 'login'].forEach(function (id) { document.getElementById(id).hidden = id !== link.dataset.show; });
+        var first = document.querySelector('#' + link.dataset.show + ' input:not([type=hidden])');
+        if (first) first.focus();
+    });
+});
+</script>
 {% endblock content %}

@@ -38,8 +38,7 @@
                 {% if plate_lookup %}
                 <form method="POST" action="{{ url_for('main.visitor_lookup') }}" class="tmc-plate-form" id="plate-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <label class="tmc-plate" for="plate">
-                        <span class="tmc-plate-eu" aria-hidden="true">IRL</span>
+                    <label class="reg-plate tmc-plate" for="plate">
                         <input id="plate" name="registration" type="text" maxlength="14" required placeholder="12-D-12345"
                                autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Your registration">
                     </label>
