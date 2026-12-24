@@ -36,6 +36,8 @@
 
 {% elif value %}
 {% if not value.now %}<div class="cp-note">The provider had no valuation for this car.</div>{% else %}
+{# What was valued and what the figures are, said once at the top in plain text, not in a footnote. #}
+<p class="cp-lead">{% if result.vehicle_desc %}Valued as {{ result.vehicle_desc }}. {% endif %}A guide from Brego market data, not an offer.</p>
 <div class="cp-grid">
     {% for heading, figures in [('Today', value.now), ('In a year', value.future)] if figures %}
     <div class="cp-card cp-pad vl-card">
@@ -71,10 +73,9 @@
             {% endfor %}
         </tbody>
     </table>
-    {% if shown_worth and shown_worth.source == 'average' %}<p class="cp-src mt-3 mb-0">They broadly agree, so the car's page shows the average: {{ euro(shown_worth.retail) }}.</p>{% endif %}
+    {% if shown_worth and shown_worth.source == 'average' %}<p class="mt-3 mb-0">They broadly agree, so the car's page shows the average: {{ euro(shown_worth.retail) }}.</p>{% endif %}
 </div>
 {% endif %}
-<p class="cp-src">{% if result.vehicle_desc %}Valued as: {{ result.vehicle_desc }}. {% endif %}A guide from Brego market data, not an offer.</p>
 {% endif %}
 
 {% elif schedule is not none %}
@@ -169,7 +170,7 @@
 {% if everything %}
 <div>
     <h2 class="rp-title">Everything in the report</h2>
-    <p class="cp-src mb-3">{% if past and past.has_page %}Every table from Cartell's own copy of this report, as they print it.{% else %}Every list in the answer we were sent. Cartell's own copy, with the sale history, could not be read just now and will be tried again tomorrow.{% endif %}</p>
+    {% if not (past and past.has_page) %}<div class="cp-note mb-3">Cartell's own copy of this report, with the sale history, could not be read just now and will be tried again tomorrow. These are the lists in the answer we were sent.</div>{% endif %}
     <div class="cp-stack" style="gap: 10px">
     {% for chapter, tables in everything %}
     <details class="cp-card pl-full"{{ ' open' if chapter in ('Owner History', 'Timeline') }}>

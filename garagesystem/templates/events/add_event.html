@@ -119,10 +119,6 @@
                                 <div class="mb-1">
                                     {{ form.invoice_pdf.label(class="form-label") }}
                                     {{ form.invoice_pdf(class="form-control" + (" is-invalid" if form.invoice_pdf.errors else ""), accept="application/pdf") }}
-                                    <div class="form-text">
-                                        Upload the provider's invoice PDF. When present, line items are disabled
-                                        and this PDF is served as the event's download.
-                                    </div>
                                     {% for error in form.invoice_pdf.errors %}
                                         <div class="invalid-feedback">{{ error }}</div>
                                     {% endfor %}
@@ -165,7 +161,6 @@
                             <div class="col-md-4" id="nct-next-due-field" style="display:none;">
                                 {{ form.nct_next_due.label(class="form-label fw-semibold") }}
                                 {{ form.nct_next_due(class="form-control" + (" is-invalid" if form.nct_next_due.errors else ""), type="date") }}
-                                <div class="form-text">Leave blank to estimate this automatically.</div>
                                 {% for error in form.nct_next_due.errors %}
                                     <div class="invalid-feedback">{{ error }}</div>
                                 {% endfor %}
@@ -183,17 +178,13 @@
                                 {{ form.expiry_date(class="form-control" + (" is-invalid" if form.expiry_date.errors else ""), type="date") }}
                                 {% for error in form.expiry_date.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
                             </div>
-                            <div class="col-md-7 form-text align-self-end">
-                                The date the tax or policy runs out. A renewal card goes on the whiteboard 30 days before.
-                            </div>
                         </div>
                     </div>
 
                     {% if form.schedule_items.choices %}
                     <!-- Maintenance schedule items covered -->
                     <div class="border rounded p-3 mb-3">
-                        <h6 class="mb-1"><i class="bi bi-calendar2-week me-2"></i>{{ form.schedule_items.label.text }}</h6>
-                        <div class="form-text mb-2">Tick what this event covered to reset those items on the schedule.</div>
+                        <h6 class="mb-2"><i class="bi bi-calendar2-week me-2"></i>{{ form.schedule_items.label.text }}</h6>
                         <div class="row">
                             {% for value, label in form.schedule_items.choices %}
                             <div class="col-sm-6">
