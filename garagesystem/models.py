@@ -29,6 +29,9 @@ class User(db.Model, UserMixin):
     # Paid plate lookups this account has ever made. The lookup records are
     # cleared after a while, and the free tier's allowance is for life.
     lookups_made = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    # The garage they last switched to, when they are in more than one
+    # (garagesystem/sharing.py). Blank means their own.
+    current_garage_id = db.Column(db.Integer, nullable=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     memberships = db.relationship(
@@ -52,9 +55,15 @@ class User(db.Model, UserMixin):
 
     @property
     def garage(self):
-        """The garage this user works in. Everyone has exactly one for now;
-        the membership table allows for more later."""
-        return self.memberships[0].garage if self.memberships else None
+        """The garage this user is working in: their own, or one they were
+        invited to and have switched to (garagesystem/sharing.py)."""
+        from garagesystem import sharing
+        return sharing.garage_of(self)
+
+    @property
+    def own_garage(self):
+        """The garage that is theirs: the one made with the account."""
+        return next((m.garage for m in self.memberships if m.role == 'owner'), None)
 
     @property
     def is_verified(self):
@@ -123,6 +132,8 @@ class Garage(db.Model):
         'GarageMember', backref='garage', lazy=True,
         cascade='all, delete-orphan', order_by='GarageMember.id'
     )
+    invites = db.relationship('GarageInvite', backref='garage', lazy=True, cascade='all, delete-orphan',
+                              order_by='GarageInvite.id')
     cars = db.relationship('Car', backref='garage', lazy=True, cascade='all, delete-orphan')
     stock_items = db.relationship('StockItem', backref='garage', lazy=True, cascade='all, delete-orphan')
     tasks = db.relationship('Task', backref='garage', lazy=True, cascade='all, delete-orphan')
@@ -145,6 +156,19 @@ class GarageMember(db.Model):
 
     def __repr__(self):
         return f'GarageMember(garage={self.garage_id}, user={self.user_id}, {self.role})'
+
+
+class GarageInvite(db.Model):
+    """An invitation to share a garage, emailed as a link (garagesystem/sharing.py)."""
+    id = db.Column(db.Integer, primary_key=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id'), nullable=False, index=True)
+    email = db.Column(db.String(120), nullable=False)
+    token = db.Column(db.String(64), nullable=False, unique=True)
+    invited_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    accepted_at = db.Column(db.DateTime, nullable=True)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    inviter = db.relationship('User', foreign_keys=[invited_by])
 
 
 class Car(db.Model):

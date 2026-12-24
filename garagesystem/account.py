@@ -12,7 +12,7 @@ from io import BytesIO
 from flask import current_app
 
 from garagesystem import db, uploads
-from garagesystem.models import GarageMember, Purchase, User, VehicleLookup
+from garagesystem.models import GarageInvite, GarageMember, Purchase, User, VehicleLookup
 
 # An account whose email is never confirmed is removed after this long.
 # How long a home-page lookup stays tied to the visitor who made it.
@@ -31,8 +31,9 @@ def _row(obj, exclude=()):
 
 
 def export_data(user):
-    """Everything held about the user and their garage, as plain dicts."""
-    garage = user.garage
+    """Everything held about the user and their own garage, as plain dicts.
+    A garage they were only invited to is its owner's to export."""
+    garage = user.own_garage
     data = {
         'exported_at': datetime.utcnow().isoformat(),
         'account': _row(user, exclude=('password',)),
@@ -84,7 +85,7 @@ def export_zip(user):
             'uploads/ holds the photos, invoices and NCT certificates you uploaded; their names match\n'
             'the image_custom, invoice_filename, nct_cert_filename and certificate_filename fields in data.json.\n'
         ))
-        garage = user.garage
+        garage = user.own_garage
         if garage is not None:
             root = os.path.join(uploads.upload_root(), str(garage.id))
             for folder, _dirs, files in os.walk(root):
@@ -120,6 +121,7 @@ def delete_account(user):
     # Keep the lookup record (it's what stops a registration being paid for
     # twice) but cut its tie to the person.
     VehicleLookup.query.filter_by(user_id=user.id).update({'user_id': None})
+    GarageInvite.query.filter_by(invited_by=user.id).update({'invited_by': None})
     db.session.delete(user)
     db.session.commit()
     for garage_id in deleted_garages:

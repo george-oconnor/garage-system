@@ -112,6 +112,15 @@
                     <span>{{ current_user.display_name }}</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                    {% for garage, here in my_garages() %}
+                    <li>
+                        <form method="POST" action="{{ url_for('people.switch', garage_id=garage.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="dropdown-item"{% if here %} aria-current="true"{% endif %}><i class="bi bi-{{ 'check2' if here else 'house-door' }} me-2"></i>{{ garage.name }}</button>
+                        </form>
+                    </li>
+                    {% if loop.last %}<li><hr class="dropdown-divider"></li>{% endif %}
+                    {% endfor %}
                     <li><a class="dropdown-item {% if request.endpoint == 'users.account' %}active{% endif %}" href="{{ url_for('users.account') }}"><i class="bi bi-person me-2"></i>Account</a></li>
                     {% if current_user.is_admin %}
                     <li><a class="dropdown-item {% if request.endpoint == 'main.settings' %}active{% endif %}" href="{{ url_for('main.settings') }}"><i class="bi bi-gear me-2"></i>Admin</a></li>

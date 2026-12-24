@@ -18,10 +18,12 @@
                     {{ plan.name }} · €{{ '%.2f' | format(membership.cents / 100) }} {{ membership.per }}
                     {% if membership.late %}<span class="badge text-bg-warning ms-1">Payment failed</span>{% endif %}
                     {% if membership.on %}<div class="text-muted small">{{ 'Ends' if membership.ending else 'Renews' }} {{ membership.on.strftime('%d %B %Y') }}</div>{% endif %}
+                    {% if owner %}
                     <form method="POST" action="{{ url_for('shop.membership_manage') }}" class="mt-2">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-sm btn-outline-primary">Manage membership</button>
                     </form>
+                    {% endif %}
                     {% else %}
                     {{ plan.name }} <a class="ms-2" href="{{ url_for('main.pricing') }}">See the plans</a>
                     {% endif %}
@@ -40,6 +42,75 @@
                 {% endfor %}
                 <div class="col-sm-2">{{ name_form.submit(class="btn btn-outline-primary w-100") }}</div>
             </form>
+        </div>
+    </div>
+
+    {# The garage they're working in: its name and the people in it. Its owner renames it, invites and removes. #}
+    <div class="card shadow-sm mb-4" id="garage">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="bi bi-house-door me-2"></i>Garage</h5>
+            {% if not owner %}
+            <form method="POST" action="{{ url_for('people.leave') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Leave</button>
+            </form>
+            {% endif %}
+        </div>
+        <div class="card-body">
+            {% if owner %}
+            <form method="POST" action="{{ url_for('people.rename') }}" class="row g-3 align-items-end mb-3">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="col-sm-10">
+                    <label class="form-label" for="garage-name">Name</label>
+                    <input class="form-control" id="garage-name" name="name" maxlength="100" required value="{{ garage.name }}">
+                </div>
+                <div class="col-sm-2"><button type="submit" class="btn btn-outline-primary w-100">Save</button></div>
+            </form>
+            {% else %}
+            <p class="fw-semibold">{{ garage.name }}</p>
+            {% endif %}
+            <table class="table table-sm align-middle mb-0">
+                <tbody>
+                    {% for m in garage.members %}
+                    <tr>
+                        <td>{{ m.user.full_name or m.user.display_name }}{% if m.user_id == current_user.id %} <span class="text-muted">(you)</span>{% endif %}</td>
+                        <td class="text-muted">{{ 'Owner' if m.role == 'owner' else 'Member' }}</td>
+                        <td class="text-end">
+                            {% if owner and m.role != 'owner' %}
+                            <form method="POST" action="{{ url_for('people.remove', user_id=m.user_id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% if owner %}{% for i in invites %}
+                    <tr>
+                        <td>{{ i.email }}</td>
+                        <td class="text-muted">Invited {{ i.date_added.strftime('%-d %b') }}</td>
+                        <td class="text-end">
+                            <form method="POST" action="{{ url_for('people.cancel_invite', invite_id=i.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Cancel</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}{% endif %}
+                </tbody>
+            </table>
+            {% if can_invite %}
+            <form method="POST" action="{{ url_for('people.invite') }}" class="row g-3 align-items-end mt-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="col-sm-10">
+                    <label class="form-label" for="invite-email">Invite someone</label>
+                    <input class="form-control" type="email" id="invite-email" name="email" maxlength="120" required placeholder="Their email address" autocomplete="off">
+                </div>
+                <div class="col-sm-2"><button type="submit" class="btn btn-primary w-100">Invite</button></div>
+            </form>
+            {% elif owner and pricing_open() %}
+            <a class="btn btn-sm btn-outline-secondary mt-3" href="{{ url_for('main.pricing') }}"><i class="bi bi-lock-fill me-1"></i>Share this garage</a>
+            {% endif %}
         </div>
     </div>
 

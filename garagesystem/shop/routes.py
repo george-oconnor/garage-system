@@ -5,7 +5,7 @@ import re
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
-from garagesystem import checks, csrf, db, limiter, memberships, payments, tiers
+from garagesystem import checks, csrf, db, limiter, memberships, payments, sharing, tiers
 from garagesystem.cars import reports
 from garagesystem.models import Car, Purchase
 from garagesystem.tenancy import all_cars_query, current_garage, garage_id
@@ -191,6 +191,9 @@ def membership_start():
     if not memberships.open_to(current_user) or tier is None or not tier.month_cents or interval not in memberships.INTERVALS:
         abort(404)
     garage = current_garage()
+    if not sharing.owns(current_user, garage):
+        flash("Only the garage's owner can change its membership.", 'warning')
+        return redirect(url_for('users.account'))
     try:
         if memberships.has_membership(garage):
             return redirect(memberships.portal(garage, url_for('shop.membership_back', _external=True)), code=303)
@@ -228,7 +231,7 @@ def membership_return():
 def membership_manage():
     """Stripe's own pages: change plan, change card, invoices, cancel."""
     garage = current_garage()
-    if not memberships.has_membership(garage):
+    if not memberships.has_membership(garage) or not sharing.owns(current_user, garage):
         abort(404)
     try:
         return redirect(memberships.portal(garage, url_for('shop.membership_back', _external=True)), code=303)

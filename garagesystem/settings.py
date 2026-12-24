@@ -205,7 +205,7 @@ def overview(now=None):
     looked_up = dict(db.session.query(VehicleLookup.user_id, func.count(VehicleLookup.id))
                      .filter(VehicleLookup.charged.is_(True), VehicleLookup.date_added >= allowance_from)
                      .group_by(VehicleLookup.user_id).all())
-    garage_of = dict(db.session.query(GarageMember.user_id, GarageMember.garage_id).all())
+    garage_of = dict(db.session.query(GarageMember.user_id, GarageMember.garage_id).filter(GarageMember.role == 'owner').all())
     tier_of = dict(db.session.query(Garage.id, Garage.tier).all())
     accounts = [{'user': u, 'cars': cars_in.get(garage_of.get(u.id), 0), 'events': events_in.get(garage_of.get(u.id), 0),
                  'lookups': looked_up.get(u.id, 0), 'garage_id': garage_of.get(u.id),
