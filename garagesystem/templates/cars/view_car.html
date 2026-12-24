@@ -518,7 +518,7 @@
         <div class="cp-head">
             <h2>As it left the factory <button type="button" class="pl-q" aria-label="About the build sheet" data-tip="From the manufacturer's build sheet. The car may have changed since.">?</button></h2>
             <div class="d-flex flex-wrap align-items-center gap-3">
-                <span class="cp-src d-none d-sm-inline">Last check {{ day(build.date_added) }}</span>
+                <span class="cp-src d-none d-sm-inline">{% if build_left %}Here for another {{ build_left }}{% else %}Last check {{ day(build.date_added) }}{% endif %}</span>
                 <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=build.id) }}">See everything</a>
             </div>
         </div>
@@ -586,15 +586,16 @@
     <div class="cp-card cp-pad" style="padding-bottom: 12px">
         <div class="cp-head"><h2>Your reports</h2>{% if my_reports %}<span class="cp-src">{{ my_reports | length }} for this car</span>{% endif %}</div>
         {% for r, kind, said in my_reports %}
-        {# A report that failed has nothing in it to open: it is listed, with no link. #}
+        {# A report that failed, or whose answer is no longer held, has nothing in it to open: it is listed, with no link. #}
         {% set failed = r.status == 'failed' %}
+        {% set closed = failed or r.status == 'expired' %}
         <div class="cp-row">
             <div class="cp-row-main">
-                <p class="cp-title">{% if failed %}{{ kind.name }} <span class="cp-pill cp-pill-red">Failed</span>
+                <p class="cp-title">{% if closed %}{{ kind.name }}{% if failed %} <span class="cp-pill cp-pill-red">Failed</span>{% endif %}
                     {% else %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">{{ kind.name }}</a>{% endif %}</p>
                 <p class="cp-meta">{{ day(r.date_added) }}{% if r.mileage %} · at {{ '{:,}'.format(r.mileage) }} km{% endif %}{% if said %} · {{ said }}{% endif %}</p>
             </div>
-            {% if not failed %}<a class="cp-quiet text-nowrap" href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">Open</a>{% endif %}
+            {% if not closed %}<a class="cp-quiet text-nowrap" href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">Open</a>{% endif %}
         </div>
         {% else %}
         <p class="cp-meta">Nothing yet. Reports you get for this car are kept here, so you only pay for each one once.</p>

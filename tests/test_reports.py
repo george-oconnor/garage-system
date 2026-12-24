@@ -1,7 +1,7 @@
 """Paid reports on a car: who may order, what is spent, and what each report
 does once it's in."""
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -572,3 +572,37 @@ def test_history_pdf_past_life_without_a_history_check_uses_the_certificates(adm
     r = admin.get(f'/cars/{car.id}/history.pdf?past=1')
     text = ' '.join(' '.join(p.extract_text() for p in PdfReader(BytesIO(r.data)).pages).split())
     assert 'PAST LIFE' in text and '05/09/2022 90,448 km Test certificate' in text and 'From the test certificates on file' in text
+
+
+def test_build_sheet_is_held_for_a_day_and_then_wiped(admin, car, api):
+    answer = json.dumps({'success': True, 'result': {'oem_colour_desc': 'MYTHICAL BLACK', 'options': [{'factory_desc': 'TOW BAR'}]}})
+    fresh = CarReport(car_id=car.id, kind='build_sheet', status='ready', raw_response=answer,
+                      date_added=datetime.utcnow() - timedelta(hours=2, minutes=30))
+    _db.session.add(fresh)
+    _db.session.commit()
+    assert reports.time_left(fresh) == '21 hours'
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Mythical Black' in page and 'Here for another 21 hours' in page
+    assert 'Here for another 21 hours' in admin.get(f'/cars/{car.id}/reports/{fresh.id}').get_data(as_text=True)
+    assert 'Yours to read for 24 hours' in admin.get(f'/cars/{car.id}/reports/order/build_sheet').get_data(as_text=True)
+
+    # A day on, the answer is gone before any page is drawn; the order stays on record and it can be bought again.
+    fresh.date_added = datetime.utcnow() - timedelta(hours=24, minutes=1)
+    valuation = CarReport(car_id=car.id, kind='valuation', status='ready', raw_response=json.dumps(VALUATION),
+                          date_added=datetime.utcnow() - timedelta(days=400))
+    _db.session.add(valuation)
+    _db.session.commit()
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    _db.session.refresh(fresh)
+    assert fresh.status == 'expired' and fresh.raw_response is None and fresh.cost_cents == 0
+    assert valuation.status == 'ready' and valuation.raw_response                  # other reports are kept
+    assert 'Mythical Black' not in page and 'Shown for 24 hours, no longer held' in page
+    assert f'/cars/{car.id}/reports/{fresh.id}"' not in page and reports.latest(car, 'build_sheet') is None
+    page = admin.get(f'/cars/{car.id}/reports/{fresh.id}').get_data(as_text=True)
+    assert 'no longer held' in page and f'/cars/{car.id}/reports/order/build_sheet' in page
+    assert reports.time_left(fresh) is None and reports.drop_expired() == 0
+
+
+def test_terms_bind_users_to_the_suppliers_limits(client):
+    page = client.get('/terms').get_data(as_text=True)
+    assert 'What you can do with a report' in page and 'yours to read for 24 hours' in page

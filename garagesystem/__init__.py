@@ -119,6 +119,13 @@ def create_app():
         return tiers.check_upload_room()
 
     @app.before_request
+    def _short_stays():
+        """Some report answers may only be held for a day: wipe any that are over."""
+        if request.endpoint != 'static':
+            from garagesystem.cars import reports
+            reports.drop_expired()
+
+    @app.before_request
     def _canonical_host():
         """Send www and the old address to the one real hostname."""
         wanted = app.config.get('CANONICAL_HOST')
@@ -292,6 +299,8 @@ def create_app():
         from garagesystem.models import Garage
         accounts, lookups = purge_stale_data()
         print(f'==> Removed {accounts} unconfirmed account(s) and {lookups} old lookup record(s)')
+        from garagesystem.cars import reports
+        print(f'==> Wiped {reports.drop_expired()} report answer(s) held as long as allowed')
         raised = failed = 0
         for (gid,) in db.session.query(Garage.id).all():
             try:

@@ -304,6 +304,7 @@ def view_car(car_id):
         past_years=reports.timeline_by_year(check['report']) if check else [],
         build=build if build is not None and build.status == 'ready' else None,
         built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,
+        build_left=reports.time_left(build) if build is not None else None,
         since_bought=since_bought if since_bought and since_bought > 0 else None,
         report_kinds=reports.on_offer(current_user, car),
         report_offers=[reports.offer(car, k) for k in reports.on_offer(current_user, car)],
@@ -524,6 +525,7 @@ def view_report(car_id, report_id):
         register=reports.register_sections(report) if report.kind == 'refresh' else None,
         past_years=reports.timeline_by_year(report) if report.kind == 'history_check' else None,
         built=reports.build_facts(report) if report.kind == 'build_sheet' else None,
+        time_left=reports.time_left(report),
     )
 
 

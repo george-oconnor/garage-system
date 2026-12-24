@@ -66,6 +66,9 @@ def test_backup_writes_a_restorable_copy_and_prunes(tmp_path):
     con = sqlite3.connect(db_path)
     con.execute('create table car (reg text)')
     con.execute("insert into car values ('201D1')")
+    con.execute('create table car_report (kind text, status text, raw_response text)')
+    con.executemany('insert into car_report values (?, ?, ?)', [
+        ('build_sheet', 'ready', 'MYTHICAL BLACK'), ('build_sheet', 'failed', None), ('valuation', 'ready', 'EUR 9000')])
     con.commit()
     con.close()
     (uploads / '1' / 'invoices').mkdir(parents=True)
@@ -80,6 +83,12 @@ def test_backup_writes_a_restorable_copy_and_prunes(tmp_path):
     restored = tmp_path / 'restored.db'
     restored.write_bytes(gzip.open(files[0]).read())
     assert sqlite3.connect(restored).execute('select reg from car').fetchall() == [('201D1',)]
+    # A build sheet may only be held for a day, so no backup carries one.
+    assert sqlite3.connect(restored).execute('select * from car_report order by rowid').fetchall() == [
+        ('build_sheet', 'expired', None), ('build_sheet', 'failed', None), ('valuation', 'ready', 'EUR 9000')]
+    assert b'MYTHICAL BLACK' not in restored.read_bytes() and b'MYTHICAL BLACK' in db_path.read_bytes()
+    from garagesystem.cars import reports
+    assert set(backup.SHORT_STAY_KINDS) == set(reports.KEEP_HOURS)
     with tarfile.open(files[1]) as tar:
         assert 'uploads/1/invoices/invoice_1_a.pdf' in tar.getnames()
 

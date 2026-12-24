@@ -54,7 +54,7 @@ KINDS = {k.key: k for k in (
          "Services recorded on the manufacturer's system by main dealers. Can be added to the car's events.",
          300, '/oneauto/oeservicehistoryfromvin/v2', 'vin'),
     Kind('build_sheet', 'Factory Build Sheet',
-         'How the car left the factory: paint, trim, engine and every option fitted.',
+         'How the car left the factory: paint, trim, engine and every option fitted. Yours to read for 24 hours.',
          195, '/oneauto/oebuildsheeteuropefromvin/v2', 'vin'),
     Kind('history_check', 'History Check',
          'Cartell history check: outstanding finance, write-offs, mileage readings, owners, NCT and tax history.',
@@ -109,6 +109,39 @@ def price_cents(kind, user, garage=None):
     if getattr(user, 'is_admin', False):
         return kind.cost_cents
     return customer_price(kind, garage)
+
+
+# The licence for some answers lets the site hold them only briefly: a build
+# sheet for 24 hours. After that the answer is wiped (drop_expired) and only
+# the record of the order stays, marked 'expired'. scripts/backup.py leaves
+# the same kinds out of every backup.
+KEEP_HOURS = {'build_sheet': 24}
+
+
+def time_left(report, now=None):
+    """How much longer a short-stay answer is held, in words ('5 hours'), or
+    None for a report that is kept."""
+    hours = KEEP_HOURS.get(report.kind)
+    if not hours or report.status != 'ready':
+        return None
+    left = report.date_added + timedelta(hours=hours) - (now or datetime.utcnow())
+    whole = int(left.total_seconds() // 3600)
+    return 'under an hour' if whole < 1 else ('1 hour' if whole == 1 else f'{whole} hours')
+
+
+def drop_expired(now=None):
+    """Wipe every answer that has been held as long as its licence allows.
+    Returns how many. Run before each request and by the nightly job."""
+    now = now or datetime.utcnow()
+    dropped = 0
+    for key, hours in KEEP_HOURS.items():
+        for report in CarReport.query.filter(CarReport.kind == key, CarReport.status == 'ready',
+                                             CarReport.date_added < now - timedelta(hours=hours)).all():
+            report.raw_response, report.status = None, 'expired'
+            dropped += 1
+    if dropped:
+        db.session.commit()
+    return dropped
 
 
 def spent_today_cents():
@@ -235,6 +268,8 @@ def check_again(report, annual_km=None):
         report.raw_response = raw or report.raw_response
         if status == 'failed':
             report.cost_cents = 0
+        elif report.kind in KEEP_HOURS:
+            report.date_added = datetime.utcnow()    # its short stay starts when the answer arrives
         db.session.commit()
     return report
 
@@ -449,6 +484,8 @@ def headline(report):
     """One line saying what a report found, for the list of reports."""
     if report.status == 'failed':
         return 'Could not be fetched, and not charged'
+    if report.status == 'expired':
+        return f'Shown for {KEEP_HOURS.get(report.kind, 24)} hours, no longer held'
     if report.status != 'ready':
         return 'Being prepared'
     if report.kind in ('valuation', 'forecast'):
