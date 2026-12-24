@@ -2,7 +2,8 @@
 
 Each run writes
 
-    garage-YYYYMMDD-HHMMSS.db.gz        a consistent copy of the SQLite database
+    garage-YYYYMMDD-HHMMSS.db.gz        a consistent copy of the SQLite database, without the report
+                                        answers the site may only hold for a day
     uploads-YYYYMMDD-HHMMSS.tar.gz      every garage's photos, invoices and certs
 
 to BACKUP_DIR (default ~/backups/garage-system), checks the database copy, and
@@ -34,6 +35,24 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 
 OFFSITE_PREFIX = 'garage-system/'
 DB_PREFIX, UPLOADS_PREFIX = 'garage-', 'uploads-'
+# Report answers the site is licensed to hold for a day at most (the keys of
+# KEEP_HOURS in garagesystem/cars/reports.py). A backup outlives that, so the
+# copy is made without them.
+SHORT_STAY_KINDS = ('build_sheet',)
+
+
+def leave_out_short_stays(copy):
+    """Wipe the short-stay answers from a database copy and reclaim the space,
+    so nothing of them is left in the file."""
+    marks = ', '.join('?' * len(SHORT_STAY_KINDS))
+    try:
+        with copy:
+            copy.execute(f"UPDATE car_report SET status = 'expired' WHERE status = 'ready' AND kind IN ({marks})",
+                         SHORT_STAY_KINDS)
+            copy.execute(f'UPDATE car_report SET raw_response = NULL WHERE kind IN ({marks})', SHORT_STAY_KINDS)
+    except sqlite3.OperationalError:
+        return    # a database from before reports existed
+    copy.execute('VACUUM')
 
 
 def backup_database(db_path, dest, stamp):
@@ -46,6 +65,7 @@ def backup_database(db_path, dest, stamp):
         try:
             with dst:
                 src.backup(dst)
+            leave_out_short_stays(dst)
             result = dst.execute('PRAGMA integrity_check').fetchone()[0]
         finally:
             dst.close()

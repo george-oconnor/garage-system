@@ -338,7 +338,8 @@ class CarReport(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
     kind = db.Column(db.String(30), nullable=False)
     provider = db.Column(db.String(30), nullable=False, default='oneauto')
-    # 'ready', 'pending' (the provider is still preparing it) or 'failed'
+    # 'ready', 'pending' (the provider is still preparing it), 'failed', or 'expired' (the answer
+    # was held as long as its licence allows and has been wiped: reports.KEEP_HOURS)
     status = db.Column(db.String(10), nullable=False, default='ready')
     cost_cents = db.Column(db.Integer, nullable=False, default=0)   # what the provider charged us
     mileage = db.Column(db.Integer, nullable=True)                  # the car's mileage it was asked with
