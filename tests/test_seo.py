@@ -40,13 +40,13 @@ def test_policies_and_login_are_indexable_with_their_own_address(anon):
 def test_private_and_secret_pages_are_noindex(app, anon, client, db):
     car = make_car()
     db.session.commit()
-    for response in (client.get('/home'), client.get(f'/cars/{car.id}'), client.get('/account'),
+    for response in (client.get('/dashboard'), client.get(f'/cars/{car.id}'), client.get('/account'),
                      anon.get('/reset_password'), anon.get('/reminders/off/nope')):
         head = _head(response.get_data(as_text=True))
         assert '<meta name="robots" content="noindex">' in head
         assert 'rel="canonical"' not in head and 'og:image' not in head
-    # The dashboard shares "/" with the front page, and isn't for search engines
-    assert 'noindex' in _head(client.get('/').get_data(as_text=True))
+    # The front page is the same page whoever asks, so it reads the same to a search engine
+    assert 'noindex' not in _head(client.get('/').get_data(as_text=True))
 
 
 def test_sitemap_lists_public_pages_and_follows_sign_up(app, anon):

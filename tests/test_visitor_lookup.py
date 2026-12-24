@@ -168,7 +168,7 @@ def test_existing_account_and_logged_in_people(app, anon, client, user, provider
     assert Car.query.count() == 0 and VehicleLookup.query.one().user_id is None
     # Logged in, the box isn't for you
     assert client.post('/lookup', data={'registration': '201D5'}).headers['Location'].endswith('/cars/new')
-    assert client.get('/your-car').headers['Location'].endswith('/home')
+    assert client.get('/your-car').headers['Location'].endswith('/dashboard')
     assert provider == ['201D12345']
 
 
@@ -239,7 +239,7 @@ def test_a_forgotten_lookup_is_not_added_later(app, anon, provider, paul):
         looked_up['at'] = (datetime.utcnow() - VISITOR_CAR_WAITS - timedelta(minutes=1)).isoformat()
         sess['visitor_car'] = looked_up
     assert anon.get('/login').status_code == 200                         # the ordinary login page
-    assert _log_in(anon).headers['Location'].endswith('/home')
+    assert _log_in(anon).headers['Location'].endswith('/dashboard')
     assert Car.query.filter_by(garage_id=paul.garage.id).count() == 0
 
 

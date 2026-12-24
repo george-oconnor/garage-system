@@ -221,7 +221,7 @@ def test_change_name(client, app):
     assert 'Name saved' in r.get_data(as_text=True)
     user = User.query.filter_by(email='tester@example.com').one()
     assert user.full_name == 'Georgina Byrne'
-    assert '>Georgina<' in client.get('/home').get_data(as_text=True)
+    assert '>Georgina<' in client.get('/dashboard').get_data(as_text=True)
 
     assert client.post('/account/name', data={'nm-first_name': '', 'nm-last_name': 'Byrne'}).status_code == 400
     assert User.query.filter_by(email='tester@example.com').one().first_name == 'Georgina'

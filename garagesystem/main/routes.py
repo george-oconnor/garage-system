@@ -9,11 +9,17 @@ from garagesystem.tenancy import cars_query, events_query, stock_query, tasks_qu
 main = Blueprint('main', __name__)
 
 
+def front_door():
+    """Where "back to the start" leads: the dashboard for someone logged in,
+    the public front page for anyone else."""
+    return url_for('main.home' if current_user.is_authenticated else 'main.index')
+
+
 @main.route('/')
 def index():
-    """The front door: the dashboard if you're logged in, the public page if not."""
-    if current_user.is_authenticated:
-        return home()
+    """The public front page, the same address for everyone. The dashboard
+    has its own (/dashboard); someone logged in finds a button to it here in
+    place of the sign-up ones."""
     from garagesystem.cars.lookup import visitor_lookups_open
     from garagesystem.users.utils import registration_open, turnstile_enabled
     is_open = registration_open()
@@ -82,6 +88,12 @@ def your_car_page(form=None, login_form=None):
 
 
 @main.route('/home')
+def old_home():
+    """Where the dashboard used to be: old links and bookmarks still arrive."""
+    return redirect(url_for('main.home'), code=301)
+
+
+@main.route('/dashboard')
 @login_required
 def home():
     cars = cars_query().order_by(Car.date_added.desc()).all()

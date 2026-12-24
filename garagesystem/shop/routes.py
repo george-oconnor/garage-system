@@ -8,6 +8,7 @@ from flask_login import current_user, login_required
 from garagesystem import checks, csrf, db, limiter, memberships, payments, sharing, tiers
 from garagesystem.cars import reports
 from garagesystem.models import Car, Purchase
+from garagesystem.main.routes import front_door
 from garagesystem.tenancy import all_cars_query, current_garage, garage_id
 
 shop = Blueprint('shop', __name__)
@@ -106,7 +107,7 @@ def check():
     else:
         looked_up = lookup.waiting_car(session)
         if not looked_up:
-            return redirect(url_for('main.index'))
+            return redirect(front_door())
         reg, image = lookup.normalise_registration(looked_up['registration']), looked_up.get('image')
     known = lookup.known(reg)
     car = lookup.visitor_teaser(reg)
@@ -169,7 +170,7 @@ def check_result(token):
             logging_in=request.args.get('login') == '1' or not registration_open(), can_join=registration_open(),
             turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
     if _told_refunded(purchase):
-        return redirect(url_for('main.index'))
+        return redirect(front_door())
     if purchase.status in ('created', 'expired'):
         flash('No payment was taken.', 'info')
         return redirect(url_for('shop.check'))

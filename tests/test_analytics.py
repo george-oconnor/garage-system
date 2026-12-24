@@ -24,7 +24,7 @@ def _script_tag(html):
 
 
 def test_nothing_is_added_without_a_measurement_id(anon, client):
-    for page in (anon.get('/'), anon.get('/privacy'), client.get('/home')):
+    for page in (anon.get('/'), anon.get('/privacy'), client.get('/dashboard')):
         html = page.get_data(as_text=True)
         assert 'consent.js' not in html and 'cookieBanner' not in html and 'Cookie settings' not in html
         assert 'googletagmanager' not in html

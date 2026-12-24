@@ -14,9 +14,12 @@
 </script>
 {% endblock head %}
 
+{# Someone already logged in is shown the way to their dashboard in place of the sign-up buttons. #}
 {% macro cta(extra='') %}
 <div class="d-flex flex-wrap gap-2 {{ extra }}">
-    {% if registration_open %}
+    {% if current_user.is_authenticated %}
+    <a href="{{ url_for('main.home') }}" class="btn btn-primary btn-lg px-4">Go to your dashboard</a>
+    {% elif registration_open %}
     <a href="{{ url_for('users.register') }}" class="btn btn-primary btn-lg px-4">Create a free account</a>
     <a href="{{ url_for('users.login') }}" class="btn btn-outline-light btn-lg px-4 tmc-on-dark">Log in</a>
     {% else %}
@@ -35,7 +38,7 @@
                 <h1 class="tmc-hero-title">Too many cars?<br><span>There's no such thing.</span></h1>
                 <p class="tmc-hero-lead">{{ app_name }} keeps the service history, NCT, tax, insurance, fuel and
                     costs for every car you own in one place, and tells you what's due next.</p>
-                {% if plate_lookup %}
+                {% if plate_lookup and not current_user.is_authenticated %}
                 <form method="POST" action="{{ url_for('main.visitor_lookup') }}" class="tmc-plate-form" id="plate-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <label class="reg-plate tmc-plate" for="plate">
@@ -117,14 +120,16 @@
 <section class="tmc-section text-center">
     <h2 class="tmc-h2 mb-3">Made in Ireland, for people with too many cars</h2>
     <div class="d-inline-flex flex-wrap gap-2 justify-content-center">
-        {% if registration_open %}
+        {% if current_user.is_authenticated %}
+        <a href="{{ url_for('main.home') }}" class="btn btn-primary btn-lg px-4">Go to your dashboard</a>
+        {% elif registration_open %}
         <a href="{{ url_for('users.register') }}" class="btn btn-primary btn-lg px-4">Create a free account</a>
         {% else %}
         <a href="{{ url_for('users.login') }}" class="btn btn-primary btn-lg px-4">Log in</a>
         {% endif %}
     </div>
 </section>
-{% if plate_lookup and turnstile_site_key %}
+{% if plate_lookup and turnstile_site_key and not current_user.is_authenticated %}
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <script>
 // The robot check runs out of sight. If the button is pressed before it has

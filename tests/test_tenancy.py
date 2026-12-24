@@ -213,7 +213,7 @@ def test_settings_is_admin_only(app, client, other):
     them = login(app.test_client(), _db.session.get(User, other['user']))
     assert them.get('/settings').status_code == 403
     assert them.post('/settings', data={'vehicle_lookup_provider': 'regcheck'}).status_code == 403
-    assert '/settings' not in them.get('/').get_data(as_text=True)
+    assert '/settings' not in them.get('/dashboard').get_data(as_text=True)
 
 
 def test_account_without_a_garage_is_refused(app):
@@ -221,12 +221,13 @@ def test_account_without_a_garage_is_refused(app):
     _db.session.add(user)
     _db.session.commit()
     c = login(app.test_client(), user)
-    for url in ('/', '/cars', '/board', '/shelf'):
+    for url in ('/dashboard', '/cars', '/board', '/shelf'):
         assert c.get(url).status_code == 403, url
+    assert c.get('/').status_code == 200          # the public front page is open to anyone
 
 
 def test_anonymous_is_sent_to_login(app, mine):
     c = app.test_client()
-    for url in ('/home', '/cars', f'/cars/{mine["car"]}', '/board', '/shelf', '/settings'):
+    for url in ('/dashboard', '/cars', f'/cars/{mine["car"]}', '/board', '/shelf', '/settings'):
         r = c.get(url)
         assert r.status_code == 302 and '/login' in r.headers['Location'], url

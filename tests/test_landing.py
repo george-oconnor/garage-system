@@ -23,10 +23,23 @@ def test_front_page_offers_signup_once_open(app):
     assert 'Create a free account' in page and '/register' in page and 'opening soon' not in page
 
 
-def test_logged_in_front_page_is_the_dashboard(client):
+def test_front_page_and_dashboard_have_their_own_addresses(app, client, db):
     make_car(registration='201D12345')
-    for url in ('/', '/home'):
-        page = client.get(url).get_data(as_text=True)
+    db.session.commit()
+    # "/" is the public page for everyone; someone logged in is shown the way to their dashboard, not asked to sign up
+    front = client.get('/').get_data(as_text=True)
+    assert 'Too many cars?' in front and '<h1>Dashboard</h1>' not in front
+    assert 'href="/dashboard"' in front and 'Go to your dashboard' in front
+    assert 'Create a free account' not in front and 'action="/lookup"' not in front
+    # The logo leads into the app for someone logged in, and to the front page for a visitor
+    assert 'class="navbar-brand d-flex align-items-center" href="/dashboard"' in front
+    assert 'class="navbar-brand d-flex align-items-center" href="/"' in app.test_client().get('/').get_data(as_text=True)
+    # The dashboard's old address still arrives, and a visitor is sent to log in
+    old = client.get('/home')
+    assert old.status_code == 301 and old.headers['Location'].endswith('/dashboard')
+    assert '/login' in app.test_client().get('/dashboard').headers['Location']
+    for url in ('/dashboard',):
+        page = client.get(url, follow_redirects=True).get_data(as_text=True)
         assert '<h1>Dashboard</h1>' in page and 'Add a car' in page and 'Create a free account' not in page
         # The same look as the garage: tiles with buttons, then cards.
         assert 'href="/attention"' in page and '<h2>Your cars</h2>' in page and 'stat-card' not in page
@@ -35,7 +48,7 @@ def test_logged_in_front_page_is_the_dashboard(client):
 
 
 def test_new_account_is_welcomed(client):
-    page = client.get('/').get_data(as_text=True)
+    page = client.get('/dashboard').get_data(as_text=True)
     assert 'Welcome to Too Many Cars' in page and 'Add your first car' in page and 'cp-tiles' not in page
 
 
