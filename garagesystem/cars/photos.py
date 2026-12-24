@@ -20,6 +20,7 @@ from flask import current_app
 from garagesystem import db, oneauto
 from garagesystem.models import Car, StockPhoto
 
+CENTS = 18                      # what the image service charges for one link
 LASTS = timedelta(days=7)
 SPARE = timedelta(hours=2)          # a link this close to its end isn't handed to a new car
 SEARCH, IMAGE, IMAGE_CENTS = '/vehicleimagery/imagesearch/', '/vehicleimagery/imagefromid/', 18
@@ -122,6 +123,8 @@ def retire(now=None):
             car.image_url = None
         car.image_until = None
         changed += 1
-    StockPhoto.query.filter(StockPhoto.issued_at <= now - LASTS).delete(synchronize_session=False)
+    # The link goes; the row stays, so what was spent on photos can still be counted.
+    StockPhoto.query.filter(StockPhoto.issued_at <= now - LASTS, StockPhoto.url != '').update(
+        {'url': ''}, synchronize_session=False)
     db.session.commit()
     return changed
