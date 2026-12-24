@@ -100,6 +100,17 @@ def login():
     return render_template('users/login.html', title='Login', form=form, registration_open=registration_open())
 
 
+def car_stop(user, car):
+    """Where someone lands with the car they looked up: its page, or the
+    order page of the report they came for (the valuation page's plate box
+    notes it in the session; main.visitor_lookup)."""
+    from garagesystem.cars import reports
+    wanted = reports.KINDS.get(session.pop('visitor_wants', None) or '')
+    if wanted is not None and wanted in reports.on_offer(user):
+        return url_for('cars.order_report', car_id=car.id, kind=wanted.key)
+    return url_for('cars.view_car', car_id=car.id)
+
+
 def _take_waiting_car(user):
     """After logging in: put the car this browser looked up on the front page
     into the person's garage and go to it. None if there is no such car."""
@@ -112,7 +123,7 @@ def _take_waiting_car(user):
     reg = normalise_registration(looked_up['registration'])
     for car in garage.cars:
         if normalise_registration(car.registration) == reg:
-            return redirect(url_for('cars.view_car', car_id=car.id))        # already theirs
+            return redirect(car_stop(user, car))        # already theirs
     if not tiers.room_for_a_car(garage):
         return tiers.needs_upgrade('car', garage)
     car = add_visitor_car(user, garage.id, reg, looked_up.get('image'))
@@ -120,7 +131,7 @@ def _take_waiting_car(user):
         return None
     db.session.commit()
     flash(f'{car.registration} added to your garage.', 'success')
-    return redirect(url_for('cars.view_car', car_id=car.id))
+    return redirect(car_stop(user, car))
 
 
 @users.route('/logout')
@@ -222,7 +233,7 @@ def verify_email(token):
                 return redirect(url_for('people.join', token=invited.token))
             cars = user.garage.cars if user.garage else []
             if len(cars) == 1:
-                return redirect(url_for('cars.view_car', car_id=cars[0].id))
+                return redirect(car_stop(user, cars[0]))
             return redirect(url_for('main.home'))
     if current_user.is_authenticated:
         return redirect(url_for('main.home'))

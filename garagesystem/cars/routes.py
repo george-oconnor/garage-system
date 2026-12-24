@@ -429,7 +429,9 @@ def add_mileage(car_id):
         for field_errors in form.errors.values():
             for error in field_errors:
                 flash(error, 'danger')
-    return redirect(url_for('cars.view_car', car_id=car_id))
+    # A report's order page asks for a first reading and wants the person back there.
+    from garagesystem.users.utils import safe_next
+    return redirect(safe_next(request.form.get('next'), url_for('cars.view_car', car_id=car_id)))
 
 
 @cars.route('/cars/<int:car_id>/mileage/<int:log_id>/delete', methods=['POST'])
@@ -500,6 +502,7 @@ def order_report(car_id, kind):
         analytics.viewed(item)
         checkout_event = analytics.checkout_event(item)
     return render_template('cars/report_order.html', title=kind.name, car=car, kind=kind, problem=problem,
+                           needs_mileage=kind.needs_mileage and not car.latest_mileage, today=date.today(),
                            checkout_event=checkout_event,
                            offer=reports.offer(car, kind), previous=reports.latest(car, kind.key),
                            by_card=by_card, price=card_price if by_card else kind.cost_cents,
