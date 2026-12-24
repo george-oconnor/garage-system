@@ -67,10 +67,10 @@ def test_signup_verify_login(anon, open_signup):
     assert _db.session.get(User, user.id).is_verified
 
     # By email, in any case
-    assert _log_in(anon).headers['Location'].endswith('/home')
+    assert _log_in(anon).headers['Location'].endswith('/dashboard')
     assert anon.get('/cars').status_code == 200
     again = anon.application.test_client()
-    assert _log_in(again, email='MARY@example.com').headers['Location'].endswith('/home')
+    assert _log_in(again, email='MARY@example.com').headers['Location'].endswith('/dashboard')
     # A new account sees an empty garage, not the first user's
     assert anon.get('/').status_code == 200 and anon.get('/settings').status_code == 403
 
@@ -131,7 +131,7 @@ def test_password_reset_confirms_the_address(anon, open_signup):
     anon.post('/reset_password', data={'email': 'mary@example.com'})
     anon.post(_link('/reset_password/'), data={'password': 'brand new pass', 'confirm_password': 'brand new pass'})
     assert User.query.filter_by(email='mary@example.com').one().is_verified
-    assert _log_in(anon, password='brand new pass').headers['Location'].endswith('/home')
+    assert _log_in(anon, password='brand new pass').headers['Location'].endswith('/dashboard')
 
 
 def test_password_reset_is_followed_by_a_notice(anon, open_signup):
@@ -204,13 +204,13 @@ def test_redirect_after_login_stays_on_site(app, anon):
     user.password = bcrypt.generate_password_hash('correct horse').decode()
     _db.session.commit()
     r = anon.post('/login?next=https://evil.example/x', data={'email': 'tester@example.com', 'password': 'correct horse'})
-    assert r.headers['Location'].endswith('/home') and 'evil' not in r.headers['Location']
+    assert r.headers['Location'].endswith('/dashboard') and 'evil' not in r.headers['Location']
     anon.get('/logout')
     r = anon.post('/login?next=/board', data={'email': 'tester@example.com', 'password': 'correct horse'})
     assert r.headers['Location'].endswith('/board')
     for bad in ('//evil.example', '/\\evil.example', 'https://evil.example', 'javascript:alert(1)', 'board'):
-        assert safe_next(bad, '/home') == '/home', bad
-    assert safe_next('/cars/3?tab=fuel', '/home') == '/cars/3?tab=fuel'
+        assert safe_next(bad, '/dashboard') == '/dashboard', bad
+    assert safe_next('/cars/3?tab=fuel', '/dashboard') == '/cars/3?tab=fuel'
 
 
 def test_board_next_field_stays_on_site(client):

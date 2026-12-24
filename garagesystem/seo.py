@@ -59,7 +59,8 @@ def seo_context():
     public = (
         endpoint in PUBLIC_PAGES
         and request.method in ('GET', 'HEAD')      # uptime monitors and link checkers ask with HEAD
-        and not current_user.is_authenticated
+        # The front page is the same page whoever asks; the others are for visitors.
+        and (endpoint == 'main.index' or not current_user.is_authenticated)
         and (endpoint != 'users.register' or _registration_open())
         and (endpoint != 'main.pricing' or _tiers_enforced())
     )

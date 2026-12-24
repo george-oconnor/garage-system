@@ -163,7 +163,7 @@ def test_pay_then_sign_up_then_read_it(app, anon, world):
     for owners in ('Add event', 'Log fill-up', 'Update mileage', 'Edit car', 'Next service', 'Insurance', 'Add a photo', 'Book now'):
         assert owners not in header, owners
     assert f'/cars/{car.id}/reports/{report.id}' in header and '>Remove<' in header
-    assert 'Skoda' not in anon.get('/home').get_data(as_text=True)
+    assert 'Skoda' not in anon.get('/dashboard').get_data(as_text=True)
     # The link keeps working, and is nobody else's way in
     assert anon.get(f'/check/{purchase.token}').headers['Location'].endswith(f'/reports/{report.id}')
     assert '/login' in app.test_client().get(f'/check/{purchase.token}').headers['Location']

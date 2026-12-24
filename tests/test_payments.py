@@ -303,7 +303,7 @@ def test_refunded_when_the_car_has_gone(app, shop, buyer, stripe, api):
     assert Purchase.query.one().car_id is None                                    # the tie is cut with the car
     stripe.pay('cs_test_1')
     r = shop.get(f'/purchases/{purchase.id}/return')
-    assert r.headers['Location'].endswith('/home')
+    assert r.headers['Location'].endswith('/dashboard')
     assert Purchase.query.one().status == 'refunded' and stripe.refunds == ['pi_cs_test_1'] and api['calls'] == []
 
 
