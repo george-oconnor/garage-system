@@ -191,7 +191,7 @@ def pricing():
     return render_template(
         'pricing.html', title='Pricing', tiers=[tiers.TIERS[k] for k in tiers.ORDER],
         mine=tiers.of(garage).key if garage is not None else None, can_buy=tiers.can_buy(), reports=sold,
-        member=memberships.has_membership(garage), on_sale=memberships.state() == 'open')
+        member=memberships.has_membership(garage), on_sale=memberships.state() == 'open', is_built=tiers.built)
 
 
 @main.route('/settings/tier/<int:garage_id>', methods=['POST'])

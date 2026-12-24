@@ -291,6 +291,19 @@ class Purchase(db.Model):
     done_at = db.Column(db.DateTime, nullable=True)                 # delivered or refunded
 
 
+class PlanFetch(db.Model):
+    """One report the site fetched for a garage because its plan includes it
+    (garagesystem/extras.py). Kept by garage and registration, not by car, so
+    the count survives the car being deleted."""
+    id = db.Column(db.Integer, primary_key=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id'), nullable=False, index=True)
+    registration = db.Column(db.String(20), nullable=False)
+    kind = db.Column(db.String(30), nullable=False)
+    status = db.Column(db.String(10), nullable=False, default='ready')     # as CarReport.status
+    cost_cents = db.Column(db.Integer, nullable=False, default=0)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+
 class CarReport(db.Model):
     """One paid report bought for a car from the data provider: a valuation,
     the manufacturer's service schedule, a history check and so on (the kinds

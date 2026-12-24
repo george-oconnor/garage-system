@@ -69,6 +69,15 @@
                     {%- elif members.state == 'test' %} Test keys: only administrators can buy.
                     {%- elif members.state == 'closed' %} Only administrators can buy until the switch is on.
                     {%- elif members.state == 'limits' %} Only administrators can buy until each plan's limits are applied.{% endif %}</p>
+                {{ switch('plan_extras_on', 'Fetch what each plan includes, nightly', config['PLAN_EXTRAS_ON']) }}
+                <div class="ad-fields mb-2">
+                    <div>
+                        <label class="form-label" for="plan_extras_daily_cap">Most that may cost in a day (€)</label>
+                        <input class="form-control" type="number" min="0" max="10000" step="0.01" id="plan_extras_daily_cap" name="plan_extras_daily_cap"
+                               value="{{ '{:g}'.format(config['PLAN_EXTRAS_DAILY_CAP_EUR']) }}">
+                    </div>
+                </div>
+                <p class="cp-meta mb-2">{{ extras.due }} due now, about €{{ '%.2f' | format(extras.due_cents / 100) }}. {{ extras.count }} fetched in 30 days, €{{ '%.2f' | format(extras.cents / 100) }}.</p>
                 <a href="{{ url_for('main.pricing') }}">Pricing page</a>
             </div>
 
