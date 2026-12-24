@@ -70,17 +70,19 @@ def test_history(report, first=None):
     return found
 
 
-def _span(start, end):
+def _span(start, end, what):
+    """One uncovered stretch. `what` is 'No tax' or 'No test'; the hover
+    reads "No test for 10 months" with the dates under it."""
     months = round((end - start).days / 30.44)
-    length = f"about {months} month{'' if months == 1 else 's'}" if months < 24 else f'about {months / 12:.1f} years'.replace('.0 ', ' ')
-    return {'from': start.isoformat(), 'to': end.isoformat(),
-            'detail': f'{reports.day_text(start)} to {reports.day_text(end)} · {length}'}
+    length = f"{months} month{'' if months == 1 else 's'}" if months < 24 else f'{months / 12:.1f} years'.replace('.0 ', ' ')
+    return {'from': start.isoformat(), 'to': end.isoformat(), 'title': f'{what} for {length}',
+            'detail': f'{reports.day_text(start)} to {reports.day_text(end)}'}
 
 
 def gaps(report, since=None):
     """The stretches a history check leaves uncovered, for two thin lanes
     along the foot of the life chart: [{'label', 'colour', 'spans':
-    [{'from', 'to', 'detail'}]}], a group left out when it has none.
+    [{'from', 'to', 'title', 'detail'}]}], a group left out when it has none.
 
     Untaxed: a disc lasts twelve months at most, so when one ran out more
     than twelve months after the one before, the months in between had no
@@ -94,7 +96,7 @@ def gaps(report, since=None):
     for disc, before in zip(discs, discs[1:]):
         start, end = before['expires'], add_months(disc['expires'], -12)
         if disc['untaxed'] >= 2 and start < end and (since is None or end > since):
-            untaxed.append(_span(start, end))
+            untaxed.append(_span(start, end, 'No tax'))
     tests = test_history(report, first)
     untested = []
     for test, before in zip(tests, tests[1:]):
@@ -103,7 +105,7 @@ def gaps(report, since=None):
         allowed = 24 if test['kind'] == 'nct' and first and (test['date'] - first).days < 3653 else 12
         start = before['until'] or add_months(before['date'], allowed)
         if start < test['date']:
-            untested.append(_span(start, test['date']))
+            untested.append(_span(start, test['date'], 'No test'))
     found = [{'label': 'No tax on record', 'colour': '#d92d20', 'spans': untaxed[::-1]},
              {'label': 'No test in date', 'colour': '#d97706', 'spans': untested[::-1]}]
     return [group for group in found if group['spans']]

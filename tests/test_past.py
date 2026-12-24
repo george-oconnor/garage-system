@@ -343,10 +343,10 @@ def test_untaxed_and_untested_stretches_for_the_life_chart():
     found = {g['label']: g for g in past.gaps(report)}
     # Tax ran out in March 2023 and the next disc covers 2024: nine months with none.
     assert found['No tax on record']['spans'] == [
-        {'from': '2023-03-31', 'to': '2023-12-31', 'detail': '31 Mar 2023 to 31 Dec 2023 · about 9 months'}]
+        {'from': '2023-03-31', 'to': '2023-12-31', 'title': 'No tax for 9 months', 'detail': '31 Mar 2023 to 31 Dec 2023'}]
     # A yearly test passed 22 months after the last: out of test from a year after that one.
     assert found['No test in date']['spans'] == [
-        {'from': '2022-09-02', 'to': '2023-07-15', 'detail': '2 Sep 2022 to 15 Jul 2023 · about 10 months'}]
+        {'from': '2022-09-02', 'to': '2023-07-15', 'title': 'No test for 10 months', 'detail': '2 Sep 2022 to 15 Jul 2023'}]
     assert past.gaps(_Stub({'tax_dates_list': [{'tax_expiry_date': '2024-12-31', 'tax_interval_months': 12}]})) == []
 
 

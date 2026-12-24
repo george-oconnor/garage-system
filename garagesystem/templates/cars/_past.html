@@ -4,7 +4,7 @@
 {% macro verdict(bad, good_word, bad_word) %}{% if bad is none %}<span class="cp-meta">Not stated</span>{% elif bad %}<span class="cp-warn">{{ bad_word }}</span>{% else %}<span class="cp-good">{{ good_word }}</span>{% endif %}{% endmacro %}
 {% macro bar(items, ticks) %}
 <div class="pl-bar">
-    {% for i in items %}<span style="left: {{ i.left }}%; width: {{ i.width }}%; background: {{ i.colour }}" data-tip-colour="{{ i.colour }}" data-tip-title="{{ i.label or i.type }}{% if i.inferred %} (going by the next sale){% endif %}{% if i.you %} · you{% elif i.bought_from %} · bought from {{ i.bought_from }}{% endif %}" data-tip="{{ i.when }} · {{ i.length }}" aria-label="{{ i.label or i.type }}: {{ i.when }} ({{ i.length }})"></span>{% endfor %}
+    {% for i in items %}<span style="left: {{ i.left }}%; width: {{ i.width }}%; background: {{ i.colour }}" data-tip-colour="{{ i.colour }}" data-tip-title="{{ i.label or i.type }}{% if i.you %} · you{% elif i.bought_from %} · bought from {{ i.bought_from }}{% endif %}" data-tip="{{ i.when }} · {{ i.length }}" aria-label="{{ i.label or i.type }}: {{ i.when }} ({{ i.length }})"></span>{% endfor %}
 </div>
 <div class="pl-ticks" aria-hidden="true">{% for t in ticks %}<span style="left: {{ t.left }}%">{{ t.year }}</span>{% endfor %}</div>
 {% endmacro %}
