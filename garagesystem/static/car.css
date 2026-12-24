@@ -408,3 +408,10 @@ i.pl-x-none { background: #dfe5ec; }
 input.qk-vin { max-width: 26rem; }
 .qk-versions { max-height: 22rem; overflow-y: auto; padding: 2px; border: 1px solid #e3e9ef; border-radius: 10px; padding: 10px 14px; }
 .qk-versions .form-check { margin: 0; padding-top: 4px; padding-bottom: 4px; }
+
+/* ---------- Finance ---------- */
+.fin-table th:not(:first-child), .fin-table td:not(:first-child) { text-align: right; white-space: nowrap; }
+.fin-table tfoot td { font-weight: 700; border-top: 2px solid #dfe6ee; border-bottom: 0; }
+.fin-good { color: #17693f; font-weight: 600; }
+.fin-bad { color: #b42318; font-weight: 600; }
+.fin-table th[data-tip], .cp-tile[data-tip] { cursor: help; }

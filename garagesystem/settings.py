@@ -187,7 +187,7 @@ def services(now):
     ]
 
 
-def other_spend(since=None):
+def other_spend(since=None, until=None):
     """What One Auto charged for things that aren't a report on a car, as
     [{'title', 'bought', 'cents'}]: plate and VIN lookups, stock photos, and
     what is sold without a car in the garage."""
@@ -204,16 +204,22 @@ def other_spend(since=None):
         where = [VehicleLookup.provider == provider, VehicleLookup.charged.is_(True)]
         if since is not None:
             where.append(VehicleLookup.date_added >= since)
+        if until is not None:
+            where.append(VehicleLookup.date_added < until)
         made = db.session.query(func.count(VehicleLookup.id)).filter(*where).scalar() or 0
         add(title, made, made * each)
 
     where = [StockPhoto.issued_at >= since] if since is not None else []
+    if until is not None:
+        where.append(StockPhoto.issued_at < until)
     made = db.session.query(func.count(StockPhoto.id)).filter(*where).scalar() or 0
     add('Stock photos', made, made * photos.CENTS)
 
     where = [Purchase.kind.in_(list(quick.KINDS)), Purchase.status == 'delivered']
     if since is not None:
         where.append(Purchase.date_added >= since)
+    if until is not None:
+        where.append(Purchase.date_added < until)
     costs = {}
     for kind, details in db.session.query(Purchase.kind, Purchase.details).filter(*where).all():
         try:

@@ -1,0 +1,118 @@
+{% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{% block content %}
+{% macro euro(cents) %}{% if cents is none %}—{% else %}{{ '−' if cents < 0 }}€{{ '{:,.2f}'.format((cents | abs) / 100) }}{% endif %}{% endmacro %}
+{% set this = months[0] %}
+{% set fee_tip = 'Stripe fees are not recorded, so they are worked out at ' ~ card_percent ~ '% + ' ~ card_fixed ~ 'c a payment.' %}
+{% set account_tip = 'One Auto spend on free lookups and stock photos, divided by the accounts made.' %}
+{% set customer_tip = 'The same spend, divided by the people who paid for the first time.' %}
+<div class="cp">
+
+<section class="cp-hero gp-hero">
+    <div class="cp-hero-main">
+        <a class="cp-back" href="{{ url_for('main.settings') }}"><i class="bi bi-arrow-left me-1"></i>Admin</a>
+        <h1>Finance</h1>
+        <p class="cp-band-sub">{{ now.strftime('%B %Y') }}</p>
+    </div>
+</section>
+
+<div class="cp-tiles">
+    <div class="cp-tile">
+        <span class="cp-tile-top"><span class="cp-label">Income</span><span class="cp-price">{{ euro(ever.income) }} in all</span></span>
+        <span class="cp-big">{{ euro(this.income) }}</span>
+        <span class="cp-sub">{{ this.sales }} sale{{ 's' if this.sales != 1 }}</span>
+    </div>
+    <div class="cp-tile">
+        <span class="cp-tile-top"><span class="cp-label">One Auto</span><span class="cp-price">{{ euro(ever.spend) }} in all</span></span>
+        <span class="cp-big">{{ euro(this.spend) }}</span>
+        <span class="cp-sub">{{ euro(this.where[0][1]) }} of it sold on</span>
+    </div>
+    <div class="cp-tile{{ ' cp-tone-bad' if this.left < 0 }}" data-tip="Income, less One Auto, less Stripe fees. {{ fee_tip }}">
+        <span class="cp-tile-top"><span class="cp-label">Left</span><span class="cp-price">{{ euro(ever.left) }} in all</span></span>
+        <span class="cp-big">{{ euro(this.left) }}</span>
+        <span class="cp-sub">after about {{ euro(this.fees) }} to Stripe</span>
+    </div>
+    <div class="cp-tile" data-tip="{{ account_tip }}">
+        <span class="cp-tile-top"><span class="cp-label">A new account costs</span><span class="cp-price">{{ euro(ever.per_account) }} in all</span></span>
+        <span class="cp-big">{{ euro(this.per_account) }}</span>
+        <span class="cp-sub">{{ this.accounts }} made · a paying customer {{ euro(this.per_customer) }}</span>
+    </div>
+    <div class="cp-tile" data-tip="What the current memberships bring in a month. Their payments are taken by Stripe and are not in the income here.">
+        <span class="cp-tile-top"><span class="cp-label">Memberships</span></span>
+        <span class="cp-big">{{ euro(members.monthly) }}<small> a month</small></span>
+        <span class="cp-sub">{{ members.paying }} paying</span>
+    </div>
+</div>
+
+<div class="d-grid gap-4">
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Month By Month</h2></div>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 adm-table fin-table">
+                <thead><tr><th>Month</th><th>Income</th><th>One Auto</th><th data-tip="{{ fee_tip }}">Stripe</th><th>Left</th>
+                    <th>Accounts</th><th data-tip="{{ account_tip }}">Each Cost</th>
+                    <th>New Customers</th><th data-tip="{{ customer_tip }}">Each Cost</th></tr></thead>
+                <tbody>
+                    {% for m in months %}
+                    <tr>
+                        <td class="text-nowrap">{{ m.start.strftime('%B %Y') }}</td>
+                        <td>{{ euro(m.income) }}</td><td>{{ euro(m.spend) }}</td><td>{{ euro(m.fees) }}</td>
+                        <td class="{{ 'fin-bad' if m.left < 0 else 'fin-good' if m.left > 0 }}">{{ euro(m.left) }}</td>
+                        <td>{{ m.accounts }}</td><td>{{ euro(m.per_account) }}</td>
+                        <td>{{ m.customers }}</td><td>{{ euro(m.per_customer) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td>In all</td>
+                        <td>{{ euro(ever.income) }}</td><td>{{ euro(ever.spend) }}</td><td>{{ euro(ever.fees) }}</td>
+                        <td class="{{ 'fin-bad' if ever.left < 0 else 'fin-good' if ever.left > 0 }}">{{ euro(ever.left) }}</td>
+                        <td>{{ ever.accounts }}</td><td>{{ euro(ever.per_account) }}</td>
+                        <td>{{ ever.customers }}</td><td>{{ euro(ever.per_customer) }}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <div class="cp-cols">
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>What Each Makes</h2></div>
+            {% if products %}
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 adm-table fin-table">
+                    <thead><tr><th>Sold</th><th>Number</th><th>Income</th><th>One Auto</th><th data-tip="{{ fee_tip }}">Stripe</th><th>Left</th><th>Each</th></tr></thead>
+                    <tbody>
+                        {% for p in products %}
+                        <tr>
+                            <td>{{ p.name }}</td><td>{{ p.sold }}</td><td>{{ euro(p.income) }}</td><td>{{ euro(p.cost) }}</td><td>{{ euro(p.fees) }}</td>
+                            <td class="{{ 'fin-bad' if p.left < 0 else 'fin-good' if p.left > 0 }}">{{ euro(p.left) }}</td><td>{{ euro(p.each) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="cp-meta mb-0">Nothing sold yet</p>
+            {% endif %}
+        </div>
+        <div class="d-grid gap-4">
+            <div class="cp-card cp-pad">
+                <div class="cp-head"><h2>Where One Auto Went</h2><span class="cp-src">{{ this.start.strftime('%B') }} · in all</span></div>
+                {% for title, cents, all_time in where %}
+                <div class="cp-row"><p class="mb-0">{{ title }}</p><p class="cp-title mb-0">{{ euro(cents) }} <span class="cp-meta">· {{ euro(all_time) }}</span></p></div>
+                {% endfor %}
+            </div>
+            <div class="cp-card cp-pad">
+                <div class="cp-head"><h2>Per Person</h2></div>
+                <div class="cp-row"><p class="mb-0">Income per paying customer <span class="cp-meta">× {{ each.customers }}</span></p><p class="cp-title mb-0">{{ euro(each.income) }}</p></div>
+                <div class="cp-row"><p class="mb-0">One Auto per account <span class="cp-meta">× {{ each.accounts }}</span></p><p class="cp-title mb-0">{{ euro(each.spend) }}</p></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+</div>
+{% include 'cars/_tip.html' %}
+{% endblock content %}

@@ -265,6 +265,16 @@ def set_tier(garage_id):
     return redirect(url_for('main.settings'))
 
 
+@main.route('/settings/finance')
+@login_required
+def finance():
+    """What came in, what the data cost, and what is left. See garagesystem/finance.py."""
+    if not current_user.is_admin:
+        abort(403)
+    from garagesystem import finance as money
+    return render_template('finance.html', title='Finance', **money.summary())
+
+
 @main.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
