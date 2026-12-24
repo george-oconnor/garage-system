@@ -270,7 +270,11 @@ def test_refunded_when_the_report_fails(app, shop, buyer, stripe, api):
     r = shop.get(f'/purchases/{purchase.id}/return')
     assert r.headers['Location'].endswith(f'/cars/{buyer.car_id}')
     page = shop.get(r.headers['Location']).get_data(as_text=True)
-    assert "couldn&#39;t be fetched, so your €2.99 has been refunded." in page
+    # Told in a pop-up they have to close, not a strip across the top
+    popup = page[page.index('id="refundModal"'):page.index("getElementById('refundModal')")]
+    assert 'We&#39;re Sorry' in popup or "We're Sorry" in popup
+    assert 'There was a problem fetching the valuation for your car. You have been refunded €2.99.' in popup
+    assert 'bootstrap.Modal' in page and 'alert-refund' not in page
     assert 'One Auto' not in page and 'No data found' not in page                # the supplier's wording stays with us
     purchase = Purchase.query.one()
     assert (purchase.status, purchase.report_id) == ('refunded', None) and stripe.refunds == ['pi_cs_test_1']
@@ -302,7 +306,8 @@ def test_a_refund_stripe_refuses_is_flagged_for_a_person(app, shop, buyer, strip
     stripe.refuses_refunds = True
     api['answers'] = [Answer(FAILED, 404)]
     r = shop.get(f'/purchases/{purchase.id}/return')
-    assert 'will be refunded' in shop.get(r.headers['Location']).get_data(as_text=True)
+    page = shop.get(r.headers['Location']).get_data(as_text=True)
+    assert 'id="refundModal"' in page and 'Your €2.99 will be refunded.' in page
     assert Purchase.query.one().status == 'refund_due' and 'REFUND NOT MADE' in caplog.text
     # The Admin page says so
     admin = login(app.test_client(), User.query.filter_by(email='tester@example.com').one())
@@ -326,7 +331,7 @@ def test_a_report_still_being_prepared_is_refunded_if_it_then_fails(app, shop, b
     assert Purchase.query.one().status == 'delivered' and stripe.refunds == []
     page = shop.get(r.headers['Location']).get_data(as_text=True)                 # looking at it asks again
     assert CarReport.query.one().status == 'failed'
-    assert Purchase.query.one().status == 'refunded' and stripe.refunds == ['pi_cs_test_1'] and 'has been refunded' in page
+    assert Purchase.query.one().status == 'refunded' and stripe.refunds == ['pi_cs_test_1'] and 'You have been refunded €2.99.' in page and 'id="refundModal"' in page
 
 
 def test_a_dropped_order_is_picked_up_again_but_a_running_one_is_not(app, shop, buyer, stripe, api):

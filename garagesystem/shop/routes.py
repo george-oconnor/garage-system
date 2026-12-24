@@ -40,9 +40,11 @@ def purchase_return(purchase_id):
         return render_template('shop/waiting.html', title=name, name=name, back=back)
     if purchase.status == 'refunded':
         # purchase.error is the supplier's own wording, kept for the Admin page.
-        flash(f"{name} couldn't be fetched, so your {euro(purchase.amount_cents)} has been refunded.", 'danger')
+        flash(f"There was a problem fetching the {name.lower()} for your car. "
+              f"You have been refunded {euro(purchase.amount_cents)}.", 'refund')
     elif purchase.status == 'refund_due':
-        flash(f"{name} couldn't be fetched. Your {euro(purchase.amount_cents)} will be refunded.", 'danger')
+        flash(f"There was a problem fetching the {name.lower()} for your car. "
+              f"Your {euro(purchase.amount_cents)} will be refunded.", 'refund')
     else:
         flash('No payment was taken.', 'info')
         if car is not None and kind is not None:
