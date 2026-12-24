@@ -4,7 +4,7 @@ from datetime import datetime, date
 
 from garagesystem import db, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
-from garagesystem.cars import cartell, past, plan, reports
+from garagesystem.cars import cartell, certs, past, plan, reports
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
@@ -238,6 +238,7 @@ def view_car(car_id):
     check = reports.check_summary(car)
     if check:
         cartell.ensure_page(check['report'])
+    waiting = certs.awaiting_certificate(car)
     worth = reports.worth(car)
     tax_estimate = motor_tax_estimate(car, facts)
     build = reports.latest(car, 'build_sheet')
@@ -250,17 +251,20 @@ def view_car(car_id):
         tax_estimate=tax_estimate, tax_rates_as_of=RATES_AS_OF,
         tiles=status_tiles(car, insights, facts, url_for('events.add_event', car_id=car.id),
                            tax_estimate=tax_estimate, check_tax=check['tax_expiry'] if check else None,
-                           tax_cost=check['tax_annual'] if check else None),
+                           tax_cost=check['tax_annual'] if check else None,
+                           certificate_href=url_for('events.view_event', event_id=waiting.id, _anchor='certificate')
+                           if waiting else None),
         check=check, worth=worth, today=date.today(),
         past=past.past_life(car, check['report'], worth) if check else None,
-        life=past.life_chart(check['report'], [(log.date, log.mileage) for log in car.mileage_logs]) if check else None,
+        life=past.life_chart(check['report'], [
+            (log.date, log.mileage, 'Test certificate' if log.certificate_event_id else 'Your reading')
+            for log in car.mileage_logs]) if check else None,
         tech=past.technical(check['report']) if check else [],
         equipment=past.equipment(check['report']) if check else [],
         check_details=past.details_of(check['report']) if check else {},
         my_reports=[(r, reports.KINDS[r.kind], reports.headline(r)) for r in car.reports
                     if r.kind in reports.KINDS and r.status != 'pending'],
-        earlier_points=reports.earlier_readings(car, car.purchase_date or min(
-            (log.date for log in car.mileage_logs), default=date.today())),
+        earlier_points=reports.earlier_readings(car, car.records_start or date.today()),
         past_years=reports.timeline_by_year(check['report']) if check else [],
         build=build if build is not None and build.status == 'ready' else None,
         built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,
@@ -345,7 +349,8 @@ def delete_car(car_id):
     owner = car.garage_id
     files = [(uploads.CAR_IMAGES, car.image_custom)]
     for event in car.service_events:
-        files += [(uploads.INVOICES, event.invoice_filename), (uploads.NCT_CERTS, event.nct_cert_filename)]
+        files += [(uploads.INVOICES, event.invoice_filename), (uploads.NCT_CERTS, event.nct_cert_filename),
+                  (uploads.NCT_CERTS, event.certificate_filename)]
     db.session.delete(car)
     db.session.commit()
     for kind, filename in files:

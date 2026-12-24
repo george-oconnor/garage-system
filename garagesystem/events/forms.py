@@ -1,6 +1,6 @@
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileAllowed
-from garagesystem.uploads import PdfContent
+from garagesystem.uploads import DocumentContent, PdfContent
 from wtforms import (
     StringField, IntegerField, FloatField, SelectField,
     TextAreaField, DateField, SubmitField, BooleanField, SelectMultipleField
@@ -64,8 +64,11 @@ class AddEventForm(FlaskForm):
                                      validators=[Optional(), NumberRange(min=0)])
     # NCT-specific
     nct_result = SelectField('NCT Result', choices=NCT_RESULTS, validators=[Optional()])
-    nct_cert = FileField('NCT Certificate (PDF)',
+    nct_cert = FileField('Test report or pass statement (PDF)',
                          validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.'), PdfContent()])
+    certificate = FileField('Certificate, when it arrives (PDF or photo)',
+                            validators=[Optional(), FileAllowed(['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+                                                                'A PDF or a photo only.'), DocumentContent()])
     nct_next_due = DateField('Next NCT Due (optional override)', validators=[Optional()])
     # Tax / Insurance
     expiry_date = DateField('Valid until', validators=[Optional()])
@@ -94,8 +97,11 @@ class EditEventForm(FlaskForm):
                                      validators=[Optional(), NumberRange(min=0)])
     # NCT-specific
     nct_result = SelectField('NCT Result', choices=NCT_RESULTS, validators=[Optional()])
-    nct_cert = FileField('Replace NCT Certificate (PDF)',
+    nct_cert = FileField('Test report or pass statement (PDF)',
                          validators=[Optional(), FileAllowed(['pdf'], 'PDF files only.'), PdfContent()])
+    certificate = FileField('Certificate, when it arrives (PDF or photo)',
+                            validators=[Optional(), FileAllowed(['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+                                                                'A PDF or a photo only.'), DocumentContent()])
     remove_nct_cert = BooleanField('Remove existing certificate')
     nct_next_due = DateField('Next NCT Due (optional override)', validators=[Optional()])
     expiry_date = DateField('Valid until', validators=[Optional()])
@@ -123,3 +129,9 @@ class AddLineItemForm(FlaskForm):
             self.description.errors.append('Description is required.')
             return False
         return True
+
+
+class CertificateForm(FlaskForm):
+    """The certificate on its own, added from the event's page once it arrives."""
+    certificate = FileField('Certificate', validators=[
+        DataRequired(), FileAllowed(['pdf', 'jpg', 'jpeg', 'png', 'webp'], 'A PDF or a photo only.'), DocumentContent()])

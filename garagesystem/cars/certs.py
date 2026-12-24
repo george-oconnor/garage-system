@@ -1,0 +1,215 @@
+"""Test certificates: reading the odometer history printed on them.
+
+An NCT certificate prints the reading taken at the test and up to three
+earlier ones, each with its date; the commercial test's Certificate of
+Roadworthiness prints the current reading and up to two earlier ones. Those
+are the only place a car's test readings come out, so when a certificate is
+uploaded its readings are logged in the car's mileage history.
+
+Text comes from the PDF itself where it has any; a scan or a photo is read
+with tesseract when the server has it. Uploads are untrusted, so the PDF is
+only ever opened by pypdf and tesseract only ever sees a picture Pillow has
+re-encoded.
+"""
+import io
+import re
+import shutil
+import subprocess
+import time
+from datetime import date
+
+from flask import current_app
+
+from garagesystem import uploads
+from garagesystem.models import MileageLog
+
+MILES_TO_KM = 1.609344
+MAX_PAGES = 6            # a certificate is one page, a report with its certificate three
+MAX_SIDE = 2600          # pixels on the long side handed to tesseract
+OCR_SECONDS = 15         # for the whole document: a request has 30
+SAME_READING_KM = 3      # a reading this close to one already logged ...
+SAME_READING_DAYS = 10   # ... within this many days is the same reading
+
+_MONTHS = {m: i for i, m in enumerate(
+    ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
+_NUMBER = r'(?<![\d,.])(\d{1,3}(?:[,. ]\d{3})+|\d{3,7})'
+_READING = re.compile(_NUMBER + r'\s*(kilometres|kilometers|kms|km|miles|mls|mi)(?![A-Za-z])', re.I)
+_DATE = re.compile(r'(?<!\d)(\d{1,2})\s?[-/.]\s?(\d{1,2}|[A-Za-z]{3,9})\s?[-/.]\s?((?:19|20)\d{2})(?!\d)')
+_ODOMETER = re.compile(r'od[o0]m[ea]t', re.I)
+FOLLOWING_LINES = 6      # a table of readings under an "Odometer" heading
+
+
+def _day(match):
+    day, month, year = match.group(1), match.group(2), int(match.group(3))
+    month = int(month) if month.isdigit() else _MONTHS.get(month[:3].lower())
+    try:
+        return date(year, month, int(day))
+    except (TypeError, ValueError):
+        return None
+
+
+def readings_in(text):
+    """Dated odometer readings found in a certificate's text, oldest first:
+    [(date, km)]. A reading counts when it sits on a line that says
+    "odometer", or in the few lines under one, and has a date beside it.
+    Miles are turned into km."""
+    found, since_heading = {}, FOLLOWING_LINES + 1
+    for line in text.splitlines():
+        heading = bool(_ODOMETER.search(line))
+        since_heading = 0 if heading else since_heading + 1
+        if since_heading > FOLLOWING_LINES:
+            continue
+        dates = [(m.start(), _day(m)) for m in _DATE.finditer(line)]
+        dates = [(at, day) for at, day in dates if day is not None]
+        for reading in _READING.finditer(line):
+            if not dates:
+                break
+            value = int(re.sub(r'\D', '', reading.group(1)))
+            if reading.group(2).lower().startswith('m'):
+                value = round(value * MILES_TO_KM)
+            # The date that goes with a reading is the one just after it, else the nearest.
+            after = [d for d in dates if d[0] >= reading.end()]
+            _, day = min(after or dates, key=lambda d: abs(d[0] - reading.end()))
+            found.setdefault(day, value)
+    return sorted(found.items())
+
+
+# ── Getting the text out of an upload ───────────────────────
+
+def _ocr(image, seconds=OCR_SECONDS):
+    """Text of one picture, by tesseract. '' when it can't be read."""
+    tesseract = shutil.which('tesseract')
+    if tesseract is None or seconds <= 1:
+        return ''
+    try:
+        image = image.convert('L')
+        if max(image.size) > MAX_SIDE:
+            image.thumbnail((MAX_SIDE, MAX_SIDE))
+        png = io.BytesIO()
+        image.save(png, format='PNG')
+        done = subprocess.run([tesseract, 'stdin', 'stdout', '--psm', '6'], input=png.getvalue(),
+                              capture_output=True, timeout=seconds)
+        return done.stdout.decode('utf-8', 'replace')
+    except Exception as exc:        # a picture we can't read is not an error for the user
+        current_app.logger.info(f'Certificate OCR failed: {exc}')
+        return ''
+
+
+def text_of(path):
+    """All the text we can get from an uploaded certificate (PDF or photo)."""
+    from PIL import Image
+    if not path.lower().endswith('.pdf'):
+        try:
+            with Image.open(path) as image:
+                return _ocr(image)
+        except Exception:
+            return ''
+    try:
+        from pypdf import PdfReader
+        pages = list(PdfReader(path).pages)[:MAX_PAGES]
+    except Exception as exc:
+        current_app.logger.info(f'Certificate PDF unreadable: {exc}')
+        return ''
+    text = []
+    for page in pages:
+        # Layout mode keeps a reading and its date on one line, as printed.
+        try:
+            text.append(page.extract_text(extraction_mode='layout') or '')
+        except Exception:
+            try:
+                text.append(page.extract_text() or '')
+            except Exception:
+                text.append('')
+    if readings_in('\n'.join(text)):
+        return '\n'.join(text)
+    # No readings in the PDF's own text: it is a scan, so read the page pictures.
+    stop = time.monotonic() + OCR_SECONDS
+    for page in pages:
+        try:
+            pictures = list(page.images)[:2]
+        except Exception:
+            continue
+        for picture in pictures:
+            try:
+                with Image.open(io.BytesIO(picture.data)) as image:
+                    text.append(_ocr(image, stop - time.monotonic()))
+            except Exception:
+                continue
+    return '\n'.join(text)
+
+
+# ── Logging what a certificate says ─────────────────────────
+
+def is_commercial(car, event):
+    """Whether this test is the commercial one (CVRT), whose certificate
+    arrives in the post some days after the pass statement."""
+    from garagesystem.cars.facts import car_facts
+    if 'cvrt' in (event.title or '').lower() or 'commercial' in (event.title or '').lower():
+        return True
+    return 'GOODS' in (car_facts(car).get('tax_basis') or '').upper()
+
+
+def wants_certificate(car, event):
+    """A passed commercial test with only the pass statement on file."""
+    return (event.event_type == 'NCT' and event.nct_result == 'Pass' and not event.certificate_filename
+            and is_commercial(car, event))
+
+
+def awaiting_certificate(car):
+    """The car's latest passed test, when it is a commercial one still waiting for its certificate."""
+    passes = [e for e in car.service_events if e.event_type == 'NCT' and e.nct_result == 'Pass']
+    latest = max(passes, key=lambda e: e.date, default=None)
+    return latest if latest is not None and wants_certificate(car, latest) else None
+
+
+def log_readings(car, event, readings, today=None):
+    """Add the readings a certificate gave that the mileage history doesn't
+    have yet. Returns (added [(date, km)], left out [(date, km)]): a reading is
+    left out when it can't be right, running backwards against what is known."""
+    today = today or date.today()
+    known = sorted((log.date, log.mileage) for log in car.mileage_logs)
+    added, left_out = [], []
+    for day, km in readings:
+        if day > today or day.year < 1980 or not 0 < km < 3_000_000:
+            left_out.append((day, km))
+            continue
+        if any(abs(km - have) <= SAME_READING_KM and abs((day - when).days) <= SAME_READING_DAYS
+               for when, have in known):
+            continue
+        before = max((have for when, have in known if when < day), default=None)
+        after = min((have for when, have in known if when > day), default=None)
+        if (before is not None and km < before - SAME_READING_KM) or (after is not None and km > after + SAME_READING_KM):
+            left_out.append((day, km))
+            continue
+        car.mileage_logs.append(MileageLog(
+            car_id=car.id, mileage=km, date=day, certificate_event_id=event.id,
+            notes=f"From the {'commercial test' if is_commercial(car, event) else 'NCT'} certificate"))
+        known = sorted(known + [(day, km)])
+        added.append((day, km))
+    if added and (car.current_mileage is None or max(km for _, km in added) > car.current_mileage):
+        car.current_mileage = max(km for _, km in added)
+    return added, left_out
+
+
+def read_into_history(car, event, filename):
+    """Read one uploaded test document and log its readings. Returns
+    (added, left out) like log_readings; None when no dated reading could be
+    found in it."""
+    path = uploads.existing_path(car.garage_id, uploads.NCT_CERTS, filename) if filename else None
+    readings = readings_in(text_of(path)) if path else []
+    return log_readings(car, event, readings) if readings else None
+
+
+def told(result):
+    """What to tell the owner after read_into_history: [(message, flash category)]."""
+    from garagesystem.cars.reports import day_text
+    said = []
+    for readings, category, one, many in (
+            (result[0] if result else [], 'success', 'Added a reading from it to the mileage history: ',
+             'Added {} readings from it to the mileage history: '),
+            (result[1] if result else [], 'warning', "A reading on it doesn't fit the others and was left out: ",
+             "{} readings on it don't fit the others and were left out: ")):
+        if readings:
+            said.append(((one if len(readings) == 1 else many.format(len(readings)))
+                         + ', '.join(f'{km:,} km on {day_text(day)}' for day, km in readings) + '.', category))
+    return said

@@ -116,6 +116,8 @@
 {% for _l in car.ordered_mileage | sort(attribute='date') %}
     {% if _l.source_event_id %}
         {# skip: rendered as event triangle #}
+    {% elif car.records_start and _l.date < car.records_start %}
+        {# skip: a previous owner's reading (off an old certificate), drawn with "Include previous owners" #}
     {% elif _has_purchase and _l.date == car.purchase_date and _l.mileage == car.purchase_mileage %}
         {# skip: rendered as purchase star #}
     {% else %}

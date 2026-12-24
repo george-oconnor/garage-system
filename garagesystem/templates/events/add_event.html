@@ -151,8 +151,14 @@
                             <div class="col-md-8">
                                 {{ form.nct_cert.label(class="form-label fw-semibold") }}
                                 {{ form.nct_cert(class="form-control" + (" is-invalid" if form.nct_cert.errors else ""), accept="application/pdf") }}
-                                <div class="form-text">Upload the official NCT certificate PDF. It will be used as the event's PDF download.</div>
                                 {% for error in form.nct_cert.errors %}
+                                    <div class="invalid-feedback">{{ error }}</div>
+                                {% endfor %}
+                            </div>
+                            <div class="col-md-8 offset-md-4">
+                                {{ form.certificate.label(class="form-label fw-semibold") }}
+                                {{ form.certificate(class="form-control" + (" is-invalid" if form.certificate.errors else ""), accept="application/pdf,image/jpeg,image/png,image/webp") }}
+                                {% for error in form.certificate.errors %}
                                     <div class="invalid-feedback">{{ error }}</div>
                                 {% endfor %}
                             </div>
