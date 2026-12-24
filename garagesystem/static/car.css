@@ -203,11 +203,14 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
 .pl-full td.pl-flag { color: #b42318; font-weight: 600; }
 
 /* ---------- Reports tab: what you have, and what you can get ---------- */
-.rp-title { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.125rem; font-weight: 700; color: var(--cp-ink); margin: 6px 0 12px; }
+.cp h2.rp-title, .rp-title { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.125rem; font-weight: 700; color: var(--cp-ink); margin: 6px 0 12px; }
 .rp-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
 .rp-offer { display: flex; flex-direction: column; gap: 10px; }
 .rp-offer h3 { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.0625rem; font-weight: 700; margin: 0; color: var(--cp-ink); }
 .rp-offer .cp-meta { margin: 0 0 6px; }
+.rp-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; }
+.rp-foot a { flex: none; }
+.rp-foot .cp-src { text-align: right; }
 .rp-price { font-weight: 700; font-size: 1.0625rem; color: var(--cp-ink); white-space: nowrap; }
 .pl-tables { display: grid; gap: 4px 24px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; padding-bottom: 12px; }
 .pl-marked > summary { cursor: pointer; margin: 0 !important; color: inherit !important; font-weight: 400; }
