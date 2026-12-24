@@ -6,7 +6,7 @@ from io import BytesIO
 import pytest
 from reportlab.pdfgen import canvas
 
-from garagesystem.cars import certs
+from garagesystem.cars import certs, past
 from garagesystem.cars.reports import earlier_readings
 from garagesystem.cars.utils import compute_car_insights
 from garagesystem.models import MileageLog, ServiceEvent
@@ -125,6 +125,12 @@ def test_commercial_pass_asks_for_its_certificate_and_reads_it(app, client, db):
     page = r.get_data(as_text=True)
     assert event.certificate_filename.startswith(f'cert_{event.id}_') and event.certificate_filename.endswith('.pdf')
     assert 'Added 2 readings from it to the mileage history: 301,200 km on 2 Nov 2024, 314,051 km on 19 May 2026.' in page
+    # The May test was in the owner's time and they had no event for it, so one is logged for them.
+    assert 'Logged a test you had no event for: 19 May 2026.' in page
+    may = ServiceEvent.query.filter_by(date=date(2026, 5, 19)).one()
+    assert (may.title, may.event_type, may.mileage_at_event, may.nct_result) == ('CVRT Test', 'NCT', 314051, None)
+    assert MileageLog.query.filter_by(mileage=314051).one().source_event_id == may.id
+    assert ServiceEvent.query.count() == 2                      # nothing for the 2024 test, before they had the car
     assert '<strong>Not added yet</strong>' not in page and f'/events/{event.id}/certificate' in page
     assert client.get(f'/events/{event.id}/certificate').data.startswith(b'%PDF')
     assert 'Add the certificate' not in client.get(f'/cars/{car.id}').get_data(as_text=True)
@@ -138,7 +144,7 @@ def test_commercial_pass_asks_for_its_certificate_and_reads_it(app, client, db):
 
     # Deleting the event takes its files with it but keeps the readings.
     client.post(f'/events/{event.id}/delete')
-    assert ServiceEvent.query.count() == 0 and MileageLog.query.filter_by(mileage=301200).count() == 1
+    assert [e.id for e in ServiceEvent.query] == [may.id] and MileageLog.query.filter_by(mileage=301200).count() == 1
 
 
 def test_a_private_cars_nct_does_not_nag_but_still_reads_what_is_uploaded(app, client, db):
@@ -185,3 +191,57 @@ def test_a_photo_is_read_as_a_picture(app, client, db, monkeypatch):
     assert seen == [(40, 30)] and event.certificate_filename.endswith('.jpg')
     assert 'Added 3 readings from it to the mileage history' in r.get_data(as_text=True)
     assert client.get(f'/events/{event.id}/certificate').mimetype == 'image/jpeg'
+
+
+FAIL_REPORT = """
+                 NCT Report: FAIL
+A Retest must be completed by 21/09/2023 If not then a full test will be required.
+Owner:   **********                                       Odometer: 97,311km   Date 22-08-2023
+"""
+
+
+def test_the_result_is_read_where_the_paperwork_gives_it():
+    assert certs.results_in(NCT_REPORT) == {date(2026, 9, 9): 'Pass'}
+    assert certs.results_in(FAIL_REPORT) == {date(2023, 8, 22): 'Fail'}
+    # A certificate is a pass for its own test; the earlier ones it lists could have gone either way.
+    assert certs.results_in(NCT_CERTIFICATE) == {date(2023, 8, 25): 'Pass'}
+    assert certs.results_in(PASS_STATEMENT) == {}
+
+
+def test_a_test_the_owner_never_logged_is_logged_for_them(app, client, db):
+    car = make_car(purchase_date=date(2023, 4, 26), purchase_mileage=93300)
+    log_mileage(car, date(2023, 4, 26), 93300)
+    db.session.commit()
+    r = client.post(f'/cars/{car.id}/events/new', content_type='multipart/form-data', follow_redirects=True, data={
+        'title': 'NCT Test', 'event_type': 'NCT', 'provider_type': 'ThirdParty', 'date': '2023-08-25',
+        'mileage_at_event': '97320', 'mileage_at_event_unit': 'km', 'nct_result': 'Pass',
+        'nct_cert': (BytesIO(_pdf(FAIL_REPORT + NCT_CERTIFICATE)), 'nct.pdf')})
+    page = r.get_data(as_text=True)
+    assert 'Logged a test you had no event for: 22 Aug 2023 (failed).' in page
+    tests = ServiceEvent.query.order_by(ServiceEvent.date).all()
+    assert [(e.date, e.nct_result, e.mileage_at_event) for e in tests] == [
+        (date(2023, 8, 22), 'Fail', 97311), (date(2023, 8, 25), 'Pass', 97320)]
+    assert MileageLog.query.filter_by(mileage=97311).one().source_event_id == tests[0].id
+    # The passed test three days later still decides where the car stands.
+    assert compute_car_insights(car, today=date(2023, 9, 1))['nct']['status'] == 'scheduled'
+
+    # The tests from before the owner's time go to Past life, with the distance between them.
+    assert past.earlier_tests(car) == [
+        {'date': date(2022, 9, 5), 'km': 90448, 'since': '3,497 km in 13 months'},
+        {'date': date(2021, 7, 26), 'km': 86951, 'since': '2,182 km in a year'},
+        {'date': date(2020, 7, 27), 'km': 84769, 'since': ''}]
+    car_page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Odometer at earlier tests' in car_page and '90,448 km' in car_page and '2,182 km in a year' in car_page
+
+    # Reading the same paperwork again logs nothing twice.
+    assert certs.read_into_history(car, tests[1], tests[1].nct_cert_filename) == ([], [], [])
+
+
+def test_a_test_logged_a_few_days_out_is_not_logged_twice(db):
+    car = make_car()
+    mine = make_event(car, date(2026, 8, 16), 'NCT', mileage=209478, nct_result='Fail')      # the report says the 11th
+    log_mileage(car, date(2026, 8, 16), 209478)
+    readings = [(date(2026, 8, 11), 209479)]
+    assert certs.log_readings(car, mine, readings, today=date(2026, 12, 24)) == ([], [])
+    assert certs.add_missing_tests(car, mine, readings, {date(2026, 8, 11): 'Fail'}, today=date(2026, 12, 24)) == []
+    assert ServiceEvent.query.count() == 1

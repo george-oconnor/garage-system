@@ -37,6 +37,9 @@ _READING = re.compile(_NUMBER + r'\s*(kilometres|kilometers|kms|km|miles|mls|mi)
 _DATE = re.compile(r'(?<!\d)(\d{1,2})\s?[-/.]\s?(\d{1,2}|[A-Za-z]{3,9})\s?[-/.]\s?((?:19|20)\d{2})(?!\d)')
 _ODOMETER = re.compile(r'od[o0]m[ea]t', re.I)
 FOLLOWING_LINES = 6      # a table of readings under an "Odometer" heading
+_VERDICT = re.compile(r'(?:NCT\s+Report|TEST\s+RESULT)\s*:?\s*(PASS|FAIL)', re.I)
+_CERTIFICATE = re.compile(r'NCT\s+CERTIFICATE|CERTIFICATE\s+OF\s+ROADWORTHINESS', re.I)
+SAME_TEST_DAYS = 2       # a test already logged this close to a reading's date is that test
 
 
 def _day(match):
@@ -72,6 +75,31 @@ def readings_in(text):
             _, day = min(after or dates, key=lambda d: abs(d[0] - reading.end()))
             found.setdefault(day, value)
     return sorted(found.items())
+
+
+def results_in(text):
+    """How the test on each dated reading went, where the paperwork says:
+    {date: 'Pass' or 'Fail'}. A test report says so at its head. A certificate
+    is itself a pass for its own test; the earlier tests it lists could have
+    gone either way, so those are left out."""
+    found, verdict = {}, None
+    for line in text.splitlines():
+        said = _VERDICT.search(line)
+        if said:
+            verdict = said.group(1).capitalize()
+        elif _CERTIFICATE.search(line):
+            verdict = 'certificate'
+        if verdict is None or not _ODOMETER.search(line) or not _READING.search(line):
+            continue
+        day = next((d for d in (_day(m) for m in _DATE.finditer(line)) if d is not None), None)
+        if day is None:
+            continue
+        if verdict == 'certificate':
+            found.setdefault(day, 'Pass')
+            verdict = None                  # the lines after it are earlier tests
+        else:
+            found[day] = verdict
+    return found
 
 
 # ── Getting the text out of an upload ───────────────────────
@@ -191,13 +219,53 @@ def log_readings(car, event, readings, today=None):
     return added, left_out
 
 
+def add_missing_tests(car, event, readings, results, today=None):
+    """Each dated reading on test paperwork is a test the car sat. Where the
+    owner has the car's records for that day but no test logged at it, log the
+    test for them. Tests from before their time are left to Past life.
+    Returns the events created."""
+    from garagesystem import db
+    from garagesystem.events.routes import _sync_mileage_log
+    from garagesystem.models import ServiceEvent
+    today = today or date.today()
+    start = car.records_start
+    tests = [e for e in car.service_events if e.event_type == 'NCT']
+    created = []
+    for day, km in readings:
+        if day > today or (start is not None and day < start):
+            continue
+        # Only a reading that made it into the mileage history is trusted.
+        if not any(log.date == day and abs(log.mileage - km) <= SAME_READING_KM for log in car.mileage_logs):
+            continue
+        if any(abs((e.date - day).days) <= SAME_TEST_DAYS
+               or (e.mileage_at_event is not None and abs(e.mileage_at_event - km) <= SAME_READING_KM
+                   and abs((e.date - day).days) <= SAME_READING_DAYS)       # the same test, logged a few days out
+               for e in tests):
+            continue
+        test = ServiceEvent(
+            car_id=car.id, event_type='NCT', provider_type='ThirdParty', date=day, mileage_at_event=km,
+            title='CVRT Test' if is_commercial(car, event) else 'NCT Test', nct_result=results.get(day),
+            notes='Added from the odometer history on a test document you uploaded.')
+        car.service_events.append(test)
+        db.session.flush()
+        _sync_mileage_log(car, test)
+        tests.append(test)
+        created.append(test)
+    return created
+
+
 def read_into_history(car, event, filename):
-    """Read one uploaded test document and log its readings. Returns
-    (added, left out) like log_readings; None when no dated reading could be
+    """Read one uploaded test document: log its readings and any test it
+    shows that isn't logged. Returns (added, left out, tests created), the
+    first two as log_readings gives them; None when no dated reading could be
     found in it."""
     path = uploads.existing_path(car.garage_id, uploads.NCT_CERTS, filename) if filename else None
-    readings = readings_in(text_of(path)) if path else []
-    return log_readings(car, event, readings) if readings else None
+    text = text_of(path) if path else ''
+    readings = readings_in(text)
+    if not readings:
+        return None
+    added, left_out = log_readings(car, event, readings)
+    return added, left_out, add_missing_tests(car, event, readings, results_in(text))
 
 
 def told(result):
@@ -212,4 +280,8 @@ def told(result):
         if readings:
             said.append(((one if len(readings) == 1 else many.format(len(readings)))
                          + ', '.join(f'{km:,} km on {day_text(day)}' for day, km in readings) + '.', category))
+    tests = result[2] if result and len(result) > 2 else []
+    if tests:
+        said.append((('Logged a test you had no event for: ' if len(tests) == 1 else f'Logged {len(tests)} tests you had no event for: ')
+                     + ', '.join(day_text(t.date) + {'Pass': ' (passed)', 'Fail': ' (failed)'}.get(t.nct_result, '') for t in tests) + '.', 'success'))
     return said

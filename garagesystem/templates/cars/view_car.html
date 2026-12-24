@@ -82,7 +82,7 @@
         <span class="cp-tile-top"><span class="cp-label">{{ t.label }}</span>{% if t.price %}<span class="cp-price"{% if t.price.note %} tabindex="0" data-tip="{{ t.price.note }}"{% endif %}>{{ t.price.text }}</span>{% endif %}</span>
         <span class="cp-big">{{ t.big }}</span>
         {% if t.sub %}<span class="cp-sub">{{ t.sub }}</span>{% endif %}
-        {% if t.link %}<a class="cp-sub" href="{{ t.href }}">{{ t.link }}</a>{% endif %}
+        {% if t.link %}<a class="cp-sub{{ ' cp-book' if t.external }}" href="{{ t.href }}"{% if t.external %} target="_blank" rel="noopener"{% endif %}>{{ t.link }}{% if t.external %} <i class="bi bi-box-arrow-up-right"></i>{% endif %}</a>{% endif %}
         {% if t.pct is not none %}<div class="cp-bar"><span style="width: {{ t.pct }}%"></span></div>{% endif %}
     </div>
     {% endfor %}
@@ -504,6 +504,17 @@
             {{ fact('Imported', 'Yes' if facts.imported) }}
         </div>
         <p class="cp-src">From the vehicle register · {{ day(register_as_of) }}</p>
+        {% endif %}
+        {% if earlier_tests %}
+        <p class="cp-label mt-4 mb-1">Odometer at earlier tests</p>
+        <div class="mb-3">
+            {% for t in earlier_tests %}
+            <div class="cp-row">
+                <div class="cp-row-main"><p class="cp-title">{{ day(t.date) }}</p>{% if t.since %}<p class="cp-meta">{{ t.since }}</p>{% endif %}</div>
+                <p class="cp-num pl-reading mb-0">{{ '{:,}'.format(t.km) }} km</p>
+            </div>
+            {% endfor %}
+        </div>
         {% endif %}
         <p class="mb-0">A history check adds the rest: finance owed, write-offs, past tests, tax changes, old adverts and mileage readings, laid out as a timeline.
             {% for kind in report_kinds if kind.key == 'history_check' %}<a class="fw-semibold" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">Get the history check · €{{ '%.2f' | format(kind.cost_cents / 100) }}</a>{% endfor %}</p>
@@ -986,6 +997,21 @@
         }
     });
 
+    // Month labels get crowded past a year and a half (sooner on a phone): years only then.
+    var dateUnit = function () {
+        var first = Infinity, last = -Infinity;
+        chart.data.datasets.forEach(function (set) {
+            set.data.forEach(function (p) {
+                var at = new Date(p.x).getTime();
+                if (at < first) first = at;
+                if (at > last) last = at;
+            });
+        });
+        return (last - first) / (30.44 * 864e5) > (isNarrow ? 9 : 18) ? 'year' : 'month';
+    };
+    chart.options.scales.x.time.unit = dateUnit();
+    chart.update('none');
+
     // "Include previous owners": a dashed line from the car's first reading up
     // to where the owner's own records start.
     var pastToggle = document.getElementById('mileagePast');
@@ -1009,7 +1035,7 @@
             var at = chart.data.datasets.indexOf(pastSet);
             if (on && at < 0) chart.data.datasets.push(pastSet);
             if (!on && at >= 0) chart.data.datasets.splice(at, 1);
-            chart.options.scales.x.time.unit = on ? 'year' : 'month';
+            chart.options.scales.x.time.unit = dateUnit();
             chart.update();
             try { localStorage.setItem('carMileagePast', on ? '1' : '0'); } catch (e) {}
         };
