@@ -434,6 +434,34 @@ def latest_value(car):
     return None, None
 
 
+SECOND_OPINIONS = {
+    'valuation': "A second valuer's figure for today, at the car's current mileage.",
+    'forecast': "A second valuer's figure for today, and for a year from now at the rate you drive.",
+}
+
+
+def checks_value(car):
+    """What the car's history check valued it at, in good condition:
+    {'retail', 'trade', 'report'}, or None when it has no check or the check
+    carries no valuation."""
+    check = check_summary(car)
+    if not check or not isinstance(check['retail'], (int, float)):
+        return None
+    return {'retail': check['retail'], 'trade': check['trade'] if isinstance(check['trade'], (int, float)) else None,
+            'report': check['report']}
+
+
+def offer(car, kind):
+    """How a report is put to the owner of this car: {'kind', 'blurb', 'tag'}.
+    A history check already values the car, so once they have one a valuation
+    is offered as a second opinion on that figure."""
+    first = checks_value(car) if kind.key in SECOND_OPINIONS else None
+    if first is None:
+        return {'kind': kind, 'blurb': kind.blurb, 'tag': None}
+    return {'kind': kind, 'tag': 'Second opinion',
+            'blurb': f"Your history check put it at €{first['retail']:,.0f} from a dealer. {SECOND_OPINIONS[kind.key]}"}
+
+
 def _iso(value):
     try:
         return date.fromisoformat(str(value)[:10])

@@ -411,3 +411,40 @@ def test_worth_says_where_it_comes_from_and_the_chart_can_reach_back(admin, car,
     assert 'Where this comes from' in page and 'Trade-in, fair condition' in page and 'id="mileagePast"' in page
     assert page.index('<h2>Mileage</h2>') < page.index('<h2>Recent events</h2>')
 
+
+
+def test_a_valuation_is_offered_as_a_second_opinion_once_there_is_a_history_check(admin, car, api):
+    # No history check: the valuations are described as themselves.
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Second opinion' not in page and 'What the car is worth today at its current mileage' in page
+    assert reports.checks_value(car) is None
+
+    guide = {'retail_valuation_good': 6400, 'trade_valuation_good': 4600}
+    _db.session.add(CarReport(car_id=car.id, kind='history_check', status='ready', raw_response=json.dumps(
+        {'success': True, 'result': {'report_details': {'report_summary': {}, 'report_details': {'cartell_price_guide': guide}}}})))
+    _db.session.commit()
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert page.count('rp-tag">Second opinion<') == 2                      # the valuation and the forecast, nothing else
+    assert "Your history check put it at €6,400 from a dealer. A second valuer&#39;s figure for today, at the car&#39;s current mileage." in page
+    assert 'for a year from now at the rate you drive' in page
+    assert 'What the car is worth today at its current mileage' not in page
+    order = admin.get(f'/cars/{car.id}/reports/order/valuation').get_data(as_text=True)
+    assert 'Second opinion' in order and 'Your history check put it at €6,400 from a dealer.' in order
+    assert 'Second opinion' not in admin.get(f'/cars/{car.id}/reports/order/schedule').get_data(as_text=True)
+
+    # The valuation itself is set beside the check's figures.
+    api['answers'] = [Answer(VALUATION)]
+    bought = admin.post(f'/cars/{car.id}/reports/order/valuation', follow_redirects=True).get_data(as_text=True)
+    assert 'Beside Your History Check' in bought
+    assert '<td>To buy from a dealer</td><td>€22,767</td><td>€6,400</td>' in bought and '€16,367 higher' in bought
+    assert '<td>As a trade-in</td><td>€17,239</td><td>€4,600</td>' in bought
+
+
+def test_a_check_with_no_valuation_leaves_the_valuations_as_they_were(admin, car, api):
+    _db.session.add(CarReport(car_id=car.id, kind='history_check', status='ready', raw_response=json.dumps(
+        {'success': True, 'result': {'report_details': {'report_summary': {}, 'report_details': {}}}})))
+    _db.session.add(CarReport(car_id=car.id, kind='valuation', status='ready', raw_response=json.dumps(VALUATION)))
+    _db.session.commit()
+    assert 'Second opinion' not in admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    valuation = CarReport.query.filter_by(kind='valuation').one()
+    assert 'Beside Your History Check' not in admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)

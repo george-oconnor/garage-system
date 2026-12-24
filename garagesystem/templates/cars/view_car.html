@@ -551,14 +551,16 @@
     <div>
         <h2 class="rp-title">Available</h2>
         <div class="rp-grid">
-            {% for kind in report_kinds %}
+            {% for o in report_offers %}
+            {% set kind = o.kind %}
             {% set last = report_latest[kind.key] %}
             <div class="cp-card cp-pad rp-offer">
+                {% if o.tag %}<p class="cp-label rp-tag">{{ o.tag }}</p>{% endif %}
                 <div class="d-flex justify-content-between align-items-start gap-3">
                     <h3>{{ kind.name }}</h3>
                     <span class="cp-num rp-price">€{{ '%.2f' | format(kind.cost_cents / 100) }}</span>
                 </div>
-                <p class="cp-meta">{{ kind.blurb }}</p>
+                <p class="cp-meta">{{ o.blurb }}</p>
                 <div class="d-flex flex-wrap align-items-center gap-3 mt-auto">
                     <a class="{{ 'cp-quiet' if last else 'cp-do' }}" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">{{ 'Get it again' if last else 'Get it' }}</a>
                     {% if last %}<span class="cp-src">You have one from {{ day(last.date_added) }}</span>{% endif %}

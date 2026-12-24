@@ -327,3 +327,7 @@ i.pl-x-none { background: #dfe5ec; }
 .cp-tile a.cp-book { font-weight: 600; color: #0f5f93; }
 .cp-tile a.cp-book i { font-size: .75em; }
 .pl-reading { font-size: 1.0625rem; font-weight: 700; white-space: nowrap; }
+
+/* ---------- A valuation offered as a second opinion ---------- */
+.rp-offer .rp-tag { margin: 0 0 -4px; color: #0f5f93; }
+.rp-beside td:not(:first-child), .rp-beside th:not(:first-child) { text-align: right; white-space: nowrap; }

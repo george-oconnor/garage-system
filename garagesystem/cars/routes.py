@@ -271,6 +271,7 @@ def view_car(car_id):
         built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,
         since_bought=since_bought if since_bought and since_bought > 0 else None,
         report_kinds=reports.KINDS.values() if reports.can_order(current_user) else (),
+        report_offers=[reports.offer(car, k) for k in reports.KINDS.values()] if reports.can_order(current_user) else (),
         report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
         reports_pending=[r for r in car.reports if r.status == 'pending'],
         register_as_of=(reports.latest(car, 'refresh').date_added if reports.latest(car, 'refresh') else car.date_added),
@@ -427,6 +428,7 @@ def order_report(car_id, kind):
             flash('Car details refreshed from the register.', 'success')
         return redirect(url_for('cars.view_report', car_id=car.id, report_id=report.id))
     return render_template('cars/report_order.html', title=kind.name, car=car, kind=kind, problem=problem,
+                           offer=reports.offer(car, kind),
                            previous=reports.latest(car, kind.key))
 
 
@@ -448,6 +450,7 @@ def view_report(car_id, report_id):
         'cars/report.html', title=f'{kind.name}: {car}', car=car, report=report, kind=kind,
         result=report.result,
         value=reports.valuation_figures(report) if report.kind in ('valuation', 'forecast') else None,
+        first_opinion=reports.checks_value(car) if report.kind in ('valuation', 'forecast') else None,
         schedule=reports.schedule_rows(report) if report.kind == 'schedule' else None,
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,
