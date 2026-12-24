@@ -181,6 +181,16 @@ def create_app():
                 return 0
         return {'static_version': static_version}
 
+    def _my_garages():
+        """For the menu under the person's name: the garages they can switch
+        between as (garage, whether they're in it now), or [] with only one."""
+        from flask_login import current_user
+        from garagesystem import sharing
+        if not current_user.is_authenticated:
+            return []
+        mine, now = sharing.open_to(current_user), current_user.garage
+        return [(m.garage, m.garage is now) for m in mine] if len(mine) > 1 else []
+
     def _report_price(kind):
         """What this report costs the person looking at the page, in cents."""
         from flask_login import current_user
@@ -200,6 +210,7 @@ def create_app():
             'csrf_token': generate_csrf,
             'pricing_open': tiers.pricing_open,
             'report_price': _report_price,
+            'my_garages': _my_garages,
         }
 
     @app.context_processor
@@ -221,6 +232,7 @@ def create_app():
     from garagesystem.shelf.routes import shelf
     from garagesystem.upkeep.routes import upkeep
     from garagesystem.shop.routes import shop
+    from garagesystem.people.routes import people
 
     app.register_blueprint(main)
     app.register_blueprint(cars)
@@ -231,6 +243,7 @@ def create_app():
     app.register_blueprint(shelf)
     app.register_blueprint(upkeep)
     app.register_blueprint(shop)
+    app.register_blueprint(people)
 
     @app.cli.command('read-certificates')
     @click.option('--garage', type=int, default=None, help='Only this garage.')

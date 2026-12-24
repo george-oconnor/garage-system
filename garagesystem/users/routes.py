@@ -3,7 +3,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, render_template, request, redirect, session, url_for, flash, send_file
 from flask_login import login_user, logout_user, login_required, current_user
 
-from garagesystem import bcrypt, checks, db, limiter, memberships, payments, tiers
+from garagesystem import bcrypt, checks, db, limiter, memberships, payments, sharing, tiers
 from garagesystem.models import User
 from garagesystem.tenancy import create_user_with_garage
 from garagesystem.account import delete_account, deletion_blocker, export_zip, purge_stale_data
@@ -80,6 +80,9 @@ def login():
             held = checks.waiting_for(user, session)
             if held is not None:
                 return redirect(url_for('shop.check_result', token=held.token))
+            invited = sharing.waiting_for(session)
+            if invited is not None:
+                return redirect(url_for('people.join', token=invited.token))
             car = _take_waiting_car(user)
             if car is not None:
                 return car
@@ -214,6 +217,9 @@ def verify_email(token):
             held = checks.waiting_for(user, session)
             if held is not None:
                 return redirect(url_for('shop.check_result', token=held.token))
+            invited = sharing.waiting_for(session)
+            if invited is not None:
+                return redirect(url_for('people.join', token=invited.token))
             cars = user.garage.cars if user.garage else []
             if len(cars) == 1:
                 return redirect(url_for('cars.view_car', car_id=cars[0].id))
@@ -271,6 +277,7 @@ def reset_token(token):
 
 def _account_page(password_form=None, delete_form=None, name_form=None, status=200):
     garage = current_garage()
+    own = current_user.own_garage or garage
     if name_form is None:
         name_form = NameForm(prefix='nm', first_name=current_user.first_name, last_name=current_user.last_name)
     return render_template(
@@ -278,8 +285,9 @@ def _account_page(password_form=None, delete_form=None, name_form=None, status=2
         password_form=password_form or ChangePasswordForm(prefix='pw'),
         delete_form=delete_form or DeleteAccountForm(prefix='del'),
         blocker=deletion_blocker(current_user), purchases=payments.purchases_of(current_user),
-        membership=memberships.summary(garage),
-        sole_member=len(garage.members) == 1, car_count=len(garage.cars),
+        membership=memberships.summary(garage), owner=sharing.owns(current_user, garage),
+        can_invite=sharing.can_invite(current_user, garage), invites=sharing.waiting(garage),
+        sole_member=len(own.members) == 1, car_count=len(own.cars),
     ), status
 
 
@@ -348,7 +356,8 @@ def delete_account_route():
             # A garage that goes with the account stops being paid for.
             try:
                 for membership in user.memberships:
-                    if len(membership.garage.members) == 1:
+                    # Theirs to pay for, so it stops with them even if the garage lives on with someone else.
+                    if membership.role == 'owner':
                         memberships.cancel_now(membership.garage)
             except payments.PaymentError as e:
                 current_app.logger.error(f'account deletion: membership not cancelled: {e}')

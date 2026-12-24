@@ -188,10 +188,13 @@ def send_reminders(today=None):
         return result
     base_url = site_url()
 
+    from garagesystem import sharing
     for garage in Garage.query.order_by(Garage.id).all():
         recipients = [
             m.user for m in garage.members
             if m.user is not None and m.user.is_verified and m.user.reminder_emails
+            # Someone invited to a garage whose plan no longer shares it can't open what the email is about.
+            and (m.role == 'owner' or sharing.included(garage))
         ]
         if not recipients:
             continue

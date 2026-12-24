@@ -1,0 +1,26 @@
+{% extends "layout.html" %}
+{% block content %}
+{% set by = invite.inviter %}
+<div class="row justify-content-center mt-5">
+<div class="col-md-7 col-lg-5">
+    <div class="card shadow-sm">
+        <div class="card-body p-4 text-center">
+            <h3 class="mb-2">{{ garage.name }}</h3>
+            <p class="mb-4">{% if by %}{{ by.full_name or by.display_name }} has invited you to share this garage.{% else %}You've been invited to share this garage.{% endif %}</p>
+            {% if current_user.is_authenticated %}
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-primary w-100">Join {{ garage.name }}</button>
+            </form>
+            {% elif has_account %}
+            <a class="btn btn-primary w-100 mb-2" href="{{ url_for('users.login') }}">Log in to join</a>
+            <a class="btn btn-outline-secondary w-100" href="{{ url_for('users.register') }}">Create an account</a>
+            {% else %}
+            <a class="btn btn-primary w-100 mb-2" href="{{ url_for('users.register') }}">Create a free account to join</a>
+            <a class="btn btn-outline-secondary w-100" href="{{ url_for('users.login') }}">I already have an account</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+</div>
+{% endblock content %}

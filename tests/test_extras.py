@@ -144,6 +144,6 @@ def test_admin_page_has_the_switch_and_pricing_drops_soon(app, plan, client, use
     assert plan['calls'] == []
     pricing = client.get('/pricing').get_data(as_text=True)
     assert 'NCT date re-checked twice a year</span>' in pricing.replace('\n', '') or 'NCT date re-checked twice a year<' in pricing
-    assert pricing.count('tmc-tier-tag">Soon') == 1          # only sharing a garage is left
+    assert 'tmc-tier-tag">Soon' not in pricing
     app.config['PLAN_EXTRAS_ON'] = False
-    assert client.get('/pricing').get_data(as_text=True).count('tmc-tier-tag">Soon') == 6
+    assert client.get('/pricing').get_data(as_text=True).count('tmc-tier-tag">Soon') == 5

@@ -63,7 +63,7 @@ TIERS = {t.key: t for t in (
         ('Everything in A Few', True),
         ('NCT date re-checked every three months', 'extras'),
         ("Each car's value checked twice a year", 'extras'),
-        ('Share your garage with other people', False),
+        ('Share your garage with other people', True),
         ('20% off reports, except the History Check', True),
     )),
 )}

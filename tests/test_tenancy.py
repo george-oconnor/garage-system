@@ -53,6 +53,11 @@ def other(app):
     ids = _fill_garage(user.garage.id, '191C999')
     ids['user'] = user.id
     ids['garage'] = user.garage.id
+    from garagesystem.models import GarageInvite
+    invite = GarageInvite(garage_id=ids['garage'], email='friend@example.com', token='their-invitation')
+    _db.session.add(invite)
+    _db.session.commit()
+    ids['invite'] = invite.id
     return ids
 
 
@@ -73,7 +78,9 @@ def _snapshot():
 # Which row a URL argument names, per route, when "item_id" is ambiguous.
 ITEM_ID_KIND = {'shelf.': 'stock', 'upkeep.': 'schedule', 'events.': 'line'}
 ARG_KIND = {'car_id': 'car', 'event_id': 'event', 'task_id': 'task', 'part_id': 'part',
-            'log_id': 'mileage', 'fuel_id': 'fuel', 'report_id': 'report', 'purchase_id': 'purchase'}
+            'log_id': 'mileage', 'fuel_id': 'fuel', 'report_id': 'report', 'purchase_id': 'purchase',
+            # Sharing: another garage's invitation, a person who isn't in ours, a garage we aren't in
+            'invite_id': 'invite', 'user_id': 'user', 'garage_id': 'garage'}
 
 
 def _kind(rule, arg):
