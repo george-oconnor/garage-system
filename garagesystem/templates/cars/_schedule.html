@@ -11,8 +11,7 @@
             <p class="cp-title"><a href="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=r.item.id) }}">{{ r.item.name }}</a>
                 {%- if r.item.is_service %} <span class="cp-pill cp-pill-blue">Regular service</span>{% endif %}
                 {%- if r.maker %} <span class="cp-pill">Maker's interval</span>{% endif %}</p>
-            <p class="cp-meta">Every {{ r.every }}{% if r.last %} · last done {{ r.last }}{% endif %}</p>
-            {% if r.note %}<p class="cp-src">{{ r.note }}</p>{% endif %}
+            <p class="cp-meta">Every {{ r.every }}{% if r.last %} · last done {{ r.last }}{% endif %}{% if r.note %} · {{ r.note }}{% endif %}</p>
         </div>
     </div>
     {% if r.due %}
@@ -29,10 +28,10 @@
 <div class="cp-stack">
 <div class="cp-card cp-pad sc-top">
     <div class="cp-stats">
-        <div><p class="cp-num{{ ' cp-warn' if plan.counts.overdue }}">{{ plan.counts.overdue }}</p><p class="cp-src">overdue</p></div>
-        <div><p class="cp-num{{ ' sc-soon' if plan.counts.soon }}">{{ plan.counts.soon }}</p><p class="cp-src">due soon</p></div>
-        <div><p class="cp-num">{{ plan.counts.ok }}</p><p class="cp-src">on track</p></div>
-        {% if plan.counts.unknown %}<div><p class="cp-num">{{ plan.counts.unknown }}</p><p class="cp-src">not tracked yet</p></div>{% endif %}
+        <div><p class="cp-label">Overdue</p><p class="cp-num{{ ' cp-warn' if plan.counts.overdue }}">{{ plan.counts.overdue }}</p></div>
+        <div><p class="cp-label">Due soon</p><p class="cp-num{{ ' sc-soon' if plan.counts.soon }}">{{ plan.counts.soon }}</p></div>
+        <div><p class="cp-label">On track</p><p class="cp-num">{{ plan.counts.ok }}</p></div>
+        {% if plan.counts.unknown %}<div><p class="cp-label">Not tracked yet</p><p class="cp-num">{{ plan.counts.unknown }}</p></div>{% endif %}
     </div>
     <div class="d-flex flex-wrap gap-2">
         {% if presets %}<button type="button" class="cp-quiet" data-bs-toggle="modal" data-bs-target="#presetsModal">Common items</button>{% endif %}
@@ -102,7 +101,11 @@
             <p class="cp-meta mb-0">Nothing with a date in the next 12 months.</p>
             {% endfor %}
             {% if plan.later %}
-            <p class="cp-src mt-3">After that: {% for t in plan.later %}{{ t.name }} ({{ t.date.strftime('%b %Y') }}){{ ', ' if not loop.last }}{% endfor %}</p>
+            {# What falls past the twelve months: its own short list, not a footnote. #}
+            <p class="cp-label mt-4 mb-1">After that</p>
+            {% for t in plan.later %}
+            <div class="d-flex justify-content-between gap-3 py-1"><span>{{ t.name }}</span><span class="cp-meta text-nowrap">{{ t.date.strftime('%b %Y') }}</span></div>
+            {% endfor %}
             {% endif %}
         </div>
 

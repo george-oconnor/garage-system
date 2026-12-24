@@ -185,9 +185,9 @@
             </div>
             {% if car.latest_mileage %}
             <div class="cp-stats">
-                <div><p class="cp-num">{{ '{:,}'.format(car.latest_mileage) }} km</p><p class="cp-src">on the clock</p></div>
-                {% if since_bought %}<div><p class="cp-num">{{ '{:,}'.format(since_bought) }} km</p><p class="cp-src">since you bought it</p></div>{% endif %}
-                {% if insights.annual_mileage %}<div><p class="cp-num">{{ '{:,}'.format(insights.annual_mileage) }} km</p><p class="cp-src">a year at this rate</p></div>{% endif %}
+                <div><p class="cp-label">On the clock</p><p class="cp-num">{{ '{:,}'.format(car.latest_mileage) }} km</p></div>
+                {% if since_bought %}<div><p class="cp-label">Since you bought it</p><p class="cp-num">{{ '{:,}'.format(since_bought) }} km</p></div>{% endif %}
+                {% if insights.annual_mileage %}<div><p class="cp-label">A year at this rate</p><p class="cp-num">{{ '{:,}'.format(insights.annual_mileage) }} km</p></div>{% endif %}
             </div>
             {% endif %}
             {% if _chart_logs or _chart_events or _has_purchase %}
@@ -298,8 +298,9 @@
                     </div>
                 </div>
                 {% elif value_kind %}
-                <div><p class="cp-label">Worth about</p><p class="cp-num cp-blank">—</p>
-                    <a class="cp-src fw-semibold" href="{{ url_for('cars.order_report', car_id=car.id, kind=value_kind.key) }}">Get a valuation · {{ price(value_kind) }}</a></div>
+                {# No figure yet: the way to get one stands where the figure would be. #}
+                <div><p class="cp-label">Worth about</p>
+                    <p class="cp-get"><a href="{{ url_for('cars.order_report', car_id=car.id, kind=value_kind.key) }}">Get a valuation · {{ price(value_kind) }}</a></p></div>
                 {% endif %}
                 <div><p class="cp-label">Spent on it</p><p class="cp-num">€{{ '{:,.0f}'.format(car.total_service_spend) }}</p></div>
                 {% if insights.total_cost_per_km %}<div><p class="cp-label">Per km</p><p class="cp-num">€{{ '%.2f' | format(insights.total_cost_per_km) }}</p></div>{% endif %}
@@ -313,11 +314,10 @@
 
         {% if check %}
         <div class="cp-card cp-pad">
-            <div class="cp-head"><h2>Checks</h2></div>
+            <div class="cp-head"><h2>Checks</h2><span class="cp-src">Checked {{ day(check.report.date_added) }}</span></div>
             <div class="d-flex justify-content-between py-1"><span>Finance owed</span>{{ verdict(check.finance, 'None', 'Yes') }}</div>
             <div class="d-flex justify-content-between py-1"><span>Written off</span>{{ verdict(check.written_off, 'Never', 'Yes') }}</div>
             <div class="d-flex justify-content-between py-1"><span>Mileage</span>{{ verdict(check.mileage_wrong, 'Consistent', 'Doesn\'t add up') }}</div>
-            <p class="cp-src mt-3">History check · {{ day(check.report.date_added) }} · <a href="#past">its past life</a></p>
         </div>
         {% elif check_kind %}
         <div class="cp-card cp-pad">
@@ -373,7 +373,7 @@
         <button type="button" class="cp-do cp-do-sm" data-bs-toggle="modal" data-bs-target="#fuelModal"><i class="bi bi-plus-lg me-1"></i>Log fill-up</button>
     </div>
     <div class="cp-stats">
-        <div><p class="cp-label">Average</p><p class="cp-num">{% if insights.fuel.avg_l_per_100km %}{{ '%.1f' | format(insights.fuel.avg_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</p></div>
+        <div><p class="cp-label">Average <button type="button" class="pl-q" aria-label="How economy is measured" data-tip="Economy is measured between full fill-ups, so partial top-ups count towards the next full tank.">?</button></p><p class="cp-num">{% if insights.fuel.avg_l_per_100km %}{{ '%.1f' | format(insights.fuel.avg_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</p></div>
         <div><p class="cp-label">Last tank</p><p class="cp-num">{% if insights.fuel.last_l_per_100km %}{{ '%.1f' | format(insights.fuel.last_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</p></div>
         <div><p class="cp-label">Fuel cost</p><p class="cp-num">{% if insights.fuel.cost_per_km %}€{{ '%.3f' | format(insights.fuel.cost_per_km) }} <small>a km</small>{% else %}—{% endif %}</p></div>
         <div><p class="cp-label">Spent</p><p class="cp-num">€{{ '{:,.2f}'.format(insights.fuel.total_spend) }} <small>· {{ insights.fuel.fill_count }} fill{{ '' if insights.fuel.fill_count == 1 else 's' }}</small></p></div>
@@ -414,7 +414,6 @@
                     </tbody>
                 </table>
             </div>
-    <p class="cp-src mt-3 mb-0">Economy is measured between full fill-ups, so partial top-ups count towards the next full tank.</p>
 </div>
 {% else %}
 <div class="cp-card cp-empty">
@@ -454,9 +453,10 @@
     {% if facts %}
     <div class="cp-card cp-pad">
         <div class="cp-head">
-            <div><h2>From the register</h2><p class="cp-src">Last check {{ day(register_as_of) }}</p></div>
+            <h2>From the register</h2>
             {# Register Details isn't among the reports on offer once the car has this record, so the way to ask again is here. #}
-            <div class="d-flex flex-wrap gap-3">
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <span class="cp-src d-none d-sm-inline">Last check {{ day(register_as_of) }}</span>
                 {% if recheck_kind %}<a href="{{ url_for('cars.order_report', car_id=car.id, kind=recheck_kind.key) }}">Check again · {{ price(recheck_kind) }}</a>{% endif %}
                 {% if report_latest and report_latest.refresh %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=report_latest.refresh.id) }}">See everything</a>{% endif %}
             </div>
@@ -480,8 +480,11 @@
     {% if tech %}
     <div class="cp-card cp-pad">
         <div class="cp-head">
-            <div><h2>Technical data</h2><p class="cp-src">Last check {{ day(check.report.date_added) }}</p></div>
-            <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">See everything</a>
+            <h2>Technical data</h2>
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <span class="cp-src d-none d-sm-inline">Last check {{ day(check.report.date_added) }}</span>
+                <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">See everything</a>
+            </div>
         </div>
         {% for heading, rows in tech %}
         <p class="cp-label {{ 'mt-4' if not loop.first }} mb-2">{{ heading }}</p>
@@ -501,7 +504,7 @@
     {% if equipment %}
     <div class="cp-card cp-pad">
         <div class="cp-head">
-            <div><h2>Standard equipment</h2><p class="cp-src">What the model came with. Options fitted to your car are not listed · Last check {{ day(check.report.date_added) }}</p></div>
+            <h2>Standard equipment <button type="button" class="pl-q" aria-label="About this list" data-tip="What the model came with. Options fitted to your car are not listed.">?</button></h2><span class="cp-src d-none d-sm-inline">Last check {{ day(check.report.date_added) }}</span>
         </div>
         {% for heading, rows in equipment %}
         <p class="cp-label {{ 'mt-4' if not loop.first }} mb-2">{{ heading }}</p>
@@ -513,8 +516,11 @@
     {% if build %}
     <div class="cp-card cp-pad">
         <div class="cp-head">
-            <div><h2>As it left the factory</h2><p class="cp-src">Build sheet from the manufacturer · {{ day(build.date_added) }}. The car may have changed since.</p></div>
-            <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=build.id) }}">See everything</a>
+            <h2>As it left the factory <button type="button" class="pl-q" aria-label="About the build sheet" data-tip="From the manufacturer's build sheet. The car may have changed since.">?</button></h2>
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <span class="cp-src d-none d-sm-inline">Last check {{ day(build.date_added) }}</span>
+                <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=build.id) }}">See everything</a>
+            </div>
         </div>
         <div class="cp-facts">
             {% for label, value in built.rows %}{{ fact(label, value) }}{% endfor %}
@@ -534,12 +540,15 @@
 <div class="cp-stack">
     {% if check and past %}
     {% set side_extra %}{% with d = check_details %}{% include 'cars/_check_facts.html' %}{% endwith %}{% endset %}
+    {# Where all of this comes from, and the way to the report itself, heads the tab. #}
+    <div class="cp-head mb-0">
+        <h2 class="rp-title m-0">From the Cartell history check of {{ day(check.report.date_added) }}</h2>
+        <a href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">Open the whole report</a>
+    </div>
     {% include 'cars/_past.html' %}
-    <p class="cp-src mb-0">From the Cartell history check of {{ day(check.report.date_added) }}.
-        <a class="fw-semibold" href="{{ url_for('cars.view_report', car_id=car.id, report_id=check.report.id) }}">Open the whole report</a></p>
     {% else %}
     <div class="cp-card cp-pad">
-        <div class="cp-head"><h2>Before you had it</h2></div>
+        <div class="cp-head"><h2>Before you had it</h2>{% if facts.first_registered or facts.owners or facts.last_sold %}<span class="cp-src">Register · {{ day(register_as_of) }}</span>{% endif %}</div>
         {% if facts.first_registered or facts.owners or facts.last_sold %}
         <div class="cp-facts mb-3">
             {{ fact('First registered', day(facts.first_registered) if facts.first_registered) }}
@@ -547,7 +556,6 @@
             {{ fact('Last sold', day(facts.last_sold) if facts.last_sold) }}
             {{ fact('Imported', 'Yes' if facts.imported) }}
         </div>
-        <p class="cp-src">From the vehicle register · {{ day(register_as_of) }}</p>
         {% endif %}
         {% if earlier_tests %}
         <p class="cp-label mt-4 mb-1">Odometer at earlier tests</p>
