@@ -29,7 +29,7 @@
             var y = 1.5 + lane * 3, points = [];
             group.spans.forEach(function (span) {
                 var a = new Date(span.from).getTime(), b = new Date(span.to).getTime();
-                [a, (a + b) / 2, b].forEach(function (x) { points.push({ x: x, y: y, what: group.label, detail: span.detail }); });
+                [a, (a + b) / 2, b].forEach(function (x) { points.push({ x: x, y: y, what: span.title, detail: span.detail }); });
                 points.push({ x: b, y: null });
             });
             sets.push({
@@ -52,7 +52,7 @@
                 plugins: {
                     legend: { position: 'bottom', labels: { usePointStyle: true } },
                     tooltip: { usePointStyle: true, callbacks: { title: function (items) {
-                        return items.length && items[0].dataset.lane ? items[0].dataset.label : (items.length ? items[0].label : '');
+                        return items.length && items[0].dataset.lane ? items[0].raw.what : (items.length ? items[0].label : '');
                     }, label: function (ctx) {
                         var p = ctx.raw || {};
                         if (ctx.dataset.lane) return p.detail;
