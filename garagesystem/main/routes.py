@@ -22,11 +22,11 @@ def index():
     place of the sign-up ones."""
     from garagesystem.cars.lookup import visitor_lookups_open
     from garagesystem.users.utils import registration_open, turnstile_enabled
-    from garagesystem.shop.routes import direct_services
+    from garagesystem.shop.routes import front_page_services
     is_open = registration_open()
     return render_template(
         'landing.html', registration_open=is_open, plate_lookup=is_open and visitor_lookups_open(),
-        services=direct_services(),
+        services=front_page_services(),
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
 
 

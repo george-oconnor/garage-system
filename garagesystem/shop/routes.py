@@ -405,6 +405,24 @@ def account_services():
     ]
 
 
+def front_page_services():
+    """The front page's cards: everything bought with no account, and one
+    last card for the reports that need the car in a garage, which leads to
+    the services page. Empty while reports aren't sold."""
+    direct = direct_services()
+    if not direct:
+        return []
+    cards = direct + account_services()
+    more = garage_services()
+    if more:
+        cheapest = min(s['price'] for s in more)
+        cards.append({'icon': 'car-front', 'title': 'For a car in your garage', 'price': None,
+                      'text': "The maker's service schedule, main dealer service history and factory build sheet, "
+                              f'from {euro(cheapest)} each. A garage with one car is free.',
+                      'url': url_for('shop.services'), 'button': 'All services'})
+    return cards
+
+
 @shop.route('/services')
 def services():
     """Everything sold, on one page: the reports bought by reg with no
