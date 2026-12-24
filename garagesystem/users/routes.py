@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, send_file
+from flask import Blueprint, current_app, render_template, request, redirect, session, url_for, flash, send_file
 from flask_login import login_user, logout_user, login_required, current_user
 
 from garagesystem import db, bcrypt, limiter
@@ -134,10 +134,19 @@ def register():
                 user = create_user_with_garage(form.first_name.data, email, hashed_pw, last_name=form.last_name.data)
                 user.terms_accepted_at = datetime.utcnow()
                 db.session.flush()
+                # The car they looked up on the front page goes with them.
+                looked_up = session.pop('visitor_car', None)
+                if looked_up:
+                    from garagesystem.cars.lookup import add_visitor_car
+                    add_visitor_car(user, user.garage.id, looked_up.get('registration'), looked_up.get('image'))
                 send_verification_email(user)
                 db.session.commit()
             return render_template('users/check_email.html', title='Check your email', email=email)
 
+    if request.method == 'POST' and request.form.get('with_car') and session.get('visitor_car'):
+        # They signed up beside the car they looked up: show the mistake there.
+        from garagesystem.main.routes import your_car_page
+        return your_car_page(form)
     return render_template(
         'users/register.html', title='Create Account', form=form, first_account=first_account,
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if use_turnstile else None,
@@ -159,6 +168,15 @@ def verify_email(token):
             return render_template('users/confirm_email.html', title='Confirm your email', email=user.email)
         user.email_verified_at = datetime.utcnow()
         db.session.commit()
+        # Pressing the button in a link sent to their address is proof enough
+        # to let them straight in, this once. The link does nothing more after.
+        if not current_user.is_authenticated:
+            login_user(user)
+            flash('Email confirmed. Welcome!', 'success')
+            cars = user.garage.cars if user.garage else []
+            if len(cars) == 1:
+                return redirect(url_for('cars.view_car', car_id=cars[0].id))
+            return redirect(url_for('main.home'))
     if current_user.is_authenticated:
         return redirect(url_for('main.home'))
     flash('Email confirmed. You can now log in.', 'success')

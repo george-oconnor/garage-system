@@ -19,7 +19,7 @@ from sqlalchemy import func
 from garagesystem import db
 from garagesystem.models import Car, CarReport, GarageMember, ReminderSent, ServiceEvent, User, VehicleLookup
 
-EDITABLE = ('REGISTRATION_OPEN', 'VEHICLE_LOOKUPS_PER_MONTH', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
+EDITABLE = ('REGISTRATION_OPEN', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
             'CAR_REPORTS_DAILY_CAP_EUR', 'REMINDER_EMAILS', 'VEHICLE_LOOKUP_USERNAME', 'VEHICLEDATAGLOBAL_API_KEY',
             'VEHICLEDATAGLOBAL_ENDPOINT', 'VEHICLEDATAGLOBAL_PACKAGE')
 PROVIDERS = (('oneauto', 'One Auto API'), ('regcheck', 'RegCheck'), ('vehicledataglobal', 'VehicleDataGlobal'))
@@ -105,6 +105,8 @@ def from_form(form):
         'REMINDER_EMAILS': form.get('reminder_emails') == 'on',
         'VEHICLE_LOOKUP_PROVIDER': provider if provider in dict(PROVIDERS) else cfg.get('VEHICLE_LOOKUP_PROVIDER'),
         'VEHICLE_LOOKUPS_PER_MONTH': number('lookups_per_month', 'Lookups per account', int, 1000),
+        'VISITOR_LOOKUPS_PER_DAY': (number('visitor_lookups_per_day', 'Home page lookups a day', int, 10000)
+                                    if 'visitor_lookups_per_day' in form else cfg.get('VISITOR_LOOKUPS_PER_DAY')),
         'CAR_REPORTS_DAILY_CAP_EUR': number('reports_daily_cap', 'The daily limit on reports', float, 10000),
         'VEHICLE_LOOKUP_USERNAME': form.get('vehicle_lookup_username', '').strip(),
         'VEHICLEDATAGLOBAL_ENDPOINT': (form.get('vehicledataglobal_endpoint', '').strip()
@@ -174,7 +176,7 @@ def services(now):
 
 def overview(now=None):
     """Everything the Admin page draws."""
-    from garagesystem.cars import reports
+    from garagesystem.cars import lookup, reports
     now = now or datetime.utcnow()
     month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     week, allowance_from = now - timedelta(days=7), now - timedelta(days=30)
@@ -215,7 +217,8 @@ def overview(now=None):
                    'cars': count(Car), 'new_cars': count(Car, Car.date_added >= week), 'events': count(ServiceEvent)},
         'lookups': {'month': count(VehicleLookup, VehicleLookup.date_added >= month),
                     'paid': count(VehicleLookup, VehicleLookup.date_added >= month, VehicleLookup.charged.is_(True)),
-                    'missed': count(VehicleLookup, VehicleLookup.date_added >= month, VehicleLookup.success.is_(False))},
+                    'missed': count(VehicleLookup, VehicleLookup.date_added >= month, VehicleLookup.success.is_(False)),
+                    'visitors_today': lookup.visitor_lookups_today(now), 'visitor_cap': lookup.visitor_daily_cap()},
         'spend': {'today': reports.spent_today_cents(), 'cap': reports.cap_cents(), 'month': spent(CarReport.date_added >= month),
                   'ever': spent(), 'by_kind': by_kind, 'recent': recent,
                   'failed': count(CarReport, CarReport.status == 'failed')},

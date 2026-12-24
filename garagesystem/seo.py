@@ -10,8 +10,8 @@ from flask_login import current_user
 
 # endpoint -> description shown under the link in search results
 PUBLIC_PAGES = {
-    'main.index': ('{app} keeps the service history, NCT, motor tax, insurance, fuel and costs for every car '
-                   'you own in one place, and reminds you what\'s due next. Free, and made in Ireland.'),
+    'main.index': ('Look up your car by its registration, then keep its service history, NCT, motor tax, '
+                   'insurance, fuel and costs in one place with {app}. Free for one car, and made in Ireland.'),
     'users.register': ('Create a free {app} account and keep track of the NCT, motor tax, insurance and '
                        'servicing for every car you own.'),
     'users.login': 'Log in to {app} to see what\'s due on your cars.',
@@ -19,7 +19,7 @@ PUBLIC_PAGES = {
     'main.terms': 'The terms for using {app}, the free car maintenance tracker.',
 }
 
-FRONT_PAGE_TITLE = '{app}: track NCT, tax, insurance and servicing for every car'
+FRONT_PAGE_TITLE = '{app}: look up your car and track its NCT, tax and servicing'
 
 
 def base_url():

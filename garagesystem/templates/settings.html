@@ -30,7 +30,7 @@
         <span class="cp-sub">{{ '{:,}'.format(counts.events) }} events logged</span>
     </div>
     <div class="cp-tile">
-        <span class="cp-tile-top"><span class="cp-label">Lookups this month</span></span>
+        <span class="cp-tile-top"><span class="cp-label">Lookups this month</span>{% if lookups.visitor_cap %}<span class="cp-price">{{ lookups.visitors_today }} of {{ lookups.visitor_cap }} home page today</span>{% endif %}</span>
         <span class="cp-big">{{ lookups.month }}</span>
         <span class="cp-sub">{{ lookups.paid }} paid for{% if lookups.missed %} · {{ lookups.missed }} found nothing{% endif %}</span>
     </div>
@@ -68,6 +68,11 @@
                         <label class="form-label" for="lookups_per_month">Per account, every 30 days</label>
                         <input class="form-control" type="number" min="0" max="1000" id="lookups_per_month" name="lookups_per_month"
                                value="{{ config['VEHICLE_LOOKUPS_PER_MONTH'] }}">
+                    </div>
+                    <div>
+                        <label class="form-label" for="visitor_lookups_per_day">Home page, a day (0 is off)</label>
+                        <input class="form-control" type="number" min="0" max="10000" id="visitor_lookups_per_day" name="visitor_lookups_per_day"
+                               value="{{ config['VISITOR_LOOKUPS_PER_DAY'] }}">
                     </div>
                 </div>
                 <details>

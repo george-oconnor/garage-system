@@ -15,6 +15,8 @@ from garagesystem import db, uploads
 from garagesystem.models import GarageMember, User, VehicleLookup
 
 # An account whose email is never confirmed is removed after this long.
+# How long a home-page lookup stays tied to the visitor who made it.
+VISITOR_KEY_DAYS = 2
 UNVERIFIED_ACCOUNT_DAYS = 7
 
 
@@ -135,6 +137,10 @@ def purge_stale_data(now=None):
         delete_account(user)
     keep_days = max(int(current_app.config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180)), 30)
     lookups = VehicleLookup.query.filter(VehicleLookup.date_added < now - timedelta(days=keep_days)).delete()
+    # A visitor's scrambled address is only needed to count their lookups in a day.
+    VehicleLookup.query.filter(VehicleLookup.visitor_key.isnot(None),
+                               VehicleLookup.date_added < now - timedelta(days=VISITOR_KEY_DAYS)).update(
+        {VehicleLookup.visitor_key: None}, synchronize_session=False)
     # Memberships left without a user by any earlier manual clean-up.
     GarageMember.query.filter(~GarageMember.user_id.in_(db.session.query(User.id))).delete(synchronize_session=False)
     db.session.commit()

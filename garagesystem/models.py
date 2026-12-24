@@ -503,6 +503,10 @@ class VehicleLookup(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
     garage_id = db.Column(db.Integer, db.ForeignKey('garage.id', ondelete='SET NULL'), nullable=True)
+    # Set when the lookup was made from the home page by someone with no
+    # account: their address, scrambled (see lookup.visitor_key). Cleared
+    # after a few days by purge_stale_data.
+    visitor_key = db.Column(db.String(32), nullable=True, index=True)
     registration = db.Column(db.String(20), nullable=False, index=True)   # no dashes or spaces
     provider = db.Column(db.String(30), nullable=False)
     success = db.Column(db.Boolean, nullable=False, default=False)
