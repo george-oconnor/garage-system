@@ -45,7 +45,7 @@ def test_the_figures_set_income_against_what_the_data_cost(app, user):
     _db.session.commit()
     found = finance.summary(now)
     this, last, ever = found['months'][0], found['months'][1], found['ever']
-    assert [m['start'].month for m in found['months'][:3]] == [12, 11, 10]
+    assert [m['start'].month for m in found['months']] == [12, 11]          # the empty months before are left out
     # December: three sales, one of them not collected yet; the refund and the test card are not income
     assert (this['sales'], this['income']) == (3, 299 + 199 + 1999)
     assert this['fees'] == (4 + 25) + (3 + 25) + (30 + 25)
