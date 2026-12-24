@@ -5,7 +5,8 @@ from datetime import datetime, date
 from garagesystem import db, limiter, payments, tiers, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
 from garagesystem.cars import cartell, certs, past, plan, reports
-from garagesystem.tenancy import cars_query, current_garage, garage_id, get_car_or_404, get_mileage_log_or_404
+from garagesystem.tenancy import (all_cars_query, cars_query, current_garage, garage_id, get_car_or_404,
+                                  get_mileage_log_or_404, watched_query)
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
 from garagesystem.cars.status import status_tiles, tidy_caps
@@ -109,8 +110,27 @@ def cars_list():
     totals = {'attention': sum(g['attention'] for g in garage), 'jobs': sum(g['jobs'] for g in garage),
               'spent': sum(car.total_service_spend for car in all_cars),
               'km': sum(car.latest_mileage or 0 for car in all_cars)}
+    from garagesystem import checks
     return render_template('cars/cars_list.html', title='Your Garage', cars=all_cars, garage=garage, totals=totals,
-                           today=date.today())
+                           today=date.today(), watched=watched_query().order_by(Car.date_added.desc()).all(),
+                           can_check=checks.open_to(current_user))
+
+
+@cars.route('/cars/<int:car_id>/bought', methods=['POST'])
+@login_required
+def bought_car(car_id):
+    """A car they were looking at is now theirs: move it into the garage."""
+    car = get_car_or_404(car_id)
+    if car.watching:
+        if not tiers.room_for_a_car():
+            return tiers.needs_upgrade('car')
+        car.watching = False
+        if not car.schedule_items:
+            db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
+                                               interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
+        db.session.commit()
+        flash(f'{car.registration} is in your garage.', 'success')
+    return redirect(url_for('cars.view_car', car_id=car.id))
 
 
 @cars.route('/cars/new', methods=['GET', 'POST'])
@@ -315,7 +335,7 @@ def edit_car(car_id):
     if form.validate_on_submit():
         new_reg = form.registration.data.upper().strip()
         # Check registration uniqueness excluding this car
-        existing = cars_query().filter(
+        existing = all_cars_query().filter(
             Car.registration == new_reg,
             Car.id != car_id
         ).first()

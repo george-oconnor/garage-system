@@ -107,7 +107,7 @@ def room_for_a_car(garage=None):
     from garagesystem.tenancy import current_garage
     garage = garage or current_garage()
     limit = limits_for(current_user, garage).cars
-    return limit is None or Car.query.filter_by(garage_id=garage.id).count() < limit
+    return limit is None or Car.query.filter_by(garage_id=garage.id, watching=False).count() < limit
 
 
 def needs_upgrade(what, garage=None):

@@ -110,11 +110,14 @@ def begin(car, kind, user, garage, amount_cents):
 
 
 def checkout(purchase, kind, car, user, return_url, cancel_url):
-    """Open Stripe's payment page for this purchase and return its address."""
+    """Open Stripe's payment page for this purchase and return its address.
+    car and user are None for a check bought before there is an account
+    (checks.py): Stripe then asks for the email itself."""
+    registration = car.registration if car is not None else purchase.registration
+    where = 'Delivered to your garage as soon as you pay.' if user is not None else 'Ready as soon as you pay.'
     data = {
         'mode': 'payment',
         'client_reference_id': str(purchase.id),
-        'customer_email': user.email,
         'success_url': return_url,
         'cancel_url': cancel_url,
         'expires_at': int(time.time() + PAGE_LASTS.total_seconds()),
@@ -122,14 +125,15 @@ def checkout(purchase, kind, car, user, return_url, cancel_url):
         'line_items[0][price_data][currency]': purchase.currency,
         'line_items[0][price_data][unit_amount]': purchase.amount_cents,
         'line_items[0][price_data][product_data][name]': kind.name,
-        'line_items[0][price_data][product_data][description]': f'For {car.registration}. Delivered to your garage as soon as you pay.',
+        'line_items[0][price_data][product_data][description]': f'For {registration}. {where}',
         'metadata[purchase_id]': str(purchase.id),
         'payment_intent_data[description]': f'{kind.name} ({current_app.config.get("APP_NAME", "Too Many Cars")})',
-        'payment_intent_data[receipt_email]': user.email,
         'payment_intent_data[metadata][purchase_id]': str(purchase.id),
         'custom_text[submit][message]': "Your report is delivered as soon as you pay, so it can't be cancelled afterwards. "
                                         "If we can't fetch it, you are refunded automatically.",
     }
+    if user is not None:
+        data.update({'customer_email': user.email, 'payment_intent_data[receipt_email]': user.email})
     session = open_page(data, key=f'purchase-{purchase.id}-{purchase.live}')
     purchase.stripe_session_id = session['id']
     db.session.commit()
@@ -204,7 +208,11 @@ def settle(purchase, session, now=None):
     db.session.refresh(purchase)
     if not taken:
         return purchase
-    _deliver(purchase, now)
+    if purchase.car_id is None and purchase.registration:
+        from garagesystem import checks
+        checks.paid(purchase, session, now)         # a car in nobody's garage yet
+    else:
+        _deliver(purchase, now)
     return purchase
 
 

@@ -71,9 +71,11 @@ def your_car_page(form=None, login_form=None):
     from garagesystem.cars.lookup import visitor_teaser
     from garagesystem.users.forms import LoginForm, RegisterForm
     from garagesystem.users.utils import turnstile_enabled
+    from garagesystem import checks
     looked_up = session['visitor_car']
     return render_template(
         'your_car.html', title='Your Car', car=visitor_teaser(looked_up['registration']), image=looked_up.get('image'),
+        check_price=checks.price_cents() if checks.open_to(current_user) else None,
         form=form or RegisterForm(), login_form=login_form or LoginForm(),
         logging_in=login_form is not None or request.args.get('login') == '1',
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)

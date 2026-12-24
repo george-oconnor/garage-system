@@ -1,0 +1,310 @@
+"""A History Check for a car you might buy: paid for first, with or without
+an account, and collected into "Cars I'm Looking At"."""
+import re
+
+import pytest
+
+from garagesystem import bcrypt, checks, db as _db, mail, payments
+from garagesystem.cars import reports
+from garagesystem.models import Car, CarReport, MaintenanceSchedule, MileageLog, Purchase, User
+from garagesystem.tenancy import create_user_with_garage
+from tests.conftest import login
+from tests.test_payments import FAILED, WEBHOOK_SECRET, Stripe, _event, _signed
+from tests.test_reports import Answer
+from tests.test_visitor_lookup import FOUND, RAW
+
+CHECK = {'success': True, 'result': {'report_details': {
+    'car_history_check_report_id': 'IET-12A34B',
+    'report_summary': {'is_finance_outstanding': True, 'is_written_off': False, 'is_mileage_discrepancy': False},
+    'report_details': {'vehicle_identity': {'number_owners': 2}, 'finance_data': {'finance_company': 'Acme Finance'}}}}}
+FORM = {'first_name': 'Mary', 'last_name': "O'Brien", 'email': 'mary@example.com', 'password': 'correct horse',
+        'confirm_password': 'correct horse', 'accept_terms': 'y'}
+ORDER = {'mileage': '62,000', 'unit': 'miles', 'agree': '1'}
+
+
+@pytest.fixture
+def world(app, monkeypatch):
+    """Live keys, sales open, sign-up open, and stand-ins for Stripe, the
+    lookup provider and One Auto."""
+    app.config.update(STRIPE_SECRET_KEY='sk_live_x', STRIPE_WEBHOOK_SECRET=WEBHOOK_SECRET, REPORT_SALES_OPEN=True,
+                      REGISTRATION_OPEN=True, VEHICLE_LOOKUP_PROVIDER='oneauto', ONEAUTOAPI_API_KEY='k',
+                      ONEAUTOAPI_BASE_URL='https://sandbox.example', CAR_REPORTS_ENABLED=True, VISITOR_LOOKUPS_PER_DAY=50)
+    stripe = Stripe()
+    monkeypatch.setattr(payments.requests, 'request', stripe.request)
+    state = {'stripe': stripe, 'lookups': [], 'answers': [], 'calls': []}
+
+    def lookup(reg):
+        state['lookups'].append(reg)
+        return (None, 'Vehicle not found', '{}') if reg.startswith('00') else (dict(FOUND), None, RAW)
+
+    def get(url, params=None, headers=None, timeout=None):
+        state['calls'].append((url, params))
+        return state['answers'].pop(0)
+    monkeypatch.setattr('garagesystem.cars.lookup.lookup_vehicle_api', lookup)
+    monkeypatch.setattr('garagesystem.cars.utils.fetch_car_image', lambda *a, **k: 'https://example.org/octavia.jpg')
+    monkeypatch.setattr(reports.requests, 'get', get)
+    monkeypatch.setattr(reports.time, 'sleep', lambda s: None)
+    return state
+
+
+@pytest.fixture
+def anon(app):
+    return app.test_client()
+
+
+def _pay(world, purchase, email='mary@example.com'):
+    """The customer pays on Stripe's page, giving it their email."""
+    world['stripe'].pay(purchase.stripe_session_id)['customer_details'] = {'email': email}
+
+
+def _visitor_buys(anon, world, reg='201D12345', email='mary@example.com'):
+    """Look the car up on the front page, order its check, pay. Returns the purchase."""
+    anon.post('/lookup', data={'registration': reg})
+    r = anon.post('/check', data=ORDER)
+    assert r.status_code == 303 and r.headers['Location'].startswith('https://checkout.stripe.test/'), r.status_code
+    purchase = Purchase.query.order_by(Purchase.id.desc()).first()
+    _pay(world, purchase, email)
+    return purchase
+
+
+def _confirm(anon):
+    """Open the link in the confirmation email and press its button."""
+    link = re.search(r'https?://\S+/verify/\S+', mail.outbox[-1]['body']).group(0)
+    return anon.post(link)
+
+
+# ── Offered, or not ─────────────────────────────────────────
+
+def test_only_offered_when_it_can_be_sold(app, anon, world):
+    anon.post('/lookup', data={'registration': '201D12345'})
+    page = anon.get('/your-car').get_data(as_text=True)
+    assert 'Thinking Of Buying It?' in page and '€19.99' in page and 'href="/check"' in page
+    page = anon.get('/check').get_data(as_text=True)
+    assert '2020 Skoda Octavia' in page and 'Mileage in the advert' in page and 'Pay €19.99' in page
+    assert "You'll create a free account to read it." in page
+
+    # Test keys: a pretend card would buy a real check
+    app.config['STRIPE_SECRET_KEY'] = 'sk_test_x'
+    assert 'Thinking Of Buying It?' not in anon.get('/your-car').get_data(as_text=True)
+    assert anon.get('/check').status_code == 404 and anon.post('/check', data=ORDER).status_code == 404
+    app.config.update(STRIPE_SECRET_KEY='sk_live_x', REPORT_SALES_OPEN=False)
+    assert anon.get('/check').status_code == 404
+    assert Purchase.query.count() == 0
+
+
+def test_nothing_to_check_without_a_lookup(anon, world):
+    assert anon.get('/check').headers['Location'].endswith('/')
+    anon.post('/lookup', data={'registration': '00D1'})                  # not found
+    assert 'Thinking Of Buying It?' not in anon.get('/your-car').get_data(as_text=True)
+    assert anon.post('/check', data=ORDER).headers['Location'].endswith('/your-car')
+    assert Purchase.query.count() == 0
+
+
+def test_the_mileage_and_the_tick_are_needed(anon, world):
+    anon.post('/lookup', data={'registration': '201D12345'})
+    for data, words in (({**ORDER, 'mileage': 'low'}, 'Enter the mileage from the advert'),
+                        ({**ORDER, 'mileage': '0'}, 'Enter the mileage from the advert'),
+                        ({'mileage': '62000', 'unit': 'km'}, 'Tick the box')):
+        assert words in anon.post('/check', data=data).get_data(as_text=True)
+    assert Purchase.query.count() == 0 and world['stripe'].calls == []
+
+
+# ── Without an account ──────────────────────────────────────
+
+def test_pay_then_sign_up_then_read_it(app, anon, world):
+    purchase = _visitor_buys(anon, world)
+    assert (purchase.registration, purchase.mileage, purchase.user_id, purchase.amount_cents) == ('201D12345', 99779, None, 1999)
+    asked = world['stripe'].made('/checkout/sessions')[0][2]
+    assert 'customer_email' not in asked and 'For 201D12345.' in asked['line_items[0][price_data][product_data][description]']
+    assert asked['success_url'].endswith(f'/check/{purchase.token}')
+
+    # Back from Stripe: paid, held, nothing fetched yet, and a link in the post
+    page = anon.get(f'/check/{purchase.token}').get_data(as_text=True)
+    assert 'Create Your Account To Read It' in page and '>Paid<' in page and '201-D-12345' in page
+    assert 'value="mary@example.com"' in page                                # the address they gave Stripe
+    purchase = Purchase.query.one()
+    assert (purchase.status, purchase.email) == ('held', 'mary@example.com') and world['calls'] == []
+    assert Car.query.filter_by(registration='201D12345').count() == 0
+    sent = mail.outbox[-1]
+    assert sent['to'] == 'mary@example.com' and f'/check/{purchase.token}' in sent['body'] and '201D12345' in sent['subject']
+
+    # Sign up: the car is not added to their garage as their own
+    r = anon.post('/register', data=FORM)
+    assert 'Check your email' in r.get_data(as_text=True)
+    assert Car.query.filter_by(registration='201D12345').count() == 0 and world['calls'] == []
+
+    # Confirm the address: straight to the check
+    world['answers'] = [Answer(CHECK)]
+    r = _confirm(anon)
+    assert r.headers['Location'].endswith(f'/check/{purchase.token}')
+    r = anon.get(r.headers['Location'])
+    car = Car.query.filter_by(registration='201D12345').one()
+    report = CarReport.query.one()
+    assert r.headers['Location'].endswith(f'/cars/{car.id}/reports/{report.id}')
+    assert 'Acme Finance' in anon.get(r.headers['Location']).get_data(as_text=True)
+    purchase = Purchase.query.one()
+    user = User.query.filter_by(email='mary@example.com').one()
+    assert (purchase.status, purchase.user_id, purchase.car_id, purchase.report_id) == ('delivered', user.id, car.id, report.id)
+    assert car.watching is True and car.garage_id == user.garage.id and car.make == 'SKODA'
+    assert world['calls'][0][1]['current_mileage'] == 62000                 # asked in miles, as Cartell wants
+    assert MileageLog.query.filter_by(car_id=car.id).one().mileage == 99779
+    assert MaintenanceSchedule.query.filter_by(car_id=car.id).count() == 0
+
+    # In the garage it sits apart, and isn't counted as one of their cars
+    page = anon.get('/cars').get_data(as_text=True)
+    assert "Cars I'm Looking At" in page and 'No cars yet' in page and f'/cars/{car.id}/reports/{report.id}' in page
+    assert "A car you're looking at" in anon.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Skoda' not in anon.get('/home').get_data(as_text=True)
+    # The link keeps working, and is nobody else's way in
+    assert anon.get(f'/check/{purchase.token}').headers['Location'].endswith(f'/reports/{report.id}')
+    assert '/login' in app.test_client().get(f'/check/{purchase.token}').headers['Location']
+    assert len(world['calls']) == 1
+
+
+def test_logging_in_to_an_account_you_already_have(app, anon, world):
+    user = create_user_with_garage('Mary', 'mary@example.com', bcrypt.generate_password_hash('correct horse').decode(), verified=True)
+    _db.session.commit()
+    purchase = _visitor_buys(anon, world)
+    assert 'Log in and read it' in anon.get(f'/check/{purchase.token}').get_data(as_text=True)
+    world['answers'] = [Answer(CHECK)]
+    r = anon.post('/login', data={'email': 'mary@example.com', 'password': 'correct horse'})
+    assert r.headers['Location'].endswith(f'/check/{purchase.token}')
+    assert '/reports/' in anon.get(r.headers['Location']).headers['Location']
+    car = Car.query.filter_by(garage_id=user.garage.id).one()
+    assert car.watching and Purchase.query.one().status == 'delivered'
+
+
+def test_the_email_link_on_another_device(app, anon, world):
+    """They paid on a phone and closed it; the webhook holds the check and the
+    link in the email is the way back, with nothing in this browser's session."""
+    anon.post('/lookup', data={'registration': '201D12345'})
+    anon.post('/check', data=ORDER)
+    purchase = Purchase.query.one()
+    _pay(world, purchase, 'Mary@Example.com')
+    session = world['stripe'].sessions[purchase.stripe_session_id]
+    assert app.test_client().post('/stripe/webhook', **_signed(_event('checkout.session.completed', session))).status_code == 204
+    assert Purchase.query.one().status == 'held' and len([m for m in mail.outbox if '/check/' in m['body']]) == 1
+    # The same news twice sends one email
+    app.test_client().post('/stripe/webhook', **_signed(_event('checkout.session.completed', session)))
+    assert len([m for m in mail.outbox if '/check/' in m['body']]) == 1
+
+    laptop = app.test_client()
+    assert 'Create Your Account To Read It' in laptop.get(f'/check/{purchase.token}').get_data(as_text=True)
+    laptop.post('/register', data=FORM)
+    # ...and the confirmation is opened on a third, which knows nothing but the email address
+    world['answers'] = [Answer(CHECK)]
+    tablet = app.test_client()
+    r = _confirm(tablet)
+    assert r.headers['Location'].endswith(f'/check/{purchase.token}')
+    assert '/reports/' in tablet.get(r.headers['Location']).headers['Location']
+    assert Purchase.query.one().status == 'delivered'
+
+
+def test_collected_once(app, anon, world):
+    purchase = _visitor_buys(anon, world)
+    anon.get(f'/check/{purchase.token}')
+    one = create_user_with_garage('One', 'one@example.com', 'x', verified=True)
+    two = create_user_with_garage('Two', 'two@example.com', 'x', verified=True)
+    _db.session.commit()
+    world['answers'] = [Answer(CHECK)]
+    first, second = login(app.test_client(), one), login(app.test_client(), two)
+    assert '/reports/' in first.get(f'/check/{purchase.token}').headers['Location']
+    assert second.get(f'/check/{purchase.token}').status_code == 404
+    assert len(world['calls']) == 1 and Car.query.filter_by(garage_id=two.garage.id).count() == 0
+
+
+def test_refunded_if_it_cannot_be_fetched(app, anon, world):
+    purchase = _visitor_buys(anon, world)
+    anon.get(f'/check/{purchase.token}')
+    anon.post('/register', data=FORM)
+    world['answers'] = [Answer(FAILED, 404)]
+    r = anon.get(_confirm(anon).headers['Location'])
+    page = anon.get(r.headers['Location']).get_data(as_text=True)
+    assert 'id="refundModal"' in page and 'You have been refunded €19.99.' in page
+    purchase = Purchase.query.one()
+    assert purchase.status == 'refunded' and world['stripe'].refunds == [f'pi_{purchase.stripe_session_id}']
+    assert Car.query.filter_by(registration='201D12345').count() == 0       # no empty car left behind
+    # Not fetched or refunded a second time
+    anon.get(f'/check/{purchase.token}')
+    assert len(world['calls']) == 1 and len(world['stripe'].refunds) == 1
+
+
+def test_not_paid(anon, world):
+    anon.post('/lookup', data={'registration': '201D12345'})
+    anon.post('/check', data=ORDER)
+    purchase = Purchase.query.one()
+    r = anon.get(f'/check/{purchase.token}', follow_redirects=True)
+    assert 'No payment was taken.' in r.get_data(as_text=True) and Purchase.query.one().status == 'created'
+    assert anon.get('/check/' + 'x' * 43).status_code == 404 and anon.get('/check/short').status_code == 404
+    assert mail.outbox == [] or all('/check/' not in m['body'] for m in mail.outbox)
+
+
+# ── With an account ─────────────────────────────────────────
+
+@pytest.fixture
+def member(app, world):
+    user = create_user_with_garage('Bea', 'bea@example.com', 'x', verified=True)
+    _db.session.commit()
+    return user
+
+
+def test_a_member_checks_a_car(app, member, world):
+    shop = login(app.test_client(), member)
+    assert "Cars I'm Looking At" in shop.get('/cars').get_data(as_text=True)
+    assert 'name="registration"' in shop.get('/check').get_data(as_text=True)
+    assert shop.get('/check?registration=00D1').headers['Location'].endswith('/check')       # not found
+    page = shop.get('/check?registration=201-D-12345').get_data(as_text=True)
+    assert '2020 Skoda Octavia' in page and 'create a free account' not in page
+    r = shop.post('/check', data={**ORDER, 'registration': '201D12345', 'unit': 'km', 'mileage': '99000'})
+    assert r.status_code == 303
+    purchase = Purchase.query.one()
+    assert world['stripe'].made('/checkout/sessions')[0][2]['customer_email'] == 'bea@example.com'
+    _pay(world, purchase, 'bea@example.com')
+    world['answers'] = [Answer(CHECK)]
+    r = shop.get(f'/check/{purchase.token}')
+    car = Car.query.one()
+    assert '/reports/' in r.headers['Location'] and car.watching and car.latest_mileage == 99000
+    assert Purchase.query.one().status == 'delivered' and mail.outbox == []
+    # Asking again for a car that is already here goes to its own page
+    assert shop.get('/check?registration=201D12345').headers['Location'].endswith(f'/cars/{car.id}/reports/order/history_check')
+
+
+def test_i_bought_it(app, member, world):
+    app.config['TIERS_ENFORCED'] = True
+    garage = member.garage
+    mine = Car(garage_id=garage.id, registration='12D1', make='Ford', model='Focus')
+    looking = Car(garage_id=garage.id, registration='201D12345', make='SKODA', model='OCTAVIA', watching=True)
+    _db.session.add_all([mine, looking])
+    _db.session.commit()
+    shop = login(app.test_client(), member)
+    # The free plan's one car is taken, and a car being looked at isn't it
+    from garagesystem import tiers
+    with app.test_request_context():
+        assert tiers.room_for_a_car(garage) is False
+    r = shop.post(f'/cars/{looking.id}/bought')
+    assert _db.session.get(Car, looking.id).watching is True and r.status_code in (302, 303, 402, 403, 200)
+    _db.session.delete(_db.session.get(Car, mine.id))
+    _db.session.commit()
+    shop.post(f'/cars/{looking.id}/bought')
+    car = _db.session.get(Car, looking.id)
+    assert car.watching is False and MaintenanceSchedule.query.filter_by(car_id=car.id).count() == 1
+    page = shop.get('/cars').get_data(as_text=True)
+    assert 'No cars yet' not in page and 'I bought it' not in page
+
+
+def test_a_watched_car_is_left_out_of_reminders_and_the_whiteboard(app, member, world):
+    from garagesystem.board.utils import sync_auto_tasks
+    from garagesystem.models import Task
+    from datetime import date
+    looking = Car(garage_id=member.garage.id, registration='201D12345', make='SKODA', model='OCTAVIA', watching=True,
+                  lookup_data=RAW.replace('2031-03-14', '2020-01-01'))
+    _db.session.add(looking)
+    _db.session.flush()
+    _db.session.add(MaintenanceSchedule(car_id=looking.id, name='Service', interval_months=12, is_service=True,
+                                        last_done_date=date(2020, 1, 1)))
+    _db.session.commit()
+    sync_auto_tasks(garage_id=member.garage.id)
+    assert Task.query.filter_by(garage_id=member.garage.id).count() == 0
+    # and adding it as your own while it's being looked at is caught, not a crash
+    shop = login(app.test_client(), member)
+    assert shop.get('/check?registration=201D12345').status_code == 302

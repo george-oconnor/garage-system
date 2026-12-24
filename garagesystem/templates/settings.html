@@ -43,7 +43,7 @@
     <div class="cp-tile">
         <span class="cp-tile-top"><span class="cp-label">Sales this month</span>{% if sales.owed %}<span class="cp-pill cp-pill-red">{{ sales.owed }} refund{{ 's' if sales.owed != 1 }} to make in Stripe</span>{% else %}<span class="cp-price">{{ euro(sales.ever) }} in all</span>{% endif %}</span>
         <span class="cp-big">{{ euro(sales.month) }}</span>
-        <span class="cp-sub">{{ sales.count }} report{{ 's' if sales.count != 1 }} sold{% if sales.refunded %} · {{ sales.refunded }} refunded{% endif %}</span>
+        <span class="cp-sub">{{ sales.count }} report{{ 's' if sales.count != 1 }} sold{% if sales.refunded %} · {{ sales.refunded }} refunded{% endif %}{% if sales.held %} · {{ sales.held }} paid, not collected yet{% endif %}</span>
     </div>
     {% endif %}
 </div>

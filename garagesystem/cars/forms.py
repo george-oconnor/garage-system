@@ -58,9 +58,9 @@ class AddCarForm(FlaskForm):
     submit = SubmitField('Save Car')
 
     def validate_registration(self, field):
-        from garagesystem.tenancy import cars_query
+        from garagesystem.tenancy import all_cars_query
         normalized = field.data.upper().strip()
-        car = cars_query().filter_by(registration=normalized).first()
+        car = all_cars_query().filter_by(registration=normalized).first()
         if car:
             raise ValidationError('You already have a car with this registration.')
 

@@ -82,6 +82,8 @@ def garage_due_items(garage, today=None):
     }
     items = []
     for car in garage.cars:
+        if car.watching:        # not theirs: nothing of it is due
+            continue
         for spec in car_due_specs(car, today):
             if not (spec['due_soon'] or spec['overdue']) or spec['key'] in closed:
                 continue

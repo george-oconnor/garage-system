@@ -172,6 +172,10 @@ class Car(db.Model):
     lookup_data = db.Column(db.Text, nullable=True)      # raw JSON from vehicle lookup API
     image_url = db.Column(db.Text, nullable=True)        # thumbnail URL from Wikimedia Commons
     image_custom = db.Column(db.String(200), nullable=True)  # user-uploaded image filename
+    # A car the garage is only looking at (it had a History Check bought for it
+    # before buying, garagesystem/checks.py). Not one of the garage's own cars:
+    # it isn't counted, reminded about or put on the whiteboard.
+    watching = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     date_modified = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -267,12 +271,20 @@ class Purchase(db.Model):
     amount_cents = db.Column(db.Integer, nullable=False)            # what the customer pays
     currency = db.Column(db.String(3), nullable=False, default='eur')
     # 'created' (sent to pay), 'paid' (taken, report being fetched), 'delivered',
-    # 'refunded', 'refund_due' (a refund failed and is owed), 'expired' (never paid)
+    # 'refunded', 'refund_due' (a refund failed and is owed), 'expired' (never paid),
+    # 'held' (paid by someone with no account yet; fetched when they have one)
     status = db.Column(db.String(12), nullable=False, default='created', index=True)
     live = db.Column(db.Boolean, nullable=False, default=False)     # False: paid with Stripe's test keys
     stripe_session_id = db.Column(db.String(255), nullable=True, unique=True)
     stripe_payment_intent = db.Column(db.String(255), nullable=True, index=True)
     error = db.Column(db.String(300), nullable=True)                # why it was refunded
+    # A History Check for a car that is in nobody's garage yet (checks.py):
+    # which car, at what mileage, and the key to collect it with.
+    registration = db.Column(db.String(20), nullable=True)
+    mileage = db.Column(db.Integer, nullable=True)                  # km, as advertised
+    details = db.Column(db.Text, nullable=True)                     # the lookup the car is built from, as JSON
+    email = db.Column(db.String(120), nullable=True, index=True)    # given to Stripe; where the link is sent
+    token = db.Column(db.String(64), nullable=True, unique=True)
     agreed_at = db.Column(db.DateTime, nullable=True)               # when they asked for delivery at once
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
     paid_at = db.Column(db.DateTime, nullable=True)

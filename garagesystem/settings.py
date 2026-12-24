@@ -231,6 +231,7 @@ def overview(now=None):
                   'month': takings(Purchase.date_added >= month), 'ever': takings(),
                   'count': sold.filter(Purchase.date_added >= month).count(),
                   'owed': count(Purchase, Purchase.status == 'refund_due'),
+                  'held': count(Purchase, Purchase.status == 'held', Purchase.live.is_(True)),
                   'refunded': count(Purchase, Purchase.status == 'refunded', Purchase.date_added >= month)},
         'counts': {'accounts': count(User), 'new_accounts': count(User, User.date_added >= week),
                    'unverified': count(User, User.email_verified_at.is_(None)),
