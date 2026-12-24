@@ -3,7 +3,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, render_template, request, redirect, session, url_for, flash, send_file
 from flask_login import login_user, logout_user, login_required, current_user
 
-from garagesystem import db, bcrypt, limiter
+from garagesystem import db, bcrypt, limiter, tiers
 from garagesystem.models import User
 from garagesystem.tenancy import create_user_with_garage
 from garagesystem.account import delete_account, deletion_blocker, export_zip, purge_stale_data
@@ -233,7 +233,7 @@ def _account_page(password_form=None, delete_form=None, name_form=None, status=2
     if name_form is None:
         name_form = NameForm(prefix='nm', first_name=current_user.first_name, last_name=current_user.last_name)
     return render_template(
-        'users/account.html', title='Account', garage=garage, name_form=name_form,
+        'users/account.html', title='Account', garage=garage, plan=tiers.of(garage), name_form=name_form,
         password_form=password_form or ChangePasswordForm(prefix='pw'),
         delete_form=delete_form or DeleteAccountForm(prefix='del'),
         blocker=deletion_blocker(current_user),

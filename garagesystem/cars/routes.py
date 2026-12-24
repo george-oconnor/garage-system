@@ -2,14 +2,14 @@ from flask import Blueprint, render_template, redirect, url_for, flash, session,
 from flask_login import login_required, current_user
 from datetime import datetime, date
 
-from garagesystem import db, uploads
+from garagesystem import db, tiers, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
 from garagesystem.cars import cartell, certs, past, plan, reports
 from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
 from garagesystem.cars.status import status_tiles, tidy_caps
-from garagesystem.cars.lookup import lookup_vehicle, lookups_remaining, monthly_allowance, provider_configured
+from garagesystem.cars.lookup import allowance, lookup_vehicle, lookups_remaining, provider_configured
 from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, AddMileageForm
 from garagesystem.cars.utils import (
     parse_irish_plate, normalize_fuel_type, normalize_transmission,
@@ -109,6 +109,8 @@ def cars_list():
 @cars.route('/cars/new', methods=['GET', 'POST'])
 @login_required
 def add_car_step1():
+    if not tiers.room_for_a_car():
+        return tiers.needs_upgrade('car')
     form = PlateSearchForm()
     if form.validate_on_submit():
         reg = form.registration.data.upper().strip()
@@ -155,7 +157,8 @@ def add_car_step1():
 
     return render_template('cars/add_car_step1.html', title='Add Car', form=form,
                            lookup_available=provider_configured(),
-                           lookups_left=lookups_remaining(current_user), lookup_allowance=monthly_allowance())
+                           lookups_left=lookups_remaining(current_user), lookup_allowance=allowance(current_user)[0],
+                           lookup_for_life=allowance(current_user)[1] is None)
 
 
 @cars.route('/cars/new/details', methods=['GET', 'POST'])
@@ -164,6 +167,8 @@ def add_car_details():
     prefill = session.get('new_car_prefill')
     if not prefill:
         return redirect(url_for('cars.add_car_step1'))
+    if not tiers.room_for_a_car():
+        return tiers.needs_upgrade('car')
 
     # On GET: pre-populate form from session data; on POST: uses request.form
     form = AddCarForm(data=prefill)
@@ -267,6 +272,7 @@ def view_car(car_id):
                     if r.kind in reports.KINDS and r.status != 'pending'],
         earlier_points=reports.earlier_readings(car, car.records_start or date.today()),
         earlier_tests=past.earlier_tests(car) if not check else [],
+        pdf_locked=not tiers.current().history_pdf,
         pdf_has_past=bool(check) or bool(past.earlier_tests(car)), pdf_reports=len(pdf_history.ready_reports(car)),
         past_years=reports.timeline_by_year(check['report']) if check else [],
         build=build if build is not None and build.status == 'ready' else None,

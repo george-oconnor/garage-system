@@ -17,9 +17,9 @@ from flask import current_app
 from sqlalchemy import func
 
 from garagesystem import db
-from garagesystem.models import Car, CarReport, GarageMember, ReminderSent, ServiceEvent, User, VehicleLookup
+from garagesystem.models import Car, CarReport, Garage, GarageMember, ReminderSent, ServiceEvent, User, VehicleLookup
 
-EDITABLE = ('REGISTRATION_OPEN', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
+EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
             'CAR_REPORTS_DAILY_CAP_EUR', 'REMINDER_EMAILS', 'VEHICLE_LOOKUP_USERNAME', 'VEHICLEDATAGLOBAL_API_KEY',
             'VEHICLEDATAGLOBAL_ENDPOINT', 'VEHICLEDATAGLOBAL_PACKAGE')
 PROVIDERS = (('oneauto', 'One Auto API'), ('regcheck', 'RegCheck'), ('vehicledataglobal', 'VehicleDataGlobal'))
@@ -101,6 +101,7 @@ def from_form(form):
     provider = form.get('vehicle_lookup_provider')
     changes = {
         'REGISTRATION_OPEN': form.get('registration_open') == 'on',
+        'TIERS_ENFORCED': form.get('tiers_enforced') == 'on',
         'CAR_REPORTS_ENABLED': form.get('car_reports_enabled') == 'on',
         'REMINDER_EMAILS': form.get('reminder_emails') == 'on',
         'VEHICLE_LOOKUP_PROVIDER': provider if provider in dict(PROVIDERS) else cfg.get('VEHICLE_LOOKUP_PROVIDER'),
@@ -176,6 +177,7 @@ def services(now):
 
 def overview(now=None):
     """Everything the Admin page draws."""
+    from garagesystem import tiers
     from garagesystem.cars import lookup, reports
     now = now or datetime.utcnow()
     month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -196,8 +198,10 @@ def overview(now=None):
                      .filter(VehicleLookup.charged.is_(True), VehicleLookup.date_added >= allowance_from)
                      .group_by(VehicleLookup.user_id).all())
     garage_of = dict(db.session.query(GarageMember.user_id, GarageMember.garage_id).all())
+    tier_of = dict(db.session.query(Garage.id, Garage.tier).all())
     accounts = [{'user': u, 'cars': cars_in.get(garage_of.get(u.id), 0), 'events': events_in.get(garage_of.get(u.id), 0),
-                 'lookups': looked_up.get(u.id, 0)}
+                 'lookups': looked_up.get(u.id, 0), 'garage_id': garage_of.get(u.id),
+                 'tier': tier_of.get(garage_of.get(u.id), 'free')}
                 for u in User.query.order_by(User.date_added.desc()).limit(50)]
 
     by_kind = []
@@ -223,6 +227,7 @@ def overview(now=None):
                   'ever': spent(), 'by_kind': by_kind, 'recent': recent,
                   'failed': count(CarReport, CarReport.status == 'failed')},
         'accounts': accounts, 'signup': signup(), 'services': services(now), 'providers': PROVIDERS,
+        'tiers': [tiers.TIERS[k] for k in tiers.ORDER],
         'site': [('Run by', cfg.get('LEGAL_OPERATOR')), ('Contact', cfg.get('LEGAL_CONTACT_EMAIL')),
                  ('Address', cfg.get('CANONICAL_HOST')), ('Hosting', cfg.get('LEGAL_HOSTING')),
                  ('Email provider', cfg.get('LEGAL_EMAIL_PROVIDER')), ('Policies updated', cfg.get('LEGAL_UPDATED'))],

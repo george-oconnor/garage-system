@@ -92,6 +92,12 @@ class Config:
     # Paid lookups each account may make in any 30 days (administrators aren't
     # limited), and how long a result is reused for the same registration.
     VEHICLE_LOOKUPS_PER_MONTH = int(_config.get('VEHICLE_LOOKUPS_PER_MONTH', 3))
+    # Apply the membership tiers' limits (garagesystem/tiers.py). Off, every
+    # garage behaves as it did before tiers; the pricing page shows only to
+    # administrators.
+    TIERS_ENFORCED = bool(_config.get('TIERS_ENFORCED', False))
+    # Stripe's secret key. Blank = tiers and reports can't be paid for yet.
+    STRIPE_SECRET_KEY = _config.get('STRIPE_SECRET_KEY') or ''
     # Paid lookups the site makes in a day for visitors using the plate box
     # on the home page, before they have an account. 0 takes the box away.
     VISITOR_LOOKUPS_PER_DAY = int(_config.get('VISITOR_LOOKUPS_PER_DAY', 50))

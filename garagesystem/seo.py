@@ -15,6 +15,8 @@ PUBLIC_PAGES = {
     'users.register': ('Create a free {app} account and keep track of the NCT, motor tax, insurance and '
                        'servicing for every car you own.'),
     'users.login': 'Log in to {app} to see what\'s due on your cars.',
+    'main.pricing': ('What {app} costs: one car is free, A Few covers five cars and Too Many has no limit, '
+                     'with history checks, valuations and service schedules bought one at a time.'),
     'main.privacy': 'What {app} stores about you and your cars, why, who else handles it, and how to delete it.',
     'main.terms': 'The terms for using {app}, the free car maintenance tracker.',
 }
@@ -33,11 +35,19 @@ def _registration_open():
     return registration_open()
 
 
+def _tiers_enforced():
+    from garagesystem import tiers
+    return tiers.enforced()
+
+
 def listed_endpoints():
     """The public pages that currently exist, in sitemap order."""
     pages = ['main.index']
     if _registration_open():
         pages.append('users.register')
+    from garagesystem import tiers
+    if tiers.enforced():
+        pages.append('main.pricing')
     pages += ['users.login', 'main.privacy', 'main.terms']
     return pages
 
@@ -51,6 +61,7 @@ def seo_context():
         and request.method == 'GET'
         and not current_user.is_authenticated
         and (endpoint != 'users.register' or _registration_open())
+        and (endpoint != 'main.pricing' or _tiers_enforced())
     )
     seo = {
         'indexable': public and cfg.get('SYSTEM') != 'DEVELOPMENT',

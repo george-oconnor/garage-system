@@ -147,6 +147,7 @@
 <footer class="footer gs-footer py-3 mt-5">
     <div class="container text-center">
         <small>{{ app_name }} &copy; {{ now.year }}
+            {% if pricing_open() %}<span class="mx-1">&middot;</span><a href="{{ url_for('main.pricing') }}">Pricing</a>{% endif %}
             <span class="mx-1">&middot;</span><a href="{{ url_for('main.privacy') }}">Privacy</a>
             <span class="mx-1">&middot;</span><a href="{{ url_for('main.terms') }}">Terms</a>
             {% if analytics %}<span class="mx-1">&middot;</span><a href="#" data-cookie-settings>Cookie settings</a>{% endif %}

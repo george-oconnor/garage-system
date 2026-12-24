@@ -336,3 +336,4 @@ i.pl-x-none { background: #dfe5ec; }
 .cp-tile a.cp-corner { font-size: .8125rem; font-weight: 600; color: #0f5f93; white-space: nowrap; text-decoration: none; }
 .cp-tile a.cp-corner:hover { text-decoration: underline; }
 .cp-tile a.cp-corner i { font-size: .75em; }
+.ad-plan { min-width: 7.5rem; }

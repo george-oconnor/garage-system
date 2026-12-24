@@ -61,6 +61,12 @@ KINDS = {k.key: k for k in (
          1440, '/cartell/vehiclehistorycheck/', 'reg', True),
 )}
 
+# What each report is sold for, in cents (agreed 24 Dec 2026; no VAT applies).
+# Register Details isn't sold on its own. Nothing charges these yet: until
+# the site takes payments only administrators can order (see can_order).
+PRICE_CENTS = {'history_check': 1999, 'dealer_history': 599, 'schedule': 499, 'build_sheet': 499,
+               'forecast': 399, 'valuation': 299}
+
 
 def configured():
     return bool(current_app.config.get('CAR_REPORTS_ENABLED')) and bool(current_app.config.get('ONEAUTOAPI_API_KEY'))

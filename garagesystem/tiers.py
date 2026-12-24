@@ -1,0 +1,163 @@
+"""Membership tiers: what a garage gets for what it pays.
+
+The rule (agreed 24 Dec 2026): free is one car and everything you type in
+yourself; paid is more cars and the things the site fetches for you.
+
+Each garage has a tier (Garage.tier). The limits here apply only while
+TIERS_ENFORCED is on (Admin page); with it off every garage behaves as the
+site did before tiers. Site administrators are never limited.
+
+Until the site takes payments nobody can buy a tier: an administrator sets
+one by hand on the Admin page.
+"""
+import os
+from dataclasses import dataclass
+
+from flask import current_app, flash, redirect, request, url_for
+from flask_login import current_user
+
+MB = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Tier:
+    key: str
+    name: str
+    month_cents: int
+    year_cents: int
+    cars: int | None            # None = no limit
+    history_pdf: bool
+    members: bool
+    lookups: int                # plate lookups when adding a car...
+    lookup_days: int | None     # ...in this many days; None = ever
+    upload_mb: int
+    includes: tuple             # the lines on the pricing page: (words, whether it is built yet).
+                                # A line stays marked "Soon" there until the site really does it.
+
+
+TIERS = {t.key: t for t in (
+    Tier('free', 'One Car', 0, 0, 1, False, False, 3, None, 200, (
+        ('One car, looked up from its registration', True),
+        ('Service history, mileage, fuel and running costs', True),
+        ('Your own service schedule', True),
+        ('NCT, tax and insurance reminders by email', True),
+        ('Documents and certificates', True),
+        ('Whiteboard and parts shelf', True),
+    )),
+    Tier('few', 'A Few', 399, 3500, 5, True, False, 10, 30, 2048, (
+        ('Up to five cars', True),
+        ('Everything in One Car', True),
+        ('History PDF to hand to a buyer', True),
+        ("Manufacturer's service schedule filled in for each car", False),
+        ('NCT and tax dates re-checked twice a year', False),
+        ("Each car's value checked once a year", False),
+    )),
+    Tier('many', 'Too Many', 799, 6900, None, True, True, 30, 30, 10240, (
+        ('As many cars as you have', True),
+        ('Everything in A Few', True),
+        ('NCT and tax dates re-checked every three months', False),
+        ("Each car's value checked twice a year", False),
+        ('Share your garage with other people', False),
+        ('20% off reports, except the History Check', False),
+    )),
+)}
+ORDER = ('free', 'few', 'many')
+FREE, TOP = TIERS['free'], TIERS['many']
+
+
+def enforced():
+    return bool(current_app.config.get('TIERS_ENFORCED'))
+
+
+def of(garage):
+    """The tier a garage is on."""
+    return TIERS.get(getattr(garage, 'tier', None) or 'free', FREE)
+
+
+def limits_for(user, garage):
+    """The tier whose limits apply to this person in this garage: their
+    garage's, or the top one while tiers aren't enforced or for an admin."""
+    if not enforced() or getattr(user, 'is_admin', False) or garage is None:
+        return TOP
+    return of(garage)
+
+
+def current():
+    from garagesystem.tenancy import current_garage
+    return limits_for(current_user, current_garage())
+
+
+def next_up(tier):
+    """The tier above this one, or None at the top."""
+    place = ORDER.index(tier.key)
+    return TIERS[ORDER[place + 1]] if place + 1 < len(ORDER) else None
+
+
+def can_buy():
+    """Whether a tier can be paid for yet."""
+    return bool(current_app.config.get('STRIPE_SECRET_KEY'))
+
+
+# ── The limits ──────────────────────────────────────────────
+
+def room_for_a_car(garage=None):
+    from garagesystem.models import Car
+    from garagesystem.tenancy import current_garage
+    garage = garage or current_garage()
+    limit = limits_for(current_user, garage).cars
+    return limit is None or Car.query.filter_by(garage_id=garage.id).count() < limit
+
+
+def needs_upgrade(what):
+    """Send someone who has reached their tier's limit to the pricing page,
+    saying what they ran into. Returns the redirect."""
+    from garagesystem.tenancy import current_garage
+    tier = of(current_garage())
+    higher = next_up(tier)
+    if what == 'car':
+        cars = 'one car' if tier.cars == 1 else f'{tier.cars} cars'
+        message = f'{tier.name} covers {cars}.'
+    else:
+        message = f"The History PDF isn't part of {tier.name}."
+    if higher:
+        message += f' {higher.name} is the next step up.'
+    flash(message, 'info')
+    return redirect(url_for('main.pricing'))
+
+
+def storage_used(garage_id):
+    """Bytes of uploads a garage holds."""
+    from garagesystem.uploads import upload_root
+    total = 0
+    for folder, _, files in os.walk(os.path.join(upload_root(), str(int(garage_id)))):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(folder, name))
+            except OSError:
+                pass
+    return total
+
+
+def check_upload_room():
+    """Before any request that carries a file: refuse it when the garage's
+    uploads are already at its tier's size. Registered as a before_request."""
+    if request.method != 'POST' or not current_user.is_authenticated or not enforced():
+        return None
+    if not any(getattr(f, 'filename', '') for f in request.files.values()):
+        return None
+    from garagesystem.tenancy import current_garage
+    garage = current_garage()
+    tier = limits_for(current_user, garage)
+    if garage is None or storage_used(garage.id) < tier.upload_mb * MB:
+        return None
+    size = f'{tier.upload_mb // 1024} GB' if tier.upload_mb >= 1024 else f'{tier.upload_mb} MB'
+    flash(f"Your uploads have reached the {size} that comes with {tier.name}, so that file wasn't saved.", 'warning')
+    from urllib.parse import urlparse
+    back = urlparse(request.referrer or '')
+    return redirect(back.path if back.netloc == request.host and back.path.startswith('/') else url_for('main.pricing'))
+
+
+def pricing_open():
+    """The pricing page is public once tiers are enforced; before that only
+    administrators see it."""
+    return enforced() or (current_user.is_authenticated and current_user.is_admin)

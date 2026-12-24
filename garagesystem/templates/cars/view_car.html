@@ -55,13 +55,21 @@
             <a href="{{ url_for('events.add_event', car_id=car.id) }}" class="cp-btn cp-btn-main"><i class="bi bi-plus-lg me-1"></i>Add event</a>
             <button type="button" class="cp-btn" data-bs-toggle="modal" data-bs-target="#fuelModal">Log fill-up</button>
             <button type="button" class="cp-btn" data-bs-toggle="modal" data-bs-target="#mileageModal">Update mileage</button>
+            {% if pdf_locked %}
+            <a class="cp-btn d-none d-xl-inline-block" href="{{ url_for('main.pricing') }}"><i class="bi bi-lock-fill me-1"></i>History PDF</a>
+            {% else %}
             <button type="button" class="cp-btn d-none d-xl-inline-block" data-bs-toggle="modal" data-bs-target="#historyPdfModal">History PDF</button>
+            {% endif %}
             <a class="cp-btn d-none d-xl-inline-block" href="{{ url_for('cars.edit_car', car_id=car.id) }}">Edit car</a>
             <button type="button" class="cp-btn cp-btn-danger d-none d-xl-inline-block" data-bs-toggle="modal" data-bs-target="#deleteCarModal">Delete car</button>
             <div class="dropdown d-xl-none">
                 <button class="cp-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions"><i class="bi bi-three-dots"></i></button>
                 <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                    {% if pdf_locked %}
+                    <li><a class="dropdown-item" href="{{ url_for('main.pricing') }}"><i class="bi bi-lock-fill me-2"></i>History PDF</a></li>
+                    {% else %}
                     <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#historyPdfModal"><i class="bi bi-file-earmark-pdf me-2"></i>History PDF</button></li>
+                    {% endif %}
                     <li><a class="dropdown-item" href="{{ url_for('cars.edit_car', car_id=car.id) }}"><i class="bi bi-pencil me-2"></i>Edit car</a></li>
                     <li><hr class="dropdown-divider"></li>
                     <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteCarModal"><i class="bi bi-trash me-2"></i>Delete car</button></li>

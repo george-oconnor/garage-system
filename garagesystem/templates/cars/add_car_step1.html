@@ -46,9 +46,9 @@
                             {% elif lookups_left > 0 %}
                             We'll look up the vehicle's details for you. You have
                             <strong>{{ lookups_left }} of {{ lookup_allowance }}</strong> automatic
-                            lookup{{ '' if lookup_allowance == 1 else 's' }} left this month.
+                            lookup{{ '' if lookup_allowance == 1 else 's' }} left{{ '' if lookup_for_life else ' this month' }}.
                             {% else %}
-                            You've used your {{ lookup_allowance }} automatic lookups for this month, so
+                            You've used your {{ lookup_allowance }} automatic lookups{{ '' if lookup_for_life else ' for this month' }}, so
                             you'll fill in the details yourself. Year and county still come from the plate.
                             {% endif %}
                         </div>
