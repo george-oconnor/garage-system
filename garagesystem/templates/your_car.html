@@ -65,6 +65,18 @@
                 </p>
             </div>
         </div>
+
+        <div class="tmc-found tmc-found-body mt-4">
+            <p class="tmc-due-head">In Your Garage</p>
+            <ul class="tmc-gets">
+                {% for icon, line in (('bell', 'Reminders before the NCT, tax and insurance run out'),
+                                      ('journal-text', 'Service history, with invoices and certificates'),
+                                      ('fuel-pump', 'Fuel and running costs'),
+                                      ('arrow-repeat', "A service schedule that counts down what's due")) %}
+                <li><span class="tmc-feature-icon"><i class="bi bi-{{ icon }}"></i></span>{{ line }}</li>
+                {% endfor %}
+            </ul>
+        </div>
     </div>
 </div>
 <script>
