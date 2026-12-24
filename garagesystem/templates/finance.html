@@ -3,7 +3,7 @@
 {% block content %}
 {% macro euro(cents) %}{% if cents is none %}—{% else %}{{ '−' if cents < 0 }}€{{ '{:,.2f}'.format((cents | abs) / 100) }}{% endif %}{% endmacro %}
 {% set this = months[0] %}
-{% set fee_tip = 'Stripe fees are not recorded, so they are worked out at ' ~ card_percent ~ '% + ' ~ card_fixed ~ 'c a payment.' %}
+{% set fee_tip = 'What Stripe kept from each payment. One it has not settled yet is worked out at ' ~ card_percent ~ '% + ' ~ card_fixed ~ 'c.' %}
 {% set account_tip = 'One Auto spend on free lookups and stock photos, divided by the accounts made.' %}
 {% set customer_tip = 'The same spend, divided by the people who paid for the first time.' %}
 <div class="cp">
@@ -20,7 +20,7 @@
     <div class="cp-tile">
         <span class="cp-tile-top"><span class="cp-label">Income</span><span class="cp-price">{{ euro(ever.income) }} in all</span></span>
         <span class="cp-big">{{ euro(this.income) }}</span>
-        <span class="cp-sub">{{ this.sales }} sale{{ 's' if this.sales != 1 }}</span>
+        <span class="cp-sub">{{ this.sales }} sale{{ 's' if this.sales != 1 }}{% if this.memberships %} · {{ euro(this.memberships) }} memberships{% endif %}</span>
     </div>
     <div class="cp-tile">
         <span class="cp-tile-top"><span class="cp-label">One Auto</span><span class="cp-price">{{ euro(ever.spend) }} in all</span></span>
@@ -30,14 +30,14 @@
     <div class="cp-tile{{ ' cp-tone-bad' if this.left < 0 }}" data-tip="Income, less One Auto, less Stripe fees. {{ fee_tip }}">
         <span class="cp-tile-top"><span class="cp-label">Left</span><span class="cp-price">{{ euro(ever.left) }} in all</span></span>
         <span class="cp-big">{{ euro(this.left) }}</span>
-        <span class="cp-sub">after about {{ euro(this.fees) }} to Stripe</span>
+        <span class="cp-sub">after {{ 'about ' if this.fees_guessed }}{{ euro(this.fees) }} to Stripe</span>
     </div>
     <div class="cp-tile" data-tip="{{ account_tip }}">
         <span class="cp-tile-top"><span class="cp-label">A new account costs</span><span class="cp-price">{{ euro(ever.per_account) }} in all</span></span>
         <span class="cp-big">{{ euro(this.per_account) }}</span>
         <span class="cp-sub">{{ this.accounts }} made · a paying customer {{ euro(this.per_customer) }}</span>
     </div>
-    <div class="cp-tile" data-tip="What the current memberships bring in a month. Their payments are taken by Stripe and are not in the income here.">
+    <div class="cp-tile" data-tip="What the current memberships bring in a month.">
         <span class="cp-tile-top"><span class="cp-label">Memberships</span></span>
         <span class="cp-big">{{ euro(members.monthly) }}<small> a month</small></span>
         <span class="cp-sub">{{ members.paying }} paying</span>

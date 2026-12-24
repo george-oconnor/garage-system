@@ -325,6 +325,9 @@ def create_app():
         checked, missed = memberships.sync_all()
         failed += missed
         print(f'==> Memberships checked with Stripe: {checked}, {missed} failed')
+        from garagesystem import finance
+        fees, taken = finance.catch_up(limit=200)
+        print(f'==> Finance: {fees} Stripe fee(s) read, {taken} new membership payment(s)')
         from garagesystem import extras
         got = extras.run()
         if 'skipped' in got:
@@ -341,6 +344,15 @@ def create_app():
         failed += sent['failed']
         if failed:
             raise SystemExit(1)
+
+    @app.cli.command('finance-catch-up')
+    def finance_catch_up():
+        """Read from Stripe what the Finance page counts: the fee on each
+        sale, and the payments taken for memberships. The nightly job does
+        this; run it by hand to fill in the past."""
+        from garagesystem import finance
+        fees, taken = finance.catch_up(limit=1000)
+        print(f'==> Finance: {fees} Stripe fee(s) read, {taken} new membership payment(s)')
 
     @app.cli.command('purge-stale')
     def purge_stale():

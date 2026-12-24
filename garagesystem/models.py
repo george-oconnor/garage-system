@@ -330,6 +330,22 @@ class Purchase(db.Model):
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
     paid_at = db.Column(db.DateTime, nullable=True)
     done_at = db.Column(db.DateTime, nullable=True)                 # delivered or refunded
+    fee_cents = db.Column(db.Integer, nullable=True)                # what Stripe kept; None until it is read
+
+
+class MembershipPayment(db.Model):
+    """One payment Stripe took for a garage's membership, as Stripe has it
+    (garagesystem/memberships.py reads them). Kept so the Finance page can
+    count memberships as income; nothing else depends on it."""
+    id = db.Column(db.Integer, primary_key=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id', ondelete='SET NULL'), nullable=True, index=True)
+    stripe_charge_id = db.Column(db.String(64), nullable=False, unique=True)
+    amount_cents = db.Column(db.Integer, nullable=False)            # less anything refunded
+    fee_cents = db.Column(db.Integer, nullable=True)                # what Stripe kept; None until it is known
+    tier = db.Column(db.String(10), nullable=True)                  # the garage's tier when it was first seen
+    live = db.Column(db.Boolean, nullable=False, default=False)     # False: Stripe's test keys
+    paid_at = db.Column(db.DateTime, nullable=False, index=True)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class PlanFetch(db.Model):

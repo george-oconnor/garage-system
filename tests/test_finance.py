@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 
 from garagesystem import db as _db, finance
-from garagesystem.models import Car, CarReport, PlanFetch, Purchase, StockPhoto, VehicleLookup
+from garagesystem.models import Car, CarReport, MembershipPayment, PlanFetch, Purchase, StockPhoto, VehicleLookup
 from garagesystem.tenancy import create_user_with_garage
 from tests.conftest import login
 
@@ -79,3 +79,101 @@ def test_the_page_is_for_administrators(app, client, user):
 def test_an_empty_site_has_a_page_too(app, client):
     page = client.get('/settings/finance').get_data(as_text=True)
     assert 'Nothing sold yet' in page and '€0.00' in page
+
+
+def test_stripes_own_fees_and_membership_payments_are_counted(app, user):
+    now = _fill(user)
+    sale = Purchase.query.filter_by(kind='vin_decode').one()
+    sale.fee_cents = 31                                     # read from Stripe: not the estimate of 28
+    refunded = Purchase.query.filter_by(status='refunded').one()
+    refunded.fee_cents = 29                                 # Stripe keeps its fee on a refund
+    _db.session.add_all([
+        MembershipPayment(garage_id=user.garage.id, stripe_charge_id='ch_1', amount_cents=799, fee_cents=37, tier='plus', live=True, paid_at=now),
+        MembershipPayment(garage_id=user.garage.id, stripe_charge_id='ch_0', amount_cents=799, fee_cents=37, tier='plus', live=True,
+                          paid_at=datetime(2026, 11, 24)),
+        MembershipPayment(garage_id=user.garage.id, stripe_charge_id='ch_t', amount_cents=799, fee_cents=0, tier='plus', live=False, paid_at=now),
+        MembershipPayment(garage_id=user.garage.id, stripe_charge_id='ch_r', amount_cents=0, fee_cents=37, tier='plus', live=True, paid_at=now),
+    ])
+    _db.session.commit()
+    found = finance.summary(now)
+    this, last = found['months'][0], found['months'][1]
+    assert (this['income'], this['memberships'], this['sales']) == (299 + 199 + 1999 + 799, 799, 3)
+    assert this['fees'] == (4 + 25) + 31 + (30 + 25) + 37 + 29 and this['fees_guessed'] is True
+    assert (last['income'], last['memberships']) == (299 + 799, 799)
+    # The member already bought a valuation in November, so they are not a new customer again
+    assert (this['customers'], last['customers']) == (2, 1)
+    dues = {p['name']: p for p in found['products']}['Membership payments']
+    assert (dues['sold'], dues['income'], dues['fees'], dues['cost']) == (2, 1598, 74, 84)
+    assert {p['name']: p for p in found['products']}['VIN Decoder']['fees'] == 31
+
+
+class Bank:
+    """Stands in for the two things read from Stripe: a payment with its fee, and a customer's charges."""
+    def __init__(self):
+        self.calls, self.fees, self.charges = [], {}, []
+
+    def request(self, method, url, params=None, data=None, auth=None, headers=None, timeout=None):
+        from garagesystem import payments
+        from tests.test_reports import Answer
+        path = url.replace(payments.API, '')
+        self.calls.append((method, path, list(params or []), auth[0]))
+        if path.startswith('/payment_intents/'):
+            fee = self.fees.get(path.rsplit('/', 1)[1])
+            return Answer({'id': path.rsplit('/', 1)[1], 'latest_charge': {'id': 'ch_x', 'balance_transaction': {'fee': fee} if fee is not None else None}})
+        if path == '/charges':
+            return Answer({'data': self.charges})
+        raise AssertionError(f'unexpected call to Stripe: {method} {path}')
+
+
+def test_fees_and_membership_payments_are_read_from_stripe(app, user, monkeypatch):
+    from garagesystem import memberships, payments
+    app.config.update(STRIPE_LIVE_SECRET_KEY='sk_live_x', STRIPE_TEST_SECRET_KEY='sk_test_x')
+    bank = Bank()
+    monkeypatch.setattr(payments.requests, 'request', bank.request)
+    now = _fill(user)
+    for n, p in enumerate(Purchase.query.order_by(Purchase.id).all()):
+        p.stripe_payment_intent = f'pi_{n}'
+    _db.session.commit()
+    bank.fees = {'pi_0': 29, 'pi_1': 31, 'pi_4': 29, 'pi_5': 0}            # pi_2 and pi_3 not settled yet
+    assert finance.catch_up() == (4, 0)
+    assert [p.fee_cents for p in Purchase.query.order_by(Purchase.id).all()] == [29, 31, None, None, 29, 0]
+    # Each was asked for with the keys it was paid with: the test card's on the test side
+    assert {path: key for _, path, _, key in bank.calls}['/payment_intents/pi_5'] == 'sk_test_x'
+    assert {path: key for _, path, _, key in bank.calls}['/payment_intents/pi_0'] == 'sk_live_x'
+    bank.fees.update(pi_2=55, pi_3=29)
+    assert finance.catch_up(memberships_too=False) == (2, 0) and finance.catch_up() == (0, 0)
+    this = finance.summary(now)['months'][0]
+    assert this['fees'] == 29 + 31 + 55 + 29 and this['fees_guessed'] is False       # the refunded one's 29 is still paid
+
+    # A garage's membership payments: each charge once, with its fee, less what was refunded
+    garage = user.garage
+    garage.stripe_customer_id, garage.stripe_live, garage.tier = 'cus_1', True, 'plus'
+    _db.session.commit()
+    when = int(datetime(2026, 12, 20, 9).timestamp())
+    bank.charges = [
+        {'id': 'ch_1', 'status': 'succeeded', 'amount': 799, 'amount_refunded': 0, 'created': when, 'balance_transaction': {'fee': 37}},
+        {'id': 'ch_2', 'status': 'succeeded', 'amount': 799, 'amount_refunded': 799, 'created': when, 'balance_transaction': {'fee': 37}},
+        {'id': 'ch_3', 'status': 'failed', 'amount': 799, 'created': when, 'balance_transaction': None},
+    ]
+    assert memberships.record_payments(garage) == 2 and memberships.record_payments(garage) == 0
+    kept = {m.stripe_charge_id: (m.amount_cents, m.fee_cents, m.tier, m.live) for m in MembershipPayment.query.all()}
+    assert kept == {'ch_1': (799, 37, 'plus', True), 'ch_2': (0, 37, 'plus', True)}
+    asked = [c for c in bank.calls if c[1] == '/charges'][0]
+    assert ('customer', 'cus_1') in asked[2] and ('expand[]', 'data.balance_transaction') in asked[2] and asked[3] == 'sk_live_x'
+    assert finance.catch_up() == (0, 0)
+    assert finance.summary(now)['months'][0]['memberships'] == 799
+
+
+def test_stripe_being_down_does_not_stop_the_page(app, client, user, monkeypatch):
+    from garagesystem import payments
+    app.config.update(STRIPE_LIVE_SECRET_KEY='sk_live_x')
+    _fill(user)
+    Purchase.query.filter_by(kind='vin_decode').one().stripe_payment_intent = 'pi_1'
+    user.garage.stripe_customer_id, user.garage.stripe_live = 'cus_1', True
+    _db.session.commit()
+
+    def down(*a, **k):
+        raise payments.requests.ConnectionError('no')
+    monkeypatch.setattr(payments.requests, 'request', down)
+    assert finance.catch_up() == (0, 0)
+    assert '<h1>Finance</h1>' in client.get('/settings/finance').get_data(as_text=True)

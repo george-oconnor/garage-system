@@ -6,20 +6,20 @@ Worked out from what the site already records, nothing more:
   spend    what One Auto charged: reports on a car (CarReport), and the
            lookups, photos and things sold without a car that
            settings.other_spend adds up
-  fees     Stripe's, which the site doesn't record, so they are estimated
-           at its standard rate for European cards
-
-Membership payments are taken by Stripe on its own schedule and are not
-recorded here, so they are shown as what the current memberships bring in
-a month, apart from the income.
+           and the payments Stripe took for memberships (MembershipPayment)
+  fees     what Stripe kept from each payment, read from Stripe by
+           catch_up; one not read yet is estimated at Stripe's standard
+           rate for European cards. A refunded payment's fee still counts:
+           Stripe keeps it.
 """
 import json
 from datetime import datetime
 
+from flask import current_app
 from sqlalchemy import func
 
 from garagesystem import db
-from garagesystem.models import CarReport, Garage, PlanFetch, Purchase, User
+from garagesystem.models import CarReport, Garage, GarageMember, MembershipPayment, PlanFetch, Purchase, User
 
 CARD_PERCENT, CARD_FIXED_CENTS = 1.5, 25         # Stripe, standard European cards
 PAID = ('delivered', 'held')                     # the money is taken and has not gone back
@@ -48,6 +48,19 @@ def _quick_cost(purchase):
         return 0
 
 
+def catch_up(limit=25, memberships_too=True):
+    """Read from Stripe what isn't recorded yet. Returns (fees read, new
+    membership payments). Never raises: the page is drawn either way."""
+    from garagesystem import memberships, payments
+    try:
+        fees = payments.record_fees(limit)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('finance: fees not read')
+        fees = 0
+    return fees, (memberships.record_all_payments() if memberships_too else 0)
+
+
 def _per(cents, people):
     return round(cents / people) if people else None
 
@@ -69,9 +82,22 @@ def summary(now=None):
     def who(p):
         return f'u{p.user_id}' if p.user_id else (p.email or f'p{p.id}')
 
+    def fee(p):
+        """Stripe's fee, and whether it is only an estimate."""
+        return (p.fee_cents, False) if p.fee_cents is not None else (card_fee(p.amount_cents), True)
+
+    # Refunded payments bring nothing in, but Stripe keeps its fee on them.
+    lost = Purchase.query.filter(Purchase.live.is_(True), Purchase.status.in_(('refunded', 'refund_due')),
+                                 Purchase.fee_cents.isnot(None)).all()
+    dues = MembershipPayment.query.filter(MembershipPayment.live.is_(True), MembershipPayment.amount_cents > 0).all()
+    owner_of = dict(db.session.query(GarageMember.garage_id, GarageMember.user_id).filter(GarageMember.role == 'owner').all())
+
+    def member(d):
+        return f'u{owner_of[d.garage_id]}' if d.garage_id in owner_of else f'g{d.garage_id or d.id}'
+
     first_bought = {}
-    for p in sorted(sales, key=lambda p: p.date_added):
-        first_bought.setdefault(who(p), p.date_added)
+    for when, key in sorted([(p.date_added, who(p)) for p in sales] + [(d.paid_at, member(d)) for d in dues]):
+        first_bought.setdefault(key, when)
 
     def period(start=None, end=None):
         def within(when):
@@ -85,7 +111,11 @@ def summary(now=None):
             return db.session.query(func.coalesce(func.sum(column), 0)).filter(*between(when)).scalar() or 0
 
         sold = [p for p in sales if within(p.date_added)]
-        income, fees = sum(p.amount_cents for p in sold), sum(card_fee(p.amount_cents) for p in sold)
+        paid = [d for d in dues if within(d.paid_at)]
+        fee_rows = [fee(x) for x in sold + paid]
+        subs = sum(d.amount_cents for d in paid)
+        income = sum(p.amount_cents for p in sold) + subs
+        fees = sum(f for f, _ in fee_rows) + sum(p.fee_cents for p in lost if within(p.date_added))
         others = settings.other_spend(start, end)
         spend = total(CarReport.cost_cents, CarReport.date_added) + sum(row['cents'] for row in others)
         sold_cost = sum(cost(p) for p in sold)
@@ -95,6 +125,7 @@ def summary(now=None):
         customers = sum(1 for when in first_bought.values() if within(when))
         return {
             'start': start, 'income': income, 'spend': spend, 'fees': fees, 'left': income - spend - fees,
+            'fees_guessed': any(guessed for _, guessed in fee_rows), 'memberships': subs,
             'sales': len(sold), 'accounts': accounts, 'customers': customers,
             'per_account': _per(given, accounts), 'per_customer': _per(given, customers),
             'where': [('Sold to customers', sold_cost), ('Free lookups and photos', given), ('Nightly plan fetches', plans),
@@ -107,9 +138,13 @@ def summary(now=None):
         row['sold'] += 1
         row['income'] += p.amount_cents
         row['cost'] += cost(p)
-        row['fees'] += card_fee(p.amount_cents)
+        row['fees'] += fee(p)[0]
+    if dues:
+        # What a membership costs in data is what is fetched for it each night.
+        products['membership'] = {'sold': len(dues), 'income': sum(d.amount_cents for d in dues), 'fees': sum(fee(d)[0] for d in dues),
+                                  'cost': db.session.query(func.coalesce(func.sum(PlanFetch.cost_cents), 0)).scalar() or 0}
     names = {**{k: v.name for k, v in reports.KINDS.items()}, **{k: v.name for k, v in quick.KINDS.items()},
-             'model_value': 'Valuation by model'}
+             'model_value': 'Valuation by model', 'membership': 'Membership payments'}
     products = sorted(({'name': names.get(kind, kind), **row, 'left': row['income'] - row['cost'] - row['fees'],
                         'each': _per(row['income'] - row['cost'] - row['fees'], row['sold'])}
                        for kind, row in products.items()), key=lambda r: -r['income'])
