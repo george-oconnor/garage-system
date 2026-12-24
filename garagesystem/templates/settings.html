@@ -134,6 +134,7 @@
                 <p class="cp-label">Paid reports</p>
                 {{ switch('car_reports_enabled', 'Reports can be bought', config['CAR_REPORTS_ENABLED']) }}
                 {{ switch('report_sales_open', 'Anyone can buy them by card', config['REPORT_SALES_OPEN']) }}
+                {% if sales.both %}{{ switch('stripe_test_mode', 'Administrators pay with test cards', config['STRIPE_TEST_MODE']) }}{% endif %}
                 <p class="cp-meta mb-3">Stripe:
                     {%- if sales.state == 'off' %} no keys yet, so only administrators can order.
                     {%- elif sales.state == 'test' %} test keys. Only administrators can pay, with a test card.

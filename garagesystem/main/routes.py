@@ -2,7 +2,7 @@ import re
 from datetime import date
 from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app, abort, session
 from flask_login import login_required, current_user
-from garagesystem import limiter
+from garagesystem import limiter, payments as _payments
 from garagesystem.models import Car, ServiceEvent, Task
 from garagesystem.tenancy import cars_query, events_query, stock_query, tasks_query
 
@@ -142,7 +142,7 @@ def legal_details():
         'email_provider': cfg.get('LEGAL_EMAIL_PROVIDER') or (
             'Microsoft' if _backend() == 'graph' else 'Our email delivery provider'),
         'sentry': bool(cfg.get('SENTRY_DSN')),
-        'payments': bool((cfg.get('STRIPE_SECRET_KEY') or '').strip()),
+        'payments': _payments.configured(),
         'analytics': bool((cfg.get('GA_MEASUREMENT_ID') or '').strip()),
         'unverified_days': UNVERIFIED_ACCOUNT_DAYS,
         'lookup_days': max(int(cfg.get('VEHICLE_LOOKUP_CACHE_DAYS', 180)), 30),
