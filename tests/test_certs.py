@@ -116,7 +116,7 @@ def test_commercial_pass_asks_for_its_certificate_and_reads_it(app, client, db):
 
     # The car's page asks too, on the test tile.
     car_page = client.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert f'href="/events/{event.id}#certificate">Add the certificate<' in car_page
+    assert f'class="cp-corner" href="/events/{event.id}#certificate">Add the certificate<' in car_page     # top right of the tile
 
     certificate = ('Certificate of Roadworthiness\nOdometer reading   320440 km   22/12/2026\n'
                    'Previous odometer readings\n19/05/2026   314051 km\n02/11/2024   301200 km\n')
@@ -147,7 +147,7 @@ def test_commercial_pass_asks_for_its_certificate_and_reads_it(app, client, db):
     assert [e.id for e in ServiceEvent.query] == [may.id] and MileageLog.query.filter_by(mileage=301200).count() == 1
 
 
-def test_a_private_cars_nct_does_not_nag_but_still_reads_what_is_uploaded(app, client, db):
+def test_an_nct_whose_upload_holds_the_certificate_is_not_asked_for_it(app, client, db):
     car = make_car()
     db.session.commit()
     r = client.post(f'/cars/{car.id}/events/new', content_type='multipart/form-data', follow_redirects=True, data={
@@ -157,7 +157,8 @@ def test_a_private_cars_nct_does_not_nag_but_still_reads_what_is_uploaded(app, c
     page = r.get_data(as_text=True)
     event = ServiceEvent.query.one()
     assert 'Added 3 readings from it to the mileage history' in page and '>Test report<' in page
-    assert '<strong>Not added yet</strong>' not in page
+    assert '<strong>Not added yet</strong>' not in page and 'With the test report' in page
+    assert event.certificate_in_report
     assert 'Add the certificate' not in client.get(f'/cars/{car.id}').get_data(as_text=True).split('id="pane-', 1)[0]
     assert sorted(l.mileage for l in car.mileage_logs) == [84769, 86951, 90448, 97320]
     assert not certs.wants_certificate(car, event)
@@ -245,3 +246,38 @@ def test_a_test_logged_a_few_days_out_is_not_logged_twice(db):
     assert certs.log_readings(car, mine, readings, today=date(2026, 12, 24)) == ([], [])
     assert certs.add_missing_tests(car, mine, readings, {date(2026, 8, 11): 'Fail'}, today=date(2026, 12, 24)) == []
     assert ServiceEvent.query.count() == 1
+
+
+def test_an_nct_pass_with_only_the_report_asks_for_the_certificate(app, client, db):
+    car = make_car(purchase_date=date(2023, 4, 26), purchase_mileage=93300)
+    log_mileage(car, date(2023, 4, 26), 93300)
+    db.session.commit()
+    r = client.post(f'/cars/{car.id}/events/new', content_type='multipart/form-data', follow_redirects=True, data={
+        'title': 'NCT Test', 'event_type': 'NCT', 'provider_type': 'ThirdParty', 'date': '2026-09-09',
+        'mileage_at_event': '210763', 'mileage_at_event_unit': 'km', 'nct_result': 'Pass',
+        'nct_cert': (BytesIO(_pdf(NCT_REPORT)), 'report.pdf')})
+    page = r.get_data(as_text=True)
+    event = ServiceEvent.query.one()
+    assert not event.certificate_in_report and certs.wants_certificate(car, event)
+    assert '>Test report<' in page and '<strong>Not added yet</strong>' in page
+    car_page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert f'class="cp-corner" href="/events/{event.id}#certificate">Add the certificate<' in car_page
+
+    # A pass with nothing uploaded at all is asked too; a fail never is.
+    bare = make_event(car, date(2025, 8, 20), 'NCT', nct_result='Pass')
+    failed = make_event(car, date(2025, 8, 13), 'NCT', nct_result='Fail')
+    assert certs.wants_certificate(car, bare) and not certs.wants_certificate(car, failed)
+
+    # Adding the certificate settles it.
+    r = client.post(f'/events/{event.id}/certificate', content_type='multipart/form-data', follow_redirects=True,
+                    data={'certificate': (BytesIO(_pdf(NCT_CERTIFICATE.replace('2023', '2026'))), 'cert.pdf')})
+    assert '<strong>Not added yet</strong>' not in r.get_data(as_text=True)
+    assert not certs.wants_certificate(car, ServiceEvent.query.get(event.id))
+    assert 'Add the certificate' not in client.get(f'/cars/{car.id}').get_data(as_text=True).split('id="pane-', 1)[0]
+
+
+def test_a_pass_statement_that_names_the_certificate_is_not_taken_for_one():
+    statement = PASS_STATEMENT + 'THIS IS NOT A CERTIFICATE OF ROADWORTHINESS (CRW)\nOdometer reading   320440 km   22/12/2026\n'
+    assert not certs.holds_certificate(statement) and certs.results_in(statement) == {}
+    assert certs.holds_certificate(NCT_CERTIFICATE) and not certs.holds_certificate(NCT_REPORT)
+    assert certs.holds_certificate('Certificate of Roadworthiness\nOdometer reading   320440 km   22/12/2026')

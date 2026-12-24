@@ -85,3 +85,15 @@ def test_a_test_that_needs_doing_and_is_not_booked_offers_to_book_it():
     soon = {'status': 'scheduled', 'due_date': date(2027, 1, 10), 'basis_date': date(2026, 1, 10)}
     assert tiles({'nct': soon})['NCT']['link'] == 'Book now'
     assert tiles({'nct': {**soon, 'due_date': date(2027, 9, 1)}})['NCT']['link'] is None
+
+
+def test_a_link_under_a_line_of_text_goes_top_right_on_the_page(app, client, db):
+    from tests.factories import make_car, make_event
+    car = make_car()
+    make_event(car, date(2026, 7, 29), 'NCT', nct_result='Fail')
+    db.session.commit()
+    page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'class="cp-corner" href="https://www.ncts.ie/" target="_blank" rel="noopener">Book now' in page
+    # A tile with nothing else under its heading keeps its link there.
+    import re
+    assert re.search(r'class="cp-sub" href="[^"]+">Add your renewal date<', page)
