@@ -5,7 +5,7 @@ import re
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
-from garagesystem import checks, csrf, db, limiter, memberships, payments, sharing, tiers
+from garagesystem import analytics, checks, csrf, db, limiter, memberships, payments, sharing, tiers
 from garagesystem.cars import reports
 from garagesystem.models import Car, Purchase
 from garagesystem.main.routes import front_door
@@ -49,7 +49,10 @@ def _told_refunded(purchase):
     elif purchase.status == 'refund_due':
         flash(f"There was a problem fetching the {name} for your car. "
               f"Your {euro(purchase.amount_cents)} will be refunded.", 'refund')
-    return purchase.status in ('refunded', 'refund_due')
+    if purchase.status in ('refunded', 'refund_due'):
+        analytics.refunded(purchase)
+        return True
+    return False
 
 
 def _outcome(purchase):
@@ -59,6 +62,8 @@ def _outcome(purchase):
     car = db.session.get(Car, purchase.car_id) if purchase.car_id else None
     back = (url_for('cars.view_car', car_id=car.id) if car
             else url_for('cars.cars_list') if purchase.registration else url_for('main.home'))
+    if purchase.status in ('paid', 'delivered'):
+        analytics.bought(purchase)
     if purchase.status == 'delivered' and car is not None and purchase.report_id:
         return redirect(url_for('cars.view_report', car_id=car.id, report_id=purchase.report_id))
     if purchase.status == 'paid':
@@ -172,8 +177,11 @@ def check():
             except payments.PaymentError as e:
                 current_app.logger.error(f'history check for a car to buy: {e}')
                 problem = "Card payment isn't working just now. Nothing was charged."
+    item = analytics.report_item(checks.kind(), checks.price_cents(garage))
+    analytics.viewed(item)
     return render_template('shop/check.html', title='History Check', car=car, kind=checks.kind(), back=back, problem=problem,
                            price=checks.price_cents(garage), test_card=payments.test_mode(),
+                           checkout_event=analytics.checkout_event(item),
                            mileage=request.form.get('mileage', ''), unit=request.form.get('unit', 'km'))
 
 
@@ -202,6 +210,7 @@ def check_result(token):
         from garagesystem.users.utils import registration_open, turnstile_enabled
         session[checks.SESSION_KEY] = purchase.token
         session.pop('visitor_car', None)        # it is being looked at, not added to a garage
+        analytics.bought(purchase)              # paid for, though not yet theirs to read
         return render_template(
             'shop/collect.html', title='History Check', purchase=purchase, car=visitor_teaser(purchase.registration),
             form=RegisterForm(email=purchase.email), login_form=LoginForm(email=purchase.email),
@@ -263,6 +272,7 @@ def membership_return():
         current_app.logger.warning(f'membership return for garage {garage.id}: {e}')
         joined = memberships.has_membership(garage)
     if joined:
+        analytics.joined(garage)
         flash(f"You're on {tiers.of(garage).name}.", 'success')
     else:
         flash('No payment was taken.', 'info')
@@ -290,10 +300,12 @@ def membership_manage():
 def membership_back():
     """Back from Stripe's manage pages: pick up whatever they changed."""
     garage = current_garage()
+    before = analytics.membership_standing(garage)
     try:
         memberships.sync(garage)
     except payments.PaymentError as e:
         current_app.logger.warning(f'membership sync for garage {garage.id}: {e}')
+    analytics.membership_moved(before, garage)
     return redirect(url_for('users.account'))
 
 

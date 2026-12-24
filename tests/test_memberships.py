@@ -380,3 +380,45 @@ def test_joining_needs_the_box_ticked(app, shop, bea, stripe):
     sent = next(data for method, path, data, *_ in stripe.calls if (method, path) == ('POST', '/checkout/sessions'))
     assert sent['subscription_data[metadata][agreed_no_refund_once_fetched]'].startswith('20')
     assert 'nothing has yet been fetched for your cars' in ' '.join(shop.get('/terms').get_data(as_text=True).split())
+
+
+# ── Google Analytics hears of it (garagesystem/analytics.py) ─
+
+def test_analytics_hears_of_the_membership_journey(app, shop, bea, stripe):
+    import json
+    import re
+    from datetime import date
+
+    def events(html):
+        return json.loads(re.search(r"data-events='([^']*)'", html).group(1))
+
+    page = shop.get('/pricing').get_data(as_text=True)
+    assert 'data-ga-submit' not in page and 'data-events' not in page       # off without a measurement id
+    app.config['GA_MEASUREMENT_ID'] = 'G-TEST123456'
+
+    # The pricing page lists the plans; each button says which plan and how it is paid
+    page = shop.get('/pricing').get_data(as_text=True)
+    listed, = events(page)
+    assert listed['name'] == 'view_item_list' and listed['params']['item_list_id'] == 'memberships'
+    assert [(i['item_id'], i['item_variant'], i['price']) for i in listed['params']['items']] == [
+        ('few', 'year', 35.0), ('many', 'year', listed['params']['items'][1]['price'])]
+    buttons = [json.loads(b) for b in re.findall(r"<button type=\"submit\" name=\"interval\"[^>]*data-ga-submit='([^']*)'", page)]
+    assert len(buttons) == 4 and all(b['name'] == 'begin_checkout' for b in buttons)
+    year = {'item_id': 'few', 'item_name': 'A Few', 'item_category': 'Membership', 'item_variant': 'year', 'price': 35.0, 'quantity': 1}
+    assert buttons[0]['params'] == {'currency': 'EUR', 'value': 35.0, 'items': [year]}
+    assert buttons[1]['params']['items'][0]['item_variant'] == 'month'
+
+    # Joined: the account page they land on says so, once
+    sub, back = _join(shop, stripe)
+    bought, = [e for e in events(shop.get(back.headers['Location']).get_data(as_text=True)) if e['name'] == 'purchase']
+    assert bought['params'] == {'currency': 'EUR', 'value': 35.0, 'items': [year],
+                                'transaction_id': f'm{bea.garage.id}-{date.today():%Y%m%d}'}
+    assert events(shop.get('/account').get_data(as_text=True)) == []
+
+    # Cancelled on Stripe's pages, then thought better of it
+    sub['cancel_at_period_end'] = True
+    shop.get('/membership/back')
+    assert events(shop.get('/account').get_data(as_text=True)) == [{'name': 'membership_cancel', 'params': {'tier': 'few'}}]
+    sub['cancel_at_period_end'] = False
+    shop.get('/membership/back')
+    assert events(shop.get('/account').get_data(as_text=True)) == [{'name': 'membership_resume', 'params': {'tier': 'few'}}]

@@ -209,8 +209,12 @@ def pricing():
     from garagesystem import memberships
     garage = current_garage() if current_user.is_authenticated else None
     sold = [(reports.KINDS[kind], cents) for kind, cents in reports.PRICE_CENTS.items()]
+    from garagesystem import analytics
+    paid = [tiers.TIERS[k] for k in tiers.ORDER if tiers.TIERS[k].month_cents]
+    analytics.viewed_list([analytics.tier_item(t, 'year') for t in paid], 'Memberships')
     return render_template(
         'pricing.html', title='Pricing', tiers=[tiers.TIERS[k] for k in tiers.ORDER],
+        checkout_events={f'{t.key}-{i}': analytics.checkout_event(analytics.tier_item(t, i)) for t in paid for i in memberships.INTERVALS},
         mine=tiers.of(garage).key if garage is not None else None, can_buy=tiers.can_buy(), reports=sold,
         member=memberships.has_membership(garage), on_sale=memberships.state() == 'open', is_built=tiers.built)
 

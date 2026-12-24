@@ -31,9 +31,9 @@ def test_front_page_and_dashboard_have_their_own_addresses(app, client, db):
     assert 'Too many cars?' in front and '<h1>Dashboard</h1>' not in front
     assert 'href="/dashboard"' in front and 'Go to your dashboard' in front
     assert 'Create a free account' not in front and 'action="/lookup"' not in front
-    # The logo leads into the app for someone logged in, and to the front page for a visitor
-    assert 'class="navbar-brand d-flex align-items-center" href="/dashboard"' in front
-    assert 'class="navbar-brand d-flex align-items-center" href="/"' in app.test_client().get('/').get_data(as_text=True)
+    # The logo leads to the front page from anywhere, logged in or not: "Dashboard" in the menu is the way back in
+    for page in (front, client.get('/dashboard').get_data(as_text=True), app.test_client().get('/').get_data(as_text=True)):
+        assert 'class="navbar-brand d-flex align-items-center" href="/"' in page
     # The dashboard's old address still arrives, and a visitor is sent to log in
     old = client.get('/home')
     assert old.status_code == 301 and old.headers['Location'].endswith('/dashboard')
