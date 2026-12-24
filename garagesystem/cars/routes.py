@@ -67,14 +67,21 @@ def _sync_purchase_mileage_log(car):
     ))
 
 
+def _result_href(insights):
+    """The edit page of a test logged without a result, if the car has one."""
+    waiting = (insights.get('nct') or {}).get('awaiting_result')
+    return url_for('events.edit_event', event_id=waiting['event_id']) if waiting else None
+
+
 def garage_overview(all_cars):
     """Each car with its four statuses (test, tax, service, insurance), as
     on its own page, and how many of them are overdue or due soon."""
     garage = []
     for car in all_cars:
         check = reports.check_summary(car)
-        tiles = status_tiles(car, compute_car_insights(car), car_facts(car), url_for('events.add_event', car_id=car.id),
-                             check_tax=check['tax_expiry'] if check else None)
+        insights = compute_car_insights(car)
+        tiles = status_tiles(car, insights, car_facts(car), url_for('events.add_event', car_id=car.id),
+                             check_tax=check['tax_expiry'] if check else None, result_href=_result_href(insights))
         garage.append({'car': car, 'tiles': tiles, 'jobs': len(car.open_tasks),
                        'attention': sum(t['tone'] in ('bad', 'soon') for t in tiles)})
     return garage
@@ -259,7 +266,7 @@ def view_car(car_id):
                            tax_estimate=tax_estimate, check_tax=check['tax_expiry'] if check else None,
                            tax_cost=check['tax_annual'] if check else None,
                            certificate_href=url_for('events.view_event', event_id=waiting.id, _anchor='certificate')
-                           if waiting else None),
+                           if waiting else None, result_href=_result_href(insights)),
         check=check, worth=worth, today=date.today(),
         past=past.past_life(car, check['report'], worth) if check else None,
         life=past.life_chart(check['report'], [

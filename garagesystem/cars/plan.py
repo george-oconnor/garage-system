@@ -127,7 +127,8 @@ def schedule_view(car, insights, schedule, check_tax=None, today=None):
               for r in rows if r['due_date']]
     nct = insights.get('nct') or {}
     if nct.get('due_date'):
-        things.append(_thing(nct['due_date'], 'NCT', 'test', today, overdue=nct.get('overdue'),
+        things.append(_thing(nct['due_date'], 'Commercial test' if nct.get('commercial') else 'NCT', 'test', today,
+                             overdue=nct.get('overdue'),
                              detail='estimated' if nct.get('estimated') else ''))
     for key, name in (('motor_tax', 'Motor tax runs out'), ('insurance', 'Insurance renewal')):
         renewal = insights.get(key)

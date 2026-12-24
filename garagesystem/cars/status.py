@@ -55,15 +55,24 @@ def _tile(label, big, sub='', tone='none', pct=None, href=None, link=None, price
 BOOK_TEST = {'nct': 'https://www.ncts.ie/', 'cvrt': 'https://www.cvrt.ie/'}
 
 
-def _test(insights, facts, today, certificate_href=None):
+def _test(insights, facts, today, certificate_href=None, result_href=None):
     """`certificate_href` is where to add the certificate when the latest passed
-    commercial test has only its pass statement on file."""
+    commercial test has only its pass statement on file, and `result_href`
+    where to say how a test logged without a result went."""
     ask = {'href': certificate_href, 'link': 'Add the certificate'} if certificate_href else {}
-    goods = 'GOODS' in (facts.get('tax_basis') or '').upper()
-    label = 'Commercial test' if goods else 'NCT'
     nct = insights.get('nct')
+    goods = 'GOODS' in (facts.get('tax_basis') or '').upper() or bool(nct and nct.get('commercial'))
+    label = 'Commercial test' if goods else 'NCT'
     if not nct:
         return _tile(label, 'Not known', 'Log the last test to track it')
+    # A test that has been sat but whose result was never typed in: ask for it
+    # before saying anything about the next one.
+    waiting = nct.get('awaiting_result')
+    if waiting:
+        days = (today - waiting['date']).days
+        when = _ago(days) if days <= 14 else f"On {_day(waiting['date'])}"
+        return _tile(label, 'Tested', f'{when} · no result logged', 'soon',
+                     href=result_href, link='Add the result' if result_href else None)
     # A test that needs doing and isn't booked: point at where to book it.
     booked = nct.get('booked_date')
     book = {} if booked else {'href': BOOK_TEST['cvrt' if goods else 'nct'], 'link': 'Book now', 'external': True}
@@ -137,13 +146,14 @@ def _service(car, insights, today):
 
 
 def status_tiles(car, insights, facts, add_event_href, tax_estimate=None, check_tax=None, today=None, tax_cost=None,
-                 certificate_href=None):
+                 certificate_href=None, result_href=None):
     """`check_tax` is the tax expiry date a history check reported, if any,
-    `tax_cost` what it said a year's tax costs, and `certificate_href` where to
-    add a commercial test certificate that hasn't been uploaded yet."""
+    `tax_cost` what it said a year's tax costs, `certificate_href` where to
+    add a commercial test certificate that hasn't been uploaded yet, and
+    `result_href` where to add the result of a test logged without one."""
     today = today or date.today()
     return [
-        _test(insights, facts, today, certificate_href),
+        _test(insights, facts, today, certificate_href, result_href),
         _renewal('Motor tax', insights.get('motor_tax'), today, add_event_href,
                  estimate=tax_estimate, fallback=(check_tax, 'from the history check'), cost=tax_cost),
         _service(car, insights, today),
