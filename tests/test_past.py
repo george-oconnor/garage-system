@@ -185,12 +185,12 @@ def test_car_page_shows_the_past_and_splits_the_reports(admin, car):
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     assert 'Who has had it' in page and 'bought from a garage' in page and 'sale date corrected' in page
     assert 'How it has been used' in page and 'Taxi (hackney)' in page and 'Silver → Black' in page
-    assert 'id="lifeChart"' in page and '<h2>Test history</h2>' in page
+    assert 'id="lifeChart"' in page and '<h2>Test history <button' in page
     assert page.count('tooltip: { usePointStyle: true') == 1 and page.count('usePointStyle: true') == 4   # hover shows the mark's own shape
     assert 'Passed 26 May 2026' in page and 'Pass recorded' not in page and '29 months after the last' in page
     assert 'data-tip-title="Private · bought from a garage"' in page                # hover over a bar segment
     assert 'class="pl-q" data-tip="Cartell has this sale as 12 Jan 2007' in page and 'read as 1 Dec 2007 it fits' in page
-    assert 'Cartell doubts the sale date' not in page and 'in today&#39;s money' in page
+    assert 'Cartell doubts the sale date' not in page and '<small>€76,900 today</small>' in page
     assert 'It has both kinds because its tax class changed' in page
     assert 'not an offer' not in page and 'Trade-in about' not in page and 'tick the ones an event covered' not in page
     assert 'Driven wheels' in page and '>4x4<' in page                      # the technical data, on the Specification tab
@@ -321,9 +321,11 @@ def test_full_report_tables_are_made_readable():
 def test_specification_and_past_life_show_more_of_the_check(admin, car):
     _check(car)
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert '<h2>Standard equipment</h2>' in page and '>Start/Stop<' in page and 'Options fitted to your car are not listed' in page
+    assert '<h2>Standard equipment <button' in page and '>Start/Stop<' in page and 'Options fitted to your car are not listed' in page
+    # Dates sit beside a card's heading and explanations behind its "?", never on a small line underneath
+    assert '</h2><p class="cp-src">' not in page and '<p class="cp-src mt' not in page
     assert '272 bhp at 4,000 rpm' in page and 'Engine and gearbox' in page
-    assert '<h2>Tax history</h2>' in page and 'Taxed to 28 Feb 2027' in page
+    assert '<h2>Tax history <button' in page and 'Taxed to 28 Feb 2027' in page
     # One test date on the card: the one the car takes now. The other sits behind the "?".
     assert '>NCT due<' not in page and 'Commercial test (CVRT) expires' not in page
     assert sum(page.count(label) for label in ('>Test due', '>Last test valid to', '>Test ran out')) == 1

@@ -371,7 +371,7 @@ def test_car_page_puts_the_check_and_the_past_in_their_own_places(admin, car, ap
     assert 'Insurance</p><p class="cp-num cp-blank">Not set<' in page     # no premium logged yet
     assert 'Not checked' not in page
     past = page[page.index('id="past"'):page.index('id="reports"')]
-    assert 'Advertised for sale' in past and '>2012<' in past and "Doesn&#39;t add up" in past and 'across 8 readings' in past
+    assert 'Advertised for sale' in past and '>2012<' in past and "Doesn&#39;t add up" in past and '<small>8 readings</small>' in past
     # A valuation, once bought, is what the car is worth
     api['answers'] = [Answer(VALUATION)]
     admin.post(f'/cars/{car.id}/reports/order/valuation')

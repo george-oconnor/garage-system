@@ -10,10 +10,10 @@
 {% endmacro %}
 
 <div class="cp-tiles" style="margin: 0">
-    <div class="cp-tile"><span class="cp-label">Finance owed</span><span class="cp-big">{{ verdict(check.finance, 'None', 'Yes') }}</span><span class="cp-src">checked {{ day_text(check.report.date_added) }}</span></div>
-    <div class="cp-tile"><span class="cp-label">Written off</span><span class="cp-big">{{ verdict(check.written_off, 'Never', 'Yes') }}</span><span class="cp-src">insurers' records</span></div>
-    <div class="cp-tile"><span class="cp-label">Mileage</span><span class="cp-big">{{ verdict(check.mileage_wrong, 'Consistent', 'Doesn\'t add up') }}</span><span class="cp-src">{% if check.readings %}across {{ check.readings }} readings{% endif %}</span></div>
-    <div class="cp-tile"><span class="cp-label">Tests passed</span><span class="cp-big">{{ past.passes }}</span><span class="cp-src">on record since {{ past.begin.year }}</span></div>
+    <div class="cp-tile"><span class="cp-label">Finance owed</span><span class="cp-big">{{ verdict(check.finance, 'None', 'Yes') }}</span></div>
+    <div class="cp-tile"><span class="cp-label">Written off</span><span class="cp-big">{{ verdict(check.written_off, 'Never', 'Yes') }}</span></div>
+    <div class="cp-tile"><span class="cp-label">Mileage</span><span class="cp-big">{{ verdict(check.mileage_wrong, 'Consistent', 'Doesn\'t add up') }}{% if check.readings %} <small>{{ check.readings }} readings</small>{% endif %}</span></div>
+    <div class="cp-tile"><span class="cp-label">Tests passed</span><span class="cp-big">{{ past.passes }} <small>since {{ past.begin.year }}</small></span></div>
 </div>
 
 {% if past.notes %}
@@ -30,7 +30,7 @@
 {% if past.numbers %}
 <div class="cp-tiles" style="margin: 0">
     {% for n in past.numbers %}
-    <div class="cp-tile"><span class="cp-label">{{ n.label }}</span><span class="cp-big">{{ n.big }}</span>{% if n.sub %}<span class="cp-src">{{ n.sub }}</span>{% endif %}</div>
+    <div class="cp-tile"><span class="cp-label">{{ n.label }}</span><span class="cp-big">{{ n.big }}{% if n.aside %} <small>{{ n.aside }}</small>{% endif %}</span></div>
     {% endfor %}
 </div>
 {% endif %}
@@ -47,7 +47,7 @@
 
     <div class="cp-card cp-pad" style="padding-bottom: 12px">
         <div class="cp-head">
-            <h2>Who has had it</h2>
+            <h2>Who has had it{% if past.keepers %} <button type="button" class="pl-q" aria-label="About this list" data-tip="From Cartell's sale history. Garages and companies in the trade are listed too, so there are more keepers here than the {{ check.owners or 'registered' }} owners on the register.">?</button>{% endif %}</h2>
             <span class="pl-key">{% for t in past.keeper_types %}<span><i style="background: {{ past.keeper_colours[t] }}"></i>{{ t }}</span>{% endfor %}</span>
         </div>
         {% if past.keepers %}
@@ -64,7 +64,6 @@
             <span class="cp-num fw-bold text-nowrap">{{ k.length }}</span>
         </div>
         {% endfor %}
-        <p class="cp-src mt-3">From Cartell's sale history. Garages and companies in the trade are listed too, so there are more keepers here than the {{ check.owners or 'registered' }} owners on the register.</p>
         {% else %}
         <p class="cp-meta">The register counts {{ check.owners or 'an unknown number of' }} owners. The date each one bought the car is on Cartell's own copy of the report{% if check.url %}, which could not be read just now. <a href="{{ check.url }}" target="_blank" rel="noopener">Open it on Cartell</a>{% endif %}.</p>
         {% endif %}
@@ -72,14 +71,13 @@
 
     <div class="cp-card cp-pad" style="padding-bottom: 12px">
         <div class="cp-head">
-            <h2>Test history</h2>
+            <h2>Test history <button type="button" class="pl-q" aria-label="About the tests" data-tip="A new car is not tested for its first four years.{% if past.test_kinds | length > 1 %} It has both kinds because its tax class changed: private cars take the NCT, goods vehicles the commercial test.{% endif %}">?</button></h2>
             <span class="pl-key">{% for kind, name, count in past.test_kinds %}<span><i class="pl-t-{{ kind }}"></i>{{ name }} · {{ count }}</span>{% endfor %}</span>
         </div>
         {% if past.test_list %}
         <div class="pl-years">
             {% for t in past.tests %}<span class="{{ 'pl-t-' ~ t.kind if t.kind }}" data-tip-title="{{ t.year }}" data-tip="{{ (t.what ~ ' passed') if t.what else 'No pass on record' }}"><b>{{ "'%02d" | format(t.year % 100) }}</b></span>{% endfor %}
         </div>
-        <p class="cp-src mt-2 mb-2">A square for each year, coloured when a pass is on record. A new car is not tested for its first four years.{% if past.test_kinds | length > 1 %} It has both kinds because its tax class changed: private cars take the NCT, goods vehicles the commercial test.{% endif %}</p>
         {% for t in past.test_list %}
         <div class="cp-row">
             <div class="d-flex align-items-center gap-3 cp-row-main">
@@ -100,13 +98,12 @@
     {% if past.tax and past.tax.discs %}
     <div class="cp-card cp-pad" style="padding-bottom: 12px">
         <div class="cp-head">
-            <h2>Tax history</h2>
+            <h2>Tax history <button type="button" class="pl-q" aria-label="About the gaps" data-tip="Gaps are counted from the day one disc ran out to the day the next did.">?</button></h2>
             <span class="pl-key"><span><i class="pl-x-full"></i>Taxed all year</span><span><i class="pl-x-part"></i>Part of the year</span><span><i class="pl-x-none"></i>None on record</span></span>
         </div>
         <div class="pl-years">
             {% for y in past.tax.years %}<span class="pl-x-{{ y.state }}" data-tip-title="{{ y.year }}" data-tip="{{ 'No tax on record' if not y.months else 'Taxed for ' ~ y.months ~ (' month' if y.months == 1 else ' months') }}"><b>{{ "'%02d" | format(y.year % 100) }}</b></span>{% endfor %}
         </div>
-        <p class="cp-src mt-2 mb-2">{% if past.tax_now.vehicle_taxation_class %}Taxed as {{ past.tax_now.vehicle_taxation_class | lower }}{% if past.tax_now.annual_tax_euro is number %} at €{{ past.tax_now.annual_tax_euro }} a year{% endif %}. {% endif %}Gaps are counted from the day one disc ran out to the day the next did.</p>
         {% for t in past.tax.discs %}
         <div class="cp-row">
             <div class="d-flex align-items-center gap-3 cp-row-main">

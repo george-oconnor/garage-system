@@ -40,7 +40,7 @@
             {% if other and other != due %}{% set _ = tips.append(('This is the commercial test (CVRT)' ~ (', which the car takes because it is taxed as ' ~ class | lower if goods else '') ~ '. The check also holds an NCT date of ' ~ day_text(other) ~ ', from when it was tested as a private car.') if commercial else ('This is the NCT' ~ (', which the car takes because it is taxed as ' ~ class | lower if class else '') ~ '. The check also holds a commercial test (CVRT) date of ' ~ day_text(other) ~ ', from when it was tested as a goods vehicle.')) %}{% endif %}
             {% if due %}
             <div><p class="cp-label">{{ 'Last test valid to' if behind and state == 'current' else 'Test ran out' if behind else 'Test due' }}{% if tips %} <button type="button" class="pl-q" aria-label="About this date" data-tip="{{ tips | join(' ') }}">?</button>{% endif %}</p>
-                <p class="cp-value{{ ' cp-warn' if behind and state != 'current' }}">{{ day_text(due) }}</p><p class="cp-meta">{{ 'Commercial test (CVRT)' if commercial else 'NCT' }}</p></div>
+                <p class="cp-value{{ ' cp-warn' if behind and state != 'current' }}">{{ day_text(due) }} <span class="cp-meta fw-normal">· {{ 'Commercial test' if commercial else 'NCT' }}</span></p></div>
             {% endif %}
             {% for label, value in [('Test status', (status.roadworthiness_test_status or '') | capitalize), ('Taxed', yes(status.is_taxed)),
                                     ('Tax expires', day_text(tax.tax_expiry_date)),

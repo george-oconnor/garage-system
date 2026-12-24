@@ -220,23 +220,25 @@ def past_life(car, report, worth=None, today=None):
     # Its numbers
     numbers = []
     if first:
-        numbers.append({'label': 'Age', 'big': _length(first, today), 'sub': f'first registered {reports.day_text(first)}'})
+        numbers.append({'label': 'Age', 'big': _length(first, today), 'sub': f'first registered {reports.day_text(first)}', 'aside': ''})
     new_price = ((details.get('import_export_data') or {}).get('irish_data') or {}).get('mrrp')
     if isinstance(new_price, (int, float)) and new_price > 0:
         # In today's money, where the year is known.
         today_price = inflation.todays_money(new_price, first.year) if first else None
         numbers.append({'label': 'Price new', 'big': f'€{new_price:,.0f}',
-                        'sub': f"€{round(today_price, -2):,.0f} in today's money" if today_price else ''})
+                        'sub': f"€{round(today_price, -2):,.0f} in today's money" if today_price else '',
+                        'aside': f'€{round(today_price, -2):,.0f} today' if today_price else ''})
     if first and car.latest_mileage and (today - first).days > 365:
         numbers.append({'label': 'Over its life', 'big': f'{round(car.latest_mileage / ((today - first).days / 365.25)):,} km',
-                        'sub': 'a year, on average'})
+                        'sub': 'a year, on average', 'aside': 'a year'})
     guide = details.get('cartell_intelligence_guide') or {}
     owners = identity.get('number_owners')
     if isinstance(owners, int):
         usual = guide.get('average_previous_owners')
         numbers.append({'label': 'Owners', 'big': str(owners),
                         'sub': (f'Average across others like it is {usual:.0f} owners'
-                                if isinstance(usual, (int, float)) else '')})
+                                if isinstance(usual, (int, float)) else ''),
+                        'aside': f'others average {usual:.0f}' if isinstance(usual, (int, float)) else ''})
     # The answer also carries `vehicle_parc_qty`, "the number of vehicles of this type in operation
     # in Ireland". Cartell's own report does not print it and nothing says how narrow "this type"
     # is (29 for a 2007 Range Rover), so it is not shown.
