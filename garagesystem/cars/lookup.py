@@ -139,6 +139,50 @@ def lookup_vehicle(registration, user, garage_id, now=None):
     return LookupResult(data, error or '', raw, 'provider')
 
 
+# ── By VIN, for a car the register can't find by its plate ──
+
+VIN_PROVIDER = 'oneauto-vin'
+
+
+def vin_lookup_available():
+    return bool(current_app.config.get('ONEAUTOAPI_API_KEY'))
+
+
+def lookup_vin(vin, user, garage_id, now=None):
+    """Name a car from its VIN, for someone adding one: an import still on
+    its old plate, or a car too new for the register. Comes off the same
+    allowance as a plate lookup, and is answered from the record the same
+    way. The record keeps the VIN where a plate lookup keeps the plate."""
+    from garagesystem.cars import vin as vins
+    now = now or datetime.utcnow()
+    number = vins.tidy(vin)
+    if not vins.looks_like(number) or not vin_lookup_available():
+        return LookupResult(None, '', None, 'off')
+    days = int(current_app.config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180))
+    hit = (VehicleLookup.query
+           .filter(VehicleLookup.registration == number, VehicleLookup.success.is_(True),
+                   VehicleLookup.provider == VIN_PROVIDER, VehicleLookup.data_json.isnot(None),
+                   VehicleLookup.date_added >= now - timedelta(days=days))
+           .order_by(VehicleLookup.date_added.desc()).first())
+    if hit:
+        return LookupResult(json.loads(hit.data_json), '', hit.raw_response, 'cache')
+    if lookups_remaining(user, now) == 0:
+        return LookupResult(None, used_up_message(user), None, 'limit')
+
+    data, error, result = vins.decode(number)
+    answered = bool(data) or error == 'nothing'      # an outage isn't taken off the allowance
+    raw = json.dumps({'success': True, 'result': result}) if result else None
+    db.session.add(VehicleLookup(
+        user_id=user.id, garage_id=garage_id, registration=number, provider=VIN_PROVIDER,
+        success=bool(data), charged=answered, data_json=json.dumps(data) if data else None,
+        raw_response=raw, date_added=now))
+    if answered:
+        user.lookups_made = (user.lookups_made or 0) + 1
+    db.session.commit()
+    return LookupResult(data, '' if data else "We couldn't find a car with that VIN. Please fill in the details below.",
+                        raw, 'provider')
+
+
 # ── Visitors, before they have an account ───────────────────
 
 def visitor_daily_cap():

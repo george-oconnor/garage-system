@@ -250,3 +250,74 @@ def test_cache_is_kept_per_provider(app, client, provider):
     app.config.update(VEHICLE_LOOKUP_PROVIDER='oneauto', ONEAUTOAPI_API_KEY='k')
     lookup_vehicle('191-C-999', user, 1)
     assert len(provider) == 2                       # a different provider asks again
+
+
+# ── By VIN ──────────────────────────────────────────────────
+
+VIN = 'WMWXR31080TL12345'
+DECODED = {'success': True, 'result': {
+    'manufacturer_desc': 'MINI', 'model_range_desc': 'HATCH', 'model_desc': 'COOPER CLASSIC',
+    'derivative_desc': '1.5 COOPER CLASSIC HATCHBACK 3dr PETROL MANUAL', 'body_type_desc': 'HATCHBACK',
+    'fuel_type_desc': 'PETROL', 'transmission_desc': 'MANUAL', 'manufactured_year': 2020}}
+
+
+class _Answer:
+    def __init__(self, body, status=200):
+        self.status_code, self.text, self._body = status, '', body
+
+    def json(self):
+        return self._body
+
+
+@pytest.fixture
+def oneauto(app, monkeypatch):
+    """Stands in for One Auto: answers come from a queue, calls are recorded."""
+    from garagesystem import oneauto as module
+    app.config.update(ONEAUTOAPI_API_KEY='k', ONEAUTOAPI_BASE_URL='https://sandbox.example')
+    state = {'answers': [], 'calls': []}
+
+    def get(url, params=None, headers=None, timeout=None):
+        if not url.startswith('https://sandbox.example'):
+            return _Answer({})                   # the picture search, which shares the library
+        state['calls'].append((url.replace('https://sandbox.example', ''), params))
+        return state['answers'].pop(0)
+    monkeypatch.setattr(module.requests, 'get', get)
+    monkeypatch.setattr(module.time, 'sleep', lambda s: None)
+    return state
+
+
+def test_a_car_is_added_by_its_vin_and_the_plate_is_typed(member, provider, oneauto):
+    assert 'Registration Number or VIN' in member.get('/cars/new').get_data(as_text=True)
+    oneauto['answers'] = [_Answer(DECODED)]
+    page = _look_up(member, 'wmwxr31080tl12345')
+    assert provider == [] and oneauto['calls'] == [('/cartell/vindecoder/', {'vehicle_identification_number': VIN})]
+    assert 'Vehicle found' in page and 'MINI HATCH 1.5 COOPER CLASSIC' in page
+    assert 'placeholder="The plate on the car"' in page and 'class="reg-plate"' not in page     # no plate yet: it is asked for
+    assert f'value="{VIN}"' in page and 'value="MINI"' in page and 'value="HATCH"' in page
+    assert lookups_remaining(_mary()) == 2                       # it comes off the same allowance
+    r = member.post('/cars/new/details', data={'registration': 'ab12 cde', 'make': 'MINI', 'model': 'HATCH', 'year': 2020,
+                                               'vin': VIN, 'fuel_type': 'Petrol', 'transmission': 'Manual'}, follow_redirects=True)
+    assert r.status_code == 200
+    from garagesystem.models import Car
+    car = Car.query.one()
+    assert (car.vin, car.make, car.year) == (VIN, 'MINI', 2020) and car.registration.replace(' ', '') == 'AB12CDE'
+    assert car.lookup_data is None                               # the decoder's answer isn't the register's record
+    # The same VIN again is answered from the record
+    _look_up(member, VIN)
+    assert len(oneauto['calls']) == 1 and lookups_remaining(_mary()) == 2
+
+
+def test_a_vin_nobody_knows_costs_a_lookup_but_an_outage_does_not(member, provider, oneauto):
+    oneauto['answers'] = [_Answer({}, 204)]
+    page = _look_up(member, VIN)
+    assert "find a car with that VIN" in page and f'value="{VIN}"' in page and lookups_remaining(_mary()) == 2
+    oneauto['answers'] = [_Answer({'success': False, 'error': 'boom'}, 500)]
+    _look_up(member, 'WMWXR31080TL99999')
+    assert lookups_remaining(_mary()) == 2
+
+
+def test_without_one_auto_a_vin_is_just_an_odd_plate(member, provider):
+    page = member.get('/cars/new').get_data(as_text=True)
+    assert 'or VIN' not in page
+    _look_up(member, VIN)
+    assert provider == [VIN]

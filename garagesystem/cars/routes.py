@@ -5,12 +5,14 @@ from datetime import datetime, date
 from garagesystem import db, limiter, payments, tiers, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
 from garagesystem.cars import cartell, certs, past, plan, reports
+from garagesystem.cars import vin as vins
 from garagesystem.tenancy import (all_cars_query, cars_query, current_garage, garage_id, get_car_or_404,
                                   get_mileage_log_or_404, watched_query)
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
 from garagesystem.cars.status import status_tiles, tidy_caps
-from garagesystem.cars.lookup import allowance, lookup_vehicle, lookups_remaining, provider_configured
+from garagesystem.cars.lookup import (allowance, lookup_vehicle, lookup_vin, lookups_remaining, provider_configured,
+                                       vin_lookup_available)
 from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, AddMileageForm
 from garagesystem.cars.utils import (
     parse_irish_plate, normalize_fuel_type, normalize_transmission,
@@ -141,10 +143,16 @@ def add_car_step1():
     form = PlateSearchForm()
     if form.validate_on_submit():
         reg = form.registration.data.upper().strip()
+        # A VIN in the box: the car is named from that, and its plate is
+        # typed on the next page. Nothing of the answer is kept on the car as
+        # the register's record, since it isn't one.
+        by_vin = vins.looks_like(reg) and vin_lookup_available()
 
-        parsed = parse_irish_plate(reg)
-        result = lookup_vehicle(reg, current_user, garage_id())
-        api_data, api_error, api_raw = result.data, result.error, result.raw
+        parsed = {} if by_vin else parse_irish_plate(reg)
+        result = lookup_vin(reg, current_user, garage_id()) if by_vin else lookup_vehicle(reg, current_user, garage_id())
+        api_data, api_error, api_raw = result.data, result.error, None if by_vin else result.raw
+        if by_vin:
+            reg, api_data = '', {**(api_data or {}), 'vin': vins.tidy(form.registration.data)}
 
         # Normalise year to int or None
         year_raw = (api_data or {}).get('year') or parsed.get('year')
@@ -165,6 +173,7 @@ def add_car_step1():
             'lookup_data': api_raw or '',
         }
 
+        prefill['by_vin'] = by_vin
         if api_data:
             prefill.update({
                 'make': api_data.get('make', ''),
@@ -175,7 +184,7 @@ def add_car_step1():
                 'engine_size': api_data.get('engine_size', ''),
                 'transmission': normalize_transmission(api_data.get('transmission', '')),
                 'vin': api_data.get('vin', ''),
-                'lookup_success': True,
+                'lookup_success': bool(api_data.get('make')),
                 'lookup_description': api_data.get('description', ''),
             })
 
@@ -183,7 +192,7 @@ def add_car_step1():
         return redirect(url_for('cars.add_car_details'))
 
     return render_template('cars/add_car_step1.html', title='Add Car', form=form,
-                           lookup_available=provider_configured(),
+                           lookup_available=provider_configured(), vin_available=vin_lookup_available(),
                            lookups_left=lookups_remaining(current_user), lookup_allowance=allowance(current_user)[0],
                            lookup_for_life=allowance(current_user)[1] is None)
 
