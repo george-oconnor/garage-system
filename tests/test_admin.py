@@ -83,5 +83,5 @@ def test_a_settings_file_that_cannot_be_read_is_left_alone(app, client, tmp_path
     path = _settings_file(app, tmp_path)
     path.write_text('{"SECRET_KEY": "kept", broken')
     r = client.post('/settings', data=FORM, follow_redirects=True)
-    assert "couldn't be read, so nothing was changed" in r.get_data(as_text=True)
+    assert 'be read, so nothing was changed' in r.get_data(as_text=True) and 'Settings saved' not in r.get_data(as_text=True)
     assert path.read_text() == '{"SECRET_KEY": "kept", broken'
