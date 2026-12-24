@@ -1,0 +1,119 @@
+{% extends "layout.html" %}
+{# The valuation's public page: what someone searching for a car valuation
+   by reg lands on. A valuation is bought for a car in a garage, so the plate
+   box leads to a free account with the car in it, then to its order page. #}
+{% set euros = '€%.2f' | format(price / 100) %}
+{% set forecast_euros = '€%.2f' | format(forecast_price / 100) %}
+{% block head %}
+{% if seo.canonical %}
+<script type="application/ld+json">
+{{ {
+    "@context": "https://schema.org",
+    "@graph": [
+        {"@type": "Service", "name": "Car valuation", "serviceType": "Used car valuation",
+         "url": seo.canonical, "description": seo.description, "inLanguage": "en-IE",
+         "areaServed": {"@type": "Country", "name": "Ireland"},
+         "provider": {"@type": "Organization", "name": app_name, "url": home_url},
+         "offers": {"@type": "Offer", "price": '%.2f' | format(price / 100), "priceCurrency": "EUR", "url": seo.canonical}},
+        {"@type": "FAQPage", "mainEntity": faq_ld}
+    ]
+} | tojson }}
+</script>
+{% endif %}
+{% endblock head %}
+
+{% block page_width %}container-lg{% endblock %}
+{% block hero %}
+<section class="tmc-hero">
+    <div class="container-lg px-3">
+        <div class="row align-items-center g-5">
+            <div class="col-lg-7">
+                <h1 class="tmc-hero-title" style="text-wrap: balance">Car valuation by reg.<br><span>What is it worth today?</span></h1>
+                <p class="tmc-hero-lead">Type the registration of your car, add it to a free garage, and get what it is
+                    worth today at its mileage for {{ euros }}: to buy from a dealer, and as a trade-in.</p>
+                {% if current_user.is_authenticated %}
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{{ url_for('cars.cars_list') }}" class="btn btn-primary btn-lg px-4">Choose a car to value</a>
+                </div>
+                {% elif plate_lookup %}
+                {% with after = 'valuation', button = 'Value my car' %}
+                {% include '_plate_form.html' %}
+                {% endwith %}
+                {% else %}
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{{ url_for('users.login') }}" class="btn btn-primary btn-lg px-4">Log in to value a car</a>
+                </div>
+                {% endif %}
+            </div>
+            <div class="col-lg-5 d-none d-lg-block" aria-hidden="true">
+                <div class="tmc-due">
+                    <div class="tmc-due-head">An example valuation</div>
+                    <div class="tmc-due-row"><span class="tmc-dot green"></span><div><strong>To buy from a dealer</strong><small>€15,900 to €18,100</small></div><em>€17,000</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot green"></span><div><strong>As a trade-in</strong><small>€13,200 to €15,300</small></div><em>€14,250</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot amber"></span><div><strong>In a year</strong><small>At 15,000 km a year</small></div><em>€15,400</em></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock hero %}
+
+{% block content %}
+<section class="tmc-section">
+    <h2 class="tmc-h2">What the valuation tells you</h2>
+    <div class="row g-4">
+        {% for icon, title, text in [
+            ('shop', 'To buy from a dealer', "What a car like yours sells for on a dealer's forecourt today, with a low, a typical and a high figure."),
+            ('arrow-left-right', 'As a trade-in', "What a dealer would allow for it against another car, again as a low, a typical and a high figure."),
+            ('speedometer2', 'At its own mileage', "The figures are for your car's version at the mileage you give, not an average for the model."),
+        ] %}
+        <div class="col-md-6 col-lg-4">
+            <div class="tmc-feature h-100">
+                <span class="tmc-feature-icon"><i class="bi bi-{{ icon }}"></i></span>
+                <h3>{{ title }}</h3>
+                <p>{{ text }}</p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="tmc-section">
+    <div class="tmc-plain">
+        <h2 class="tmc-h2 mb-2">Or with a forecast, for {{ forecast_euros }}</h2>
+        <p>Today's value, and what the car is expected to be worth in a year at the rate you drive. Useful for
+            deciding whether to sell now or keep it another year.</p>
+    </div>
+</section>
+
+<section class="tmc-section">
+    <h2 class="tmc-h2">How to value a car by its reg</h2>
+    <div class="row g-4">
+        <div class="col-md-4"><div class="tmc-step h-100"><span>1</span><h3>Type the registration</h3>
+            <p>Free: the make, model, version, colour, engine and when it was first registered.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step h-100"><span>2</span><h3>Add it to your garage</h3>
+            <p>Create a free account and the car goes in with it. One car costs nothing to keep.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step h-100"><span>3</span><h3>Give its mileage and pay</h3>
+            <p>{{ euros }} by card, one payment for one valuation. It is fetched straight away and kept with the car.</p></div></div>
+    </div>
+</section>
+
+<section class="tmc-section">
+    <h2 class="tmc-h2">Questions about car valuations</h2>
+    <div class="row g-4">
+        {% for question, answer in faq %}
+        <div class="col-md-6"><div class="tmc-plain h-100"><h3>{{ question }}</h3><p>{{ answer }}</p></div></div>
+        {% endfor %}
+    </div>
+</section>
+
+{% if check_price %}
+<section class="tmc-section text-center">
+    <h2 class="tmc-h2 mb-2">Valuing a car you might buy?</h2>
+    <p class="mb-3">Check its history first: outstanding finance, write-offs, mileage readings and owners, for €{{ '%.2f' | format(check_price / 100) }}.</p>
+    <div class="d-inline-flex flex-wrap gap-2 justify-content-center">
+        <a href="{{ url_for('shop.check') }}" class="btn btn-outline-primary btn-lg px-4">Car history check</a>
+    </div>
+</section>
+{% endif %}
+{% endblock content %}

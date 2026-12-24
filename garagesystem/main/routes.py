@@ -23,10 +23,12 @@ def index():
     from garagesystem.cars.lookup import visitor_lookups_open
     from garagesystem.users.utils import registration_open, turnstile_enabled
     from garagesystem import checks
+    from garagesystem.cars import reports
     is_open = registration_open()
     return render_template(
         'landing.html', registration_open=is_open, plate_lookup=is_open and visitor_lookups_open(),
         check_price=checks.price_cents() if checks.open_to(current_user) else None,
+        valuation_price=reports.customer_price(reports.KINDS['valuation']),
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
 
 
@@ -36,8 +38,13 @@ def visitor_lookup():
     """A plate box (the front page's, or the history check page's): look the
     car up for someone with no account yet, then show it beside the sign-up
     form (your_car below), or on the check's order page if they came for that."""
-    for_check = request.form.get('after') == 'check'
-    back = url_for('shop.check' if for_check else 'main.index')
+    after = request.form.get('after')
+    for_check = after == 'check'
+    back = url_for({'check': 'shop.check', 'valuation': 'shop.valuation'}.get(after, 'main.index'))
+    # Someone who came for a valuation is taken to it once the car is in their garage (users.routes.car_stop).
+    session.pop('visitor_wants', None)
+    if after == 'valuation':
+        session['visitor_wants'] = 'valuation'
     if current_user.is_authenticated:
         return redirect(url_for('shop.check') if for_check else url_for('cars.add_car_step1'))
     from garagesystem.cars.lookup import lookup_for_visitor, normalise_registration, visitor_lookups_open
@@ -78,6 +85,14 @@ def your_car():
     return your_car_page()
 
 
+def _wanted_kind():
+    """The report this visitor came for (they used its page's plate box), if it is on sale."""
+    from garagesystem.cars import reports
+    from garagesystem.shop.routes import valuation_open
+    kind = reports.KINDS.get(session.get('visitor_wants') or '')
+    return kind if kind is not None and valuation_open() else None
+
+
 def your_car_page(form=None, login_form=None):
     """The page itself. The sign-up and login routes render it too, to show a
     mistake in either form beside the car."""
@@ -89,7 +104,7 @@ def your_car_page(form=None, login_form=None):
     looked_up = session['visitor_car']
     return render_template(
         'your_car.html', title='Your Car', car=visitor_teaser(looked_up['registration']), image=looked_up.get('image'),
-        stock=photos.until_of(looked_up.get('image')) is not None,
+        stock=photos.until_of(looked_up.get('image')) is not None, wants=_wanted_kind(),
         check_price=checks.price_cents() if checks.open_to(current_user) else None,
         form=form or RegisterForm(), login_form=login_form or LoginForm(),
         logging_in=login_form is not None or request.args.get('login') == '1',

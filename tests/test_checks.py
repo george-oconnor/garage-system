@@ -134,6 +134,66 @@ def test_check_has_a_public_page_that_search_engines_can_find(app, anon, world):
     assert 'href="/check"' not in front and 'look up your car and track its NCT, tax and servicing</title>' in front
 
 
+def test_valuation_has_a_public_page_that_leads_to_its_order_page(app, anon, world):
+    """Someone searching for a car valuation lands on /valuation. A valuation
+    is ordered for a car in a garage, so its plate box leads through a free
+    account to that car's order page."""
+    from datetime import date
+    app.config.update(SITE_URL='https://cars.example', SYSTEM='PRODUCTION')     # development is noindex throughout
+    r = anon.get('/valuation')
+    page = r.get_data(as_text=True)
+    head = page[:page.index('</head>')]
+    assert r.status_code == 200 and '>Car valuation by reg.<br>' in page
+    assert '<title>Car valuation Ireland: value your car by reg | ' in head
+    assert 'name="robots"' not in head and 'rel="canonical" href="https://cars.example/valuation">' in head
+    assert 'to buy from a dealer and as a trade-in' in head and '€2.99' in head
+    assert '"@type": "FAQPage"' in head and '"price": "2.99"' in head
+    assert 'How is the car valued?' in page and '€3.99' in page                  # the forecast is offered too
+    assert 'name="after" value="valuation"' in page and 'action="/lookup"' in page
+    assert '<loc>https://cars.example/valuation</loc>' in anon.get('/sitemap.xml').get_data(as_text=True)
+    assert 'Allow: /valuation\n' in anon.get('/robots.txt').get_data(as_text=True)
+    assert anon.get('/').get_data(as_text=True).count('href="/valuation"') == 2    # a section, and the footer
+
+    # A mistyped plate comes back here
+    assert anon.post('/lookup', data={'registration': '!', 'after': 'valuation'}).headers['Location'].endswith('/valuation')
+    # The car is shown beside the sign-up form, which says where it leads
+    assert anon.post('/lookup', data={'registration': '201D12345', 'after': 'valuation'}).headers['Location'].endswith('/your-car')
+    beside = anon.get('/your-car').get_data(as_text=True)
+    assert 'be taken straight to it' in beside and '€2.99' in beside
+    # Signing up and confirming lands on the valuation's order page for that car
+    anon.post('/register', data=FORM)
+    r = _confirm(anon)
+    car = Car.query.order_by(Car.id.desc()).first()
+    order = f'/cars/{car.id}/reports/order/valuation'
+    assert r.headers['Location'].endswith(order)
+    # The car is new and has no mileage: the page asks for it, and saving it comes straight back
+    page = anon.get(order).get_data(as_text=True)
+    assert 'mileage today' in page and 'Pay €2.99' not in page
+    reading = {'mileage': '52000', 'mileage_unit': 'km', 'date': date.today().isoformat()}
+    assert anon.post(f'/cars/{car.id}/mileage/add', data={**reading, 'next': order}).headers['Location'].endswith(order)
+    assert 'Pay €2.99' in anon.get(order).get_data(as_text=True)
+    # Only to a page on this site
+    r = anon.post(f'/cars/{car.id}/mileage/add', data={**reading, 'mileage': '52100', 'next': 'https://evil.example/x'})
+    assert r.headers['Location'].endswith(f'/cars/{car.id}')
+
+    # Someone logged in is pointed at their cars; the page isn't listed for them
+    page = anon.get('/valuation').get_data(as_text=True)
+    assert 'Choose a car to value' in page and 'action="/lookup"' not in page and '<meta name="robots" content="noindex">' in page
+
+    # A lookup from the front page is for the garage, not a valuation
+    other = app.test_client()
+    other.post('/lookup', data={'registration': '201D12345', 'after': 'valuation'})
+    other.post('/lookup', data={'registration': '201D12345'})
+    assert 'be taken straight to it' not in other.get('/your-car').get_data(as_text=True)
+
+    # Not on sale: no page, no listing, no links
+    app.config['REPORT_SALES_OPEN'] = False
+    fresh = app.test_client()
+    assert fresh.get('/valuation').status_code == 404
+    assert '/valuation' not in fresh.get('/sitemap.xml').get_data(as_text=True)
+    assert 'href="/valuation"' not in fresh.get('/').get_data(as_text=True)
+
+
 def test_nothing_to_check_without_a_lookup(anon, world):
     assert anon.get('/check').status_code == 200                         # the public page about the check
     assert anon.post('/check', data=ORDER).headers['Location'].endswith('/check')

@@ -17,7 +17,26 @@
         <p>You already have one from {{ day_text(previous.date_added) }}:
             <a class="fw-semibold" href="{{ url_for('cars.view_report', car_id=car.id, report_id=previous.id) }}">read it again for free</a>.</p>
         {% endif %}
-        {% if problem %}
+        {% if problem and needs_mileage %}
+        {# No reading yet (a car just added from its plate): ask for it here, so there's no detour. #}
+        <form method="POST" action="{{ url_for('cars.add_mileage', car_id=car.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="date" value="{{ today.isoformat() }}">
+            <input type="hidden" name="next" value="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">
+            <label class="form-label" for="mileage">The car's mileage today</label>
+            <div class="input-group mb-3" style="max-width: 20rem">
+                <input class="form-control" id="mileage" name="mileage" inputmode="numeric" required maxlength="9" autofocus>
+                <select class="form-select" name="mileage_unit" aria-label="Unit" style="max-width: 6.5rem">
+                    <option value="km" selected>km</option>
+                    <option value="mi">miles</option>
+                </select>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" class="cp-do">Save and continue</button>
+                <a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Back to the car</a>
+            </div>
+        </form>
+        {% elif problem %}
         <div class="cp-note mb-3">{{ problem }}</div>
         <a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Back to the car</a>
         {% else %}

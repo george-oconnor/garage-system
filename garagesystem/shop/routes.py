@@ -229,6 +229,58 @@ def check_result(token):
     return redirect(url_for('users.login', next=url_for('shop.check_result', token=token)))
 
 
+# ── The valuation's public page ─────────────────────────────
+
+def valuation_faq(price_cents, forecast_cents):
+    """The questions on the valuation's public page. The page shows them and
+    hands the same words to search engines."""
+    return [
+        ('How is the car valued?',
+         "From Brego's market data for the Irish used car market, for your car's version at the mileage you give. "
+         'It is a guide to what the car is worth, not an offer to buy it.'),
+        ('What figures do I get?',
+         'What the car would cost to buy from a dealer and what it is worth as a trade-in, each as a low, a typical '
+         'and a high figure.'),
+        ('How much does a valuation cost?',
+         f'{euro(price_cents)} for one valuation, or {euro(forecast_cents)} with a forecast of its value in a year. '
+         'There is no subscription, and looking a car up by its reg is free.'),
+        ('What do I need?',
+         "The registration and the car's current mileage. The valuation is for cars registered in Ireland."),
+        ('Why do I need an account?',
+         'A valuation is kept with the car in your garage, so you can read it again whenever you like. '
+         'The account is free, and so is keeping one car in it.'),
+        ("What if the car can't be valued?",
+         "If the valuation can't be fetched after you have paid, the payment is refunded."),
+    ]
+
+
+def valuation_open():
+    """Whether a visitor can be offered a valuation: reports are sold, and to people who aren't administrators."""
+    return checks.open_to(None)
+
+
+@shop.route('/valuation')
+def valuation():
+    """The public page about valuations. A valuation is ordered from a car's
+    own page, so this page's plate box leads a visitor to an account with the
+    car in it and then to its order page (main.visitor_lookup, users.routes)."""
+    from garagesystem.cars.lookup import visitor_lookups_open
+    from garagesystem.seo import base_url
+    from garagesystem.users.utils import registration_open, turnstile_enabled
+    if not valuation_open():
+        abort(404)
+    price = reports.customer_price(reports.KINDS['valuation'])
+    forecast = reports.customer_price(reports.KINDS['forecast'])
+    faq = valuation_faq(price, forecast)
+    plate_lookup = not current_user.is_authenticated and registration_open() and visitor_lookups_open()
+    return render_template(
+        'shop/valuation_public.html', title='Car Valuation', price=price, forecast_price=forecast, faq=faq,
+        plate_lookup=plate_lookup, home_url=base_url() + url_for('main.index'),
+        check_price=checks.price_cents() if checks.open_to(current_user) else None,
+        faq_ld=[{'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}} for q, a in faq],
+        turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if plate_lookup and turnstile_enabled() else None)
+
+
 # ── Memberships ─────────────────────────────────────────────
 
 @shop.route('/membership/start', methods=['POST'])
