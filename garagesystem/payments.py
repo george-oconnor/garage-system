@@ -225,6 +225,44 @@ def read_session(purchase):
             return None
 
 
+def _fee_of(charge):
+    """What Stripe kept from a charge it describes, in cents, or None if it
+    hasn't worked that out yet."""
+    moved = charge.get('balance_transaction') if isinstance(charge, dict) else None
+    fee = moved.get('fee') if isinstance(moved, dict) else None
+    return fee if isinstance(fee, int) and not isinstance(fee, bool) else None
+
+
+def read_fee(purchase):
+    """What Stripe kept from this purchase's payment, or None."""
+    with side(not purchase.live):
+        if not purchase.stripe_payment_intent or not configured():
+            return None
+        try:
+            intent = _stripe('GET', f'/payment_intents/{purchase.stripe_payment_intent}',
+                             [('expand[]', 'latest_charge.balance_transaction')])
+        except PaymentError as e:
+            current_app.logger.warning(f'purchase {purchase.id}: fee not read: {e}')
+            return None
+    return _fee_of(intent.get('latest_charge'))
+
+
+def record_fees(limit=25):
+    """Read Stripe's fee for the payments that don't have one yet, newest
+    first. A refunded payment has one too: Stripe keeps it. Returns how many
+    were filled in."""
+    filled = 0
+    for purchase in (Purchase.query.filter(Purchase.fee_cents.is_(None), Purchase.amount_cents > 0,
+                                           Purchase.stripe_payment_intent.isnot(None))
+                     .order_by(Purchase.id.desc()).limit(limit).all()):
+        fee = read_fee(purchase)
+        if fee is not None:
+            purchase.fee_cents = fee
+            filled += 1
+    db.session.commit()
+    return filled
+
+
 # ── Once Stripe says it is paid ─────────────────────────────
 
 def _paid_in_full(purchase, session):
