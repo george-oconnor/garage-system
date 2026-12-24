@@ -101,6 +101,9 @@ def test_valuation(admin, car, api):
     r = admin.post(f'/cars/{car.id}/reports/order/valuation', follow_redirects=True)
     page = r.get_data(as_text=True)
     assert '€22,767' in page and '€17,239' in page and '€21,595' in page
+    # all six figures sit on the coloured line, the two typical ones marked out
+    assert 'vl-scale' in page and 'Trade-in, low</span><strong>€16,351<' in page
+    assert page.count('class="cp-scale-on"') == 4 and 'class="cp-figure">€22,767<' in page
     url, params = api['calls'][0]
     assert url.endswith('/brego/ireland/valuationfromvrm/v2')
     assert params == {'vehicle_registration_mark': '251D561', 'current_kms': 80000}

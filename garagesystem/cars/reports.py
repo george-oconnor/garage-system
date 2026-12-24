@@ -419,7 +419,8 @@ def import_history(car, report):
 
 
 def valuation_figures(report):
-    """{'now': {...}, 'future': {...} or None} with the six euro figures each."""
+    """{'now': {...}, 'future': {...} or None} with the six euro figures each,
+    and 'points': the six along a red-to-yellow bar (see _value_scale)."""
     result = report.result
     keys = ('retail_low_valuation', 'retail_average_valuation', 'retail_high_valuation',
             'trade_low_valuation', 'trade_average_valuation', 'trade_high_valuation')
@@ -430,6 +431,7 @@ def valuation_figures(report):
         out = {k.replace('_valuation', ''): source.get(k) for k in keys}
         out['mileage'] = source.get('current_mileage')
         out['version'] = source.get('version')
+        out['points'] = _value_scale(_range_rows(out), ('Trade-in, typical', 'From a dealer, typical'))
         return out
 
     series = [f for f in (figures(v) for v in result.get('valuations') or []) if f]
@@ -554,9 +556,18 @@ def check_summary(car, report=None):
     }
 
 
+def _range_rows(figures):
+    """A valuation's six figures, labelled for _value_scale."""
+    return [('Trade-in, low', figures.get('trade_low')), ('Trade-in, typical', figures.get('trade_average')),
+            ('Trade-in, high', figures.get('trade_high')), ('From a dealer, low', figures.get('retail_low')),
+            ('From a dealer, typical', figures.get('retail_average')), ('From a dealer, high', figures.get('retail_high'))]
+
+
 def _value_scale(rows, shown):
     """Figures laid along a red-to-yellow bar, lowest first:
-    [{'label', 'value', 'pct' along the bar, 'colour' there, 'shown'}]."""
+    [{'label', 'value', 'pct' along the bar, 'colour' there, 'shown'}].
+    `shown` is the label to mark out, or several of them."""
+    shown = {shown} if isinstance(shown, str) else set(shown)
     rows = sorted(((label, value) for label, value in rows if isinstance(value, (int, float))), key=lambda r: r[1])
     if len(rows) < 2:
         return []
@@ -568,7 +579,7 @@ def _value_scale(rows, shown):
         return '#%02x%02x%02x' % tuple(round(a + (b - a) * part) for a, b in zip(start, end))
 
     return [{'label': label, 'value': value, 'pct': round((value - low) / span * 100, 1),
-             'colour': colour((value - low) / span), 'shown': label == shown} for label, value in rows]
+             'colour': colour((value - low) / span), 'shown': label in shown} for label, value in rows]
 
 
 AGREE_WITHIN = 0.2       # two valuations within a fifth of each other broadly agree
@@ -612,11 +623,7 @@ def worth(car):
                 'what': 'The average of two valuations that broadly agree: the one in your history check and a '
                         'second from Brego market data. The figure shown is the price to buy one from a dealer.'}
     if figures and not (apart and first['report'].date_added > report.date_added):     # else the check is the newer word
-        points = _value_scale([
-            ('Trade-in, low', figures.get('trade_low')), ('Trade-in, typical', figures.get('trade_average')),
-            ('Trade-in, high', figures.get('trade_high')), ('From a dealer, low', figures.get('retail_low')),
-            ('From a dealer, typical', figures.get('retail_average')), ('From a dealer, high', figures.get('retail_high')),
-        ], 'From a dealer, typical')
+        points = _value_scale(_range_rows(figures), 'From a dealer, typical')
         return {'retail': figures.get('retail_average'), 'trade': figures.get('trade_average'),
                 'report': report, 'source': 'valuation', 'points': points,
                 'credit': f'From the valuation · {day_text(report.date_added)}',

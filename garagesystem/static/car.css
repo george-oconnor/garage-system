@@ -113,7 +113,7 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
 .cp-do:hover { background: #157ab5; color: #fff; text-decoration: none !important; }
 .cp-quiet { display: inline-block; border: 1px solid #c8d3df; border-radius: 10px; padding: 9px 18px; font-weight: 600; color: #33475b; background: #fff; }
 .cp-quiet:hover { background: #f4f6f9; text-decoration: none !important; }
-.cp-price { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 2.25rem; font-weight: 700; line-height: 1.1; margin: 0; }
+.cp-figure { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 2.25rem; font-weight: 700; line-height: 1.1; margin: 0; }
 .cp-optlist { columns: 300px; column-gap: 32px; list-style: none; margin: 0; padding: 0; }
 .cp-optlist li { break-inside: avoid; padding: 7px 0; border-top: 1px solid #edf1f5; display: flex; justify-content: space-between; gap: 12px; font-size: .9375rem; }
 .cp-optlist code { color: var(--cp-mute); white-space: nowrap; }
@@ -337,3 +337,23 @@ i.pl-x-none { background: #dfe5ec; }
 .cp-tile a.cp-corner:hover { text-decoration: underline; }
 .cp-tile a.cp-corner i { font-size: .75em; }
 .ad-plan { min-width: 7.5rem; }
+
+/* ---------- Valuation page: two headline figures, then all six along the coloured line ---------- */
+.vl-card { container-type: inline-size; }
+.vl-top .cp-label { margin-bottom: 4px; }
+.vl-top .cp-figure + .cp-label { margin-top: 16px; }
+.vl-second { font-size: 1.75rem; }
+.vl-scale { height: 12px; border-radius: 6px; margin: 30px 8px 22px; }
+.vl-scale span { top: -3px; height: 18px; }
+.vl-scale span.cp-scale-on { top: -7px; height: 26px; }
+.vl-key { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 48px; }
+@container (min-width: 480px) {
+    /* Labels on one line and figures on the next, so the two sizes share a baseline. */
+    .vl-top { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; justify-content: start; align-items: baseline; column-gap: 48px; }
+    .vl-top .cp-figure + .cp-label { margin-top: 0; }
+    /* Trade-in down the left, from a dealer down the right. */
+    .vl-key { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); grid-auto-flow: column; max-width: 760px; }
+}
+@container (min-width: 1150px) {
+    .vl-key { grid-template-columns: repeat(6, auto); grid-template-rows: auto; grid-auto-flow: row; justify-content: space-between; column-gap: 24px; max-width: none; }
+}
