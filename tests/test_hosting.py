@@ -136,3 +136,15 @@ def test_a_secret_is_saved_without_being_shown_and_nothing_else_changes(tmp_path
     said.clear()
     assert set_secret.main(['SMTP_PASSWORD'], ask=lambda _: 'new-pass', path=str(path), out=said.append) == 0
     assert said == ['SMTP_PASSWORD saved (8 characters). Restart the site for it to take effect.']
+
+
+def test_no_style_is_named_like_an_advert():
+    """Ad blockers hide anything whose class starts "ad-" (a table on the
+    valuation page vanished that way), so nothing on the site is named so."""
+    import glob
+    import re
+    root = os.path.join(os.path.dirname(__file__), '..', 'garagesystem')
+    files = glob.glob(os.path.join(root, 'templates', '**', '*.html'), recursive=True) + glob.glob(os.path.join(root, 'static', '*.css'))
+    assert len(files) > 20
+    found = {(os.path.basename(f), m) for f in files for m in re.findall(r'(?<![\w-])ads?-[a-z][\w-]*', open(f).read())}
+    assert not found
