@@ -1,0 +1,14 @@
+{# The reports bought by reg with no account, as a row of cards (shop.direct_services).
+   The price sits beside the name and every button on the row's bottom line. #}
+<div class="row g-4">
+    {% for service in services %}
+    <div class="col-md-4">
+        <div class="tmc-feature tmc-service h-100">
+            <span class="tmc-feature-icon"><i class="bi bi-{{ service.icon }}"></i></span>
+            <div class="tmc-service-head"><h3>{{ service.title }}</h3><strong>€{{ '%.2f' | format(service.price / 100) }}</strong></div>
+            <p>{{ service.text }}</p>
+            {% if service.url %}<a href="{{ service.url }}" class="btn btn-primary">{{ service.button }}</a>{% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>

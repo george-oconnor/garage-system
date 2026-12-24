@@ -295,7 +295,9 @@ def _deliver(purchase, now):
             purchase.report_id, purchase.status, purchase.done_at = report.id, 'delivered', now
 
     try:
-        annual_km = compute_car_insights(car).get('annual_mileage')
+        from garagesystem import checks
+        # A forecast bought before the car was in a garage says how far it is driven; otherwise the car's own record does.
+        annual_km = checks.stated_annual_km(purchase) or compute_car_insights(car).get('annual_mileage')
         report, error = reports.order(car, kind, user, annual_km=annual_km, paid=True, before_commit=keep)
     except Exception:
         db.session.rollback()

@@ -19,6 +19,13 @@
             <button type="submit" class="cp-do">Look it up</button>
         </form>
         {% else %}
+        {% if choices %}
+        <div class="btn-group mb-3" role="group" aria-label="Which valuation">
+            {% for name, cents, url, chosen in choices %}
+            <a class="btn btn-outline-primary{{ ' active' if chosen }}" href="{{ url }}"{{ ' aria-current="true"' | safe if chosen }}>{{ name }} €{{ '%.2f'|format(cents / 100) }}</a>
+            {% endfor %}
+        </div>
+        {% endif %}
         <p>{{ kind.blurb }}</p>
         {% if problem %}<div class="cp-note mb-3">{{ problem }}</div>{% endif %}
         <form method="POST"{% if checkout_event %} data-ga-submit='{{ checkout_event | tojson }}'{% endif %}>
@@ -32,6 +39,10 @@
                     <option value="miles"{{ ' selected' if unit == 'miles' }}>miles</option>
                 </select>
             </div>
+            {% if wants_annual %}
+            <label class="form-label mt-3" for="annual">Distance driven in a year, in the same unit</label>
+            <input class="form-control" id="annual" name="annual" inputmode="numeric" required maxlength="7" value="{{ annual }}" style="max-width: 20rem">
+            {% endif %}
             {# What paying means is said before the button, in plain text, not in small print under it. #}
             <p class="mt-4 mb-0">Card payment secured by Stripe.{% if not current_user.is_authenticated %} You'll create a free account to read it.{% endif %}</p>
             {% if test_card %}<div class="cp-note mt-3">Test keys: use a Stripe test card. The report itself is real and costs the site €{{ '%.2f'|format(kind.cost_cents / 100) }}.</div>{% endif %}

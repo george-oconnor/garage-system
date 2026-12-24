@@ -470,6 +470,13 @@ footer {
 .tmc-feature-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: var(--bs-primary-bg-subtle); color: var(--gs-sky-dark); font-size: 1.3rem; margin-bottom: 0.9rem; }
 .tmc-step span { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--gs-navy); color: #fff; font-weight: 700; margin-bottom: 0.8rem; }
 .tmc-plain { background: #e9f1f8; border-radius: 16px; padding: 1.75rem; }
+/* A report for sale: its price beside its name, and its button on the card's bottom line so a row of them lines up. */
+.tmc-service { display: flex; flex-direction: column; align-items: flex-start; }
+.tmc-service-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; width: 100%; }
+.tmc-service-head strong { font-size: 1.25rem; font-weight: 800; color: var(--gs-navy); white-space: nowrap; }
+.tmc-service p { margin-bottom: 1.2rem; }
+.tmc-service .btn { margin-top: auto; }
+.tmc-service p:last-child { margin-bottom: 0; }
 
 /* ── Cookie consent banner ──────────────────────────────── */
 .cookie-banner {

@@ -112,7 +112,7 @@ def test_check_has_a_public_page_that_search_engines_can_find(app, anon, world):
     # The front page says so too, and leads there, as does the footer
     front = anon.get('/').get_data(as_text=True)
     assert 'car reg check, service history, NCT and tax tracker</title>' in front
-    assert 'Buying a car? Check its history first' in front and front.count('href="/check"') == 2
+    assert 'Car reports by reg, with no account' in front and front.count('href="/check"') == 2
 
     # A mistyped plate comes back here, not to the front page
     assert anon.post('/lookup', data={'registration': '!', 'after': 'check'}).headers['Location'].endswith('/check')
@@ -247,6 +247,102 @@ def test_a_visitor_buys_a_valuation_from_its_page(app, anon, world):
     # The link keeps working, and is nobody else's way in
     assert anon.get(f'/collect/{purchase.token}').headers['Location'].endswith(f'/reports/{report.id}')
     assert '/login' in app.test_client().get(f'/collect/{purchase.token}').headers['Location']
+
+
+def test_a_visitor_buys_a_valuation_with_its_forecast(app, anon, world):
+    """The same form, switched to the forecast: it also asks how far the car
+    is driven in a year, and the forecast is worked out at that."""
+    # The page's plate box, come to for the forecast, leads to the forecast's form
+    assert 'name="after" value="forecast"' in anon.get('/valuation?forecast=1').get_data(as_text=True)
+    r = anon.post('/lookup', data={'registration': '201D12345', 'after': 'forecast'})
+    assert r.headers['Location'].endswith('/valuation?forecast=1')
+    plain = anon.get('/valuation').get_data(as_text=True)
+    assert 'href="/valuation?forecast=1">Valuation with Forecast €3.99</a>' in plain and 'name="annual"' not in plain
+    assert 'Pay €2.99' in plain and 'aria-current="true">Valuation €2.99</a>' in plain
+    page = anon.get('/valuation?forecast=1').get_data(as_text=True)
+    assert 'Pay €3.99' in page and 'name="annual"' in page and '<h1>Valuation with Forecast</h1>' in page
+    assert 'aria-current="true">Valuation with Forecast €3.99</a>' in page
+
+    # The yearly distance is needed, and has to be believable
+    for annual in ('', 'lots', '900000'):
+        r = anon.post('/valuation?forecast=1', data={'mileage': '52000', 'unit': 'km', 'annual': annual, 'agree': '1'})
+        assert 'driven in a year, in numbers' in r.get_data(as_text=True), annual
+    assert Purchase.query.count() == 0
+
+    r = anon.post('/valuation?forecast=1', data={'mileage': '32,000', 'unit': 'miles', 'annual': '10,000', 'agree': '1'})
+    assert r.status_code == 303
+    purchase = Purchase.query.one()
+    assert (purchase.kind, purchase.amount_cents, purchase.mileage) == ('forecast', 399, 51499)
+    asked = world['stripe'].made('/checkout/sessions')[0][2]
+    assert asked['success_url'].endswith(f'/collect/{purchase.token}') and asked['cancel_url'].endswith('/valuation?forecast=1')
+    assert asked['line_items[0][price_data][product_data][name]'] == 'Valuation with Forecast'
+
+    _pay(world, purchase)
+    page = anon.get(f'/collect/{purchase.token}').get_data(as_text=True)
+    assert '<p class="tmc-due-head mb-0">Valuation with Forecast</p>' in page
+    assert 'your Valuation with Forecast for 201D12345' in mail.outbox[-1]['subject']
+    anon.post('/register', data=FORM)
+    now = dict(VALUATION['result'])
+    world['answers'] = [Answer({'success': True, 'result': {
+        'valuations': [now, {**now, 'retail_average_valuation': 20000}], 'vehicle_desc': 'Skoda'}})]
+    r = anon.get(_confirm(anon).headers['Location'])
+    report = anon.get(r.headers['Location']).get_data(as_text=True)
+    assert 'In a year' in report and '€20,000' in report
+    sent = world['calls'][0][1]
+    assert (sent['current_kms'], sent['kms_per_annum']) == (51499, 16093)          # the 10,000 miles a year they gave
+    car = Car.query.filter_by(registration='201D12345').one()
+    assert car.watching is False and Purchase.query.one().status == 'delivered'
+    # Not paying leads back to the forecast's form, not the plain valuation's
+    again = app.test_client()
+    again.post('/lookup', data={'registration': '211G777', 'after': 'forecast'})
+    again.post('/valuation?forecast=1', data={'mileage': '30000', 'unit': 'km', 'annual': '12000', 'agree': '1'})
+    unpaid = Purchase.query.order_by(Purchase.id.desc()).first()
+    assert again.get(f'/collect/{unpaid.token}').headers['Location'].endswith('/valuation')
+
+
+def test_everything_sold_is_on_one_page(app, anon, world, member):
+    app.config.update(SITE_URL='https://cars.example', SYSTEM='PRODUCTION')
+    page = anon.get('/services').get_data(as_text=True)
+    assert '<title>Car reports by reg: history check, valuation and forecast | ' in page
+    assert '<link rel="canonical" href="https://cars.example/services">' in page and 'noindex' not in page
+    assert '"@type": "OfferCatalog"' in page and 'name="after" value="services"' in page
+    # The three bought by reg, each with its price and a way to it
+    for title, price, link in (('Car history check', '€19.99', '/check'), ('Car valuation', '€2.99', '/valuation'),
+                               ('Valuation with forecast', '€3.99', '/valuation?forecast=1')):
+        assert f'<h3>{title}</h3><strong>{price}</strong>' in page, title
+        assert f'<a href="{link}" class="btn btn-primary">' in page, link
+    # ...and the ones that need the car in a garage, with theirs
+    for title, price in (('Dealer Service History', '€5.99'), ("Manufacturer&#39;s Service Schedule", '€4.99'), ('Factory Build Sheet', '€4.99')):
+        assert f'<h3>{title}</h3><strong>{price}</strong>' in page, title
+    assert 'Create a free garage' in page
+    # ...and the two for a car with no plate to go by, bought with an account
+    assert '<h3>VIN decoder</h3><strong>€1.99</strong>' in page and '<a href="/vin" class="btn btn-primary">Decode a VIN</a>' in page
+    assert '<h3>Valuation by make and model</h3><strong>€2.99</strong>' in page and 'href="/valuation/by-model"' in page
+    # Search engines are told, and the footer and the front page lead here
+    assert '<loc>https://cars.example/services</loc>' in anon.get('/sitemap.xml').get_data(as_text=True)
+    assert 'Allow: /services\n' in anon.get('/robots.txt').get_data(as_text=True)
+    front = anon.get('/').get_data(as_text=True)
+    assert front.count('href="/services"') == 2 and 'Valuation with forecast</h3><strong>€3.99' in front
+    assert '<a href="/valuation?forecast=1" class="btn btn-primary">Value and forecast</a>' in front
+
+    # A car looked up here is shown, and the cards then lead to its order forms
+    assert anon.post('/lookup', data={'registration': '!', 'after': 'services'}).headers['Location'].endswith('/services')
+    assert anon.post('/lookup', data={'registration': '201D12345', 'after': 'services'}).headers['Location'].endswith('/services')
+    page = anon.get('/services').get_data(as_text=True)
+    assert 'Buy for this car' in page and '201-D-12345' in page and 'name="after"' not in page
+    assert 'Pay €3.99' in anon.get('/valuation?forecast=1').get_data(as_text=True)
+    assert 'name="after" value="services"' in anon.get('/services?other=1').get_data(as_text=True)
+
+    # Someone logged in values a car from its own page
+    page = login(app.test_client(), member).get('/services').get_data(as_text=True)
+    assert 'noindex' in page and page.count('<a href="/cars" class="btn btn-primary">Choose a car</a>') == 2
+    assert '<a href="/check" class="btn btn-primary">Check a car</a>' in page and 'Go to your cars' in page
+    # Gone when reports aren't sold
+    app.config['REPORT_SALES_OPEN'] = False
+    closed = app.test_client()
+    assert closed.get('/services').status_code == 404
+    front = closed.get('/').get_data(as_text=True)
+    assert 'Car reports by reg' not in front and 'href="/services"' not in front
 
 
 def test_a_valuation_for_a_full_garage_and_one_that_fails(app, anon, world):

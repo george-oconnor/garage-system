@@ -37,7 +37,7 @@
                     <a href="{{ url_for('quick.value') }}" class="btn btn-outline-light btn-lg px-4">Value by make and model</a>
                 </div>
                 {% elif plate_lookup %}
-                {% with after = 'valuation', button = 'Value my car' %}
+                {% with button = 'Value my car' %}
                 {% include '_plate_form.html' %}
                 {% endwith %}
                 {% else %}
@@ -82,9 +82,8 @@
 <section class="tmc-section">
     <div class="tmc-plain">
         <h2 class="tmc-h2 mb-2">Or with a forecast, for {{ forecast_euros }}</h2>
-        <p>Today's value, and what the car is expected to be worth in a year at the rate you drive. Useful for
-            deciding whether to sell now or keep it another year. Order it from the car's page once the car is in
-            your garage.</p>
+        <p>Today's value, and what the car is expected to be worth in a year at the distance you drive. Useful for
+            deciding whether to sell now or keep it another year. Choose it when you give the car's mileage.</p>
     </div>
 </section>
 
