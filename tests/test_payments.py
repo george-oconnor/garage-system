@@ -269,7 +269,9 @@ def test_refunded_when_the_report_fails(app, shop, buyer, stripe, api):
     api['answers'] = [Answer(FAILED, 404)]
     r = shop.get(f'/purchases/{purchase.id}/return')
     assert r.headers['Location'].endswith(f'/cars/{buyer.car_id}')
-    assert "couldn&#39;t be fetched, so your €2.99 has been refunded" in shop.get(r.headers['Location']).get_data(as_text=True)
+    page = shop.get(r.headers['Location']).get_data(as_text=True)
+    assert "couldn&#39;t be fetched, so your €2.99 has been refunded." in page
+    assert 'One Auto' not in page and 'No data found' not in page                # the supplier's wording stays with us
     purchase = Purchase.query.one()
     assert (purchase.status, purchase.report_id) == ('refunded', None) and stripe.refunds == ['pi_cs_test_1']
     assert stripe.made('/refunds')[0][3]['Idempotency-Key'] == f'refund-{purchase.id}'

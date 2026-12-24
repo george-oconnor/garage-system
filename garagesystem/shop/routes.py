@@ -39,8 +39,8 @@ def purchase_return(purchase_id):
         # Paid, and the report is being fetched (by Stripe's call, most likely).
         return render_template('shop/waiting.html', title=name, name=name, back=back)
     if purchase.status == 'refunded':
-        flash(f"{name} couldn't be fetched, so your {euro(purchase.amount_cents)} has been refunded. "
-              f"{purchase.error or ''}".strip(), 'danger')
+        # purchase.error is the supplier's own wording, kept for the Admin page.
+        flash(f"{name} couldn't be fetched, so your {euro(purchase.amount_cents)} has been refunded.", 'danger')
     elif purchase.status == 'refund_due':
         flash(f"{name} couldn't be fetched. Your {euro(purchase.amount_cents)} will be refunded.", 'danger')
     else:
