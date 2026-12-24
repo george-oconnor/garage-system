@@ -78,12 +78,50 @@ def _outcome(purchase):
 PLATE = re.compile(r'[A-Z0-9]{3,12}')
 
 
+def check_faq(price_cents):
+    """The questions on the history check's public page. The page shows them
+    and hands the same words to search engines."""
+    price = euro(price_cents)
+    return [
+        ('What does a car history check cover?',
+         'Outstanding finance, whether the car has been written off, its recorded mileage readings, how many owners '
+         'it has had and of what kind, its NCT history and its motor tax history. The data comes from Cartell.'),
+        ('What do I need to check a car?',
+         'The registration, and the mileage shown in the advert. The check is for cars registered in Ireland.'),
+        ('How much does it cost?',
+         f'{price} for one history check, paid by card. There is no subscription. Looking a car up by its reg is free.'),
+        ('Do I need an account?',
+         'Not to look a car up or to pay. You create a free account to read the check, and it is kept there with the car.'),
+        ("What if the check can't be done?",
+         "You pay only once the car has been found. If its history check then can't be fetched, the payment is refunded."),
+        ('How quickly do I get it?',
+         "Straight away. The check is fetched as soon as you have paid and created your account."),
+    ]
+
+
+def _check_public():
+    """What a visitor who hasn't looked a car up is shown: the page search
+    engines list for the history check, with the plate box that starts one."""
+    from garagesystem.cars.lookup import visitor_lookups_open
+    from garagesystem.seo import base_url
+    from garagesystem.users.utils import registration_open, turnstile_enabled
+    price = checks.price_cents()
+    faq = check_faq(price)
+    plate_lookup = registration_open() and visitor_lookups_open()
+    return render_template(
+        'shop/check_public.html', title='Car History Check', price=price, faq=faq, plate_lookup=plate_lookup,
+        home_url=base_url() + url_for('main.index'),
+        faq_ld=[{'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}} for q, a in faq],
+        turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if plate_lookup and turnstile_enabled() else None)
+
+
 @shop.route('/check', methods=['GET', 'POST'])
 @limiter.limit('20 per hour', methods=['POST'])
 def check():
-    """Order one. Someone with no account comes from the front page's
-    lookup, which this browser's session remembers; someone logged in gives
-    the registration here."""
+    """Order one. Someone with no account comes from a plate box's lookup
+    (the front page's, or this page's own), which this browser's session
+    remembers; until then they are shown the public page about the check.
+    Someone logged in gives the registration here."""
     from garagesystem.cars import lookup
     if not checks.open_to(current_user):
         abort(404)
@@ -107,7 +145,7 @@ def check():
     else:
         looked_up = lookup.waiting_car(session)
         if not looked_up:
-            return redirect(front_door())
+            return _check_public() if request.method == 'GET' else redirect(url_for('shop.check'))
         reg, image = lookup.normalise_registration(looked_up['registration']), looked_up.get('image')
     known = lookup.known(reg)
     car = lookup.visitor_teaser(reg)
