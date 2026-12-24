@@ -4,7 +4,7 @@
 {% macro euro(cents) %}€{{ '{:,.2f}'.format(cents / 100) }}{% endmacro %}
 {% macro day(d) %}{{ d.day }} {{ d.strftime('%b %Y') }}{% endmacro %}
 {% macro switch(name, label, on) %}
-<div class="form-check form-switch ad-switch">
+<div class="form-check form-switch adm-switch">
     <input class="form-check-input" type="checkbox" role="switch" id="{{ name }}" name="{{ name }}"{{ ' checked' if on }}>
     <label class="form-check-label" for="{{ name }}">{{ label }}</label>
 </div>
@@ -55,12 +55,12 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="cp-head"><h2>Settings</h2></div>
 
-            <div class="ad-set">
+            <div class="adm-set">
                 <p class="cp-label">Sign-up</p>
                 {{ switch('registration_open', 'Let new people sign up', config['REGISTRATION_OPEN']) }}
             </div>
 
-            <div class="ad-set">
+            <div class="adm-set">
                 <p class="cp-label">Plans</p>
                 {{ switch('tiers_enforced', "Apply each plan's limits", config['TIERS_ENFORCED']) }}
                 {{ switch('memberships_open', 'Anyone can buy a membership', config['MEMBERSHIPS_OPEN']) }}
@@ -70,7 +70,7 @@
                     {%- elif members.state == 'closed' %} Only administrators can buy until the switch is on.
                     {%- elif members.state == 'limits' %} Only administrators can buy until each plan's limits are applied.{% endif %}</p>
                 {{ switch('plan_extras_on', 'Fetch what each plan includes, nightly', config['PLAN_EXTRAS_ON']) }}
-                <div class="ad-fields mb-2">
+                <div class="adm-fields mb-2">
                     <div>
                         <label class="form-label" for="plan_extras_daily_cap">Most that may cost in a day (€)</label>
                         <input class="form-control" type="number" min="0" max="10000" step="0.01" id="plan_extras_daily_cap" name="plan_extras_daily_cap"
@@ -81,9 +81,9 @@
                 <a href="{{ url_for('main.pricing') }}">Pricing page</a>
             </div>
 
-            <div class="ad-set">
+            <div class="adm-set">
                 <p class="cp-label">Registration lookups</p>
-                <div class="ad-fields">
+                <div class="adm-fields">
                     <div>
                         <label class="form-label" for="vehicle_lookup_provider">Provider</label>
                         <select class="form-select" id="vehicle_lookup_provider" name="vehicle_lookup_provider">
@@ -105,7 +105,7 @@
                 </div>
                 <details>
                     <summary>Other providers</summary>
-                    <div class="ad-fields mt-2">
+                    <div class="adm-fields mt-2">
                         <div>
                             <label class="form-label" for="vehicle_lookup_username">RegCheck username</label>
                             <input class="form-control" type="text" id="vehicle_lookup_username" name="vehicle_lookup_username"
@@ -130,7 +130,7 @@
                 </details>
             </div>
 
-            <div class="ad-set">
+            <div class="adm-set">
                 <p class="cp-label">Paid reports</p>
                 {{ switch('car_reports_enabled', 'Reports can be bought', config['CAR_REPORTS_ENABLED']) }}
                 {{ switch('report_sales_open', 'Anyone can buy them by card', config['REPORT_SALES_OPEN']) }}
@@ -141,7 +141,7 @@
                     {%- elif sales.state == 'closed' %} live keys. Only administrators can pay until the switch is on.
                     {%- else %} live, and open to everyone.{% endif %}
                     {%- if sales.state != 'off' and not sales.webhook %} <span class="cp-pill cp-pill-amber">No webhook secret</span>{% endif %}</p>
-                <div class="ad-fields">
+                <div class="adm-fields">
                     <div>
                         <label class="form-label" for="reports_daily_cap">Most the site may spend in a day (€)</label>
                         <input class="form-control" type="number" min="0" max="10000" step="0.01" id="reports_daily_cap" name="reports_daily_cap"
@@ -150,7 +150,7 @@
                 </div>
             </div>
 
-            <div class="ad-set">
+            <div class="adm-set">
                 <p class="cp-label">Email</p>
                 {{ switch('reminder_emails', 'Send the nightly reminder emails', config['REMINDER_EMAILS']) }}
             </div>
@@ -161,7 +161,7 @@
         <div class="cp-card cp-pad">
             <div class="cp-head"><h2>Accounts</h2>{% if counts.accounts > accounts | length %}<span class="cp-src">Newest {{ accounts | length }} of {{ counts.accounts }}</span>{% endif %}</div>
             <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0 ad-table">
+                <table class="table table-sm align-middle mb-0 adm-table">
                     <thead><tr><th>Who</th><th>Joined</th><th class="text-end">Cars</th><th class="text-end">Events</th><th class="text-end">Lookups, 30 days</th><th>Plan</th></tr></thead>
                     <tbody>
                         {% for a in accounts %}
@@ -180,7 +180,7 @@
                                 {% if a.garage_id %}
                                 <form method="POST" action="{{ url_for('main.set_tier', garage_id=a.garage_id) }}">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                    <select class="form-select form-select-sm ad-plan" name="tier" aria-label="Plan for {{ a.user.display_name }}" onchange="this.form.submit()">
+                                    <select class="form-select form-select-sm adm-plan" name="tier" aria-label="Plan for {{ a.user.display_name }}" onchange="this.form.submit()">
                                         {% for t in tiers %}<option value="{{ t.key }}"{{ ' selected' if a.tier == t.key }}>{{ t.name }}</option>{% endfor %}
                                     </select>
                                 </form>
@@ -197,7 +197,7 @@
             <div class="cp-head"><h2>Reports Bought</h2>{% if spend.failed %}<span class="cp-pill cp-pill-red">{{ spend.failed }} failed</span>{% endif %}</div>
             {% if spend.recent %}
             <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0 ad-table">
+                <table class="table table-sm align-middle mb-0 adm-table">
                     <thead><tr><th>When</th><th>Report</th><th>Car</th><th>By</th><th class="text-end">Cost</th></tr></thead>
                     <tbody>
                         {% for r in spend.recent %}
@@ -230,7 +230,7 @@
         <div class="cp-card cp-pad">
             <div class="cp-head"><h2>Sign-up</h2><span class="cp-pill cp-pill-{{ 'green' if signup.open else 'red' }}">{{ 'Open' if signup.open else 'Closed' }}</span></div>
             {% for what, ok in signup.needs %}
-            <div class="cp-row"><p class="mb-0">{{ what }}</p><i class="bi bi-{{ 'check-circle-fill ad-ok' if ok else 'x-circle-fill ad-no' }}"></i></div>
+            <div class="cp-row"><p class="mb-0">{{ what }}</p><i class="bi bi-{{ 'check-circle-fill adm-ok' if ok else 'x-circle-fill adm-no' }}"></i></div>
             {% endfor %}
         </div>
 

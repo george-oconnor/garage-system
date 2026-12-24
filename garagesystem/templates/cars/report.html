@@ -67,7 +67,7 @@
 <div class="cp-card cp-pad">
     <div class="cp-head"><h2>Beside Your History Check</h2>
         <a class="cp-src" href="{{ url_for('cars.view_report', car_id=car.id, report_id=first_opinion.report.id) }}">History check of {{ day_text(first_opinion.report.date_added) }}</a></div>
-    <table class="table table-sm align-middle mb-0 ad-table rp-beside">
+    <table class="table table-sm align-middle mb-0 adm-table rp-beside">
         <thead><tr><th></th><th>This valuation</th><th>History check</th><th>Difference</th></tr></thead>
         <tbody>
             {% for label, mine, theirs in [('To buy from a dealer', value.now.retail_average, first_opinion.retail), ('As a trade-in', value.now.trade_average, first_opinion.trade)] if mine is number and theirs is number %}
