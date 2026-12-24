@@ -218,7 +218,7 @@ def past_life(car, report, worth=None, today=None):
     if isinstance(owners, int):
         usual = guide.get('average_previous_owners')
         numbers.append({'label': 'Owners', 'big': str(owners),
-                        'sub': (f'Average across others like it is {usual + 1:.0f} owners'
+                        'sub': (f'Average across others like it is {usual:.0f} owners'
                                 if isinstance(usual, (int, float)) else '')})
     # The answer also carries `vehicle_parc_qty`, "the number of vehicles of this type in operation
     # in Ireland". Cartell's own report does not print it and nothing says how narrow "this type"

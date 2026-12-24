@@ -1,6 +1,4 @@
-import json
 from datetime import date
-import os
 from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app, abort
 from flask_login import login_required, current_user
 from garagesystem.models import Car, ServiceEvent, Task
@@ -115,39 +113,22 @@ def terms():
 @main.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
-    # Site-wide configuration (the vehicle lookup API keys), not a garage's own.
+    """The Admin page: how the site is doing, and the site-wide settings
+    (not a garage's own). See garagesystem/settings.py."""
     if not current_user.is_admin:
         abort(403)
-    _instance_dir = os.path.join(os.path.dirname(current_app.root_path), 'instance')
-    config_path = os.path.join(current_app.root_path, '..', 'instance', 'config.json')
-    config_path = os.path.abspath(config_path)
-
+    from garagesystem import settings as site
     if request.method == 'POST':
-        # Read existing config so we only overwrite the keys we manage here
-        if os.path.exists(config_path):
-            with open(config_path) as f:
-                cfg = json.load(f)
+        changes, problems = site.from_form(request.form)
+        if problems:
+            for problem in problems:
+                flash(problem, 'danger')
         else:
-            cfg = {}
-
-        provider = request.form.get('vehicle_lookup_provider', 'regcheck')
-        cfg['VEHICLE_LOOKUP_PROVIDER'] = provider
-        cfg['VEHICLE_LOOKUP_USERNAME'] = request.form.get('vehicle_lookup_username', '').strip()
-        cfg['VEHICLEDATAGLOBAL_API_KEY'] = request.form.get('vehicledataglobal_api_key', '').strip()
-        cfg['VEHICLEDATAGLOBAL_ENDPOINT'] = request.form.get('vehicledataglobal_endpoint', '').strip() or 'https://ireland.vehicledataglobal.com/api/datapackage/VehicleData'
-        cfg['VEHICLEDATAGLOBAL_PACKAGE'] = request.form.get('vehicledataglobal_package', 'VehicleAndMotTests').strip()
-
-        with open(config_path, 'w') as f:
-            json.dump(cfg, f, indent=4)
-
-        # Update running app config immediately (takes effect without restart)
-        current_app.config['VEHICLE_LOOKUP_PROVIDER'] = cfg['VEHICLE_LOOKUP_PROVIDER']
-        current_app.config['VEHICLE_LOOKUP_USERNAME'] = cfg['VEHICLE_LOOKUP_USERNAME']
-        current_app.config['VEHICLEDATAGLOBAL_API_KEY'] = cfg['VEHICLEDATAGLOBAL_API_KEY']
-        current_app.config['VEHICLEDATAGLOBAL_ENDPOINT'] = cfg['VEHICLEDATAGLOBAL_ENDPOINT']
-        current_app.config['VEHICLEDATAGLOBAL_PACKAGE'] = cfg['VEHICLEDATAGLOBAL_PACKAGE']
-
-        flash('Settings saved.', 'success')
+            try:
+                site.save(changes)
+                flash('Settings saved.', 'success')
+            except (OSError, ValueError) as exc:
+                current_app.logger.error(f'Settings not saved: {exc}')
+                flash("The settings file couldn't be read, so nothing was changed.", 'danger')
         return redirect(url_for('main.settings'))
-
-    return render_template('settings.html', title='Settings')
+    return render_template('settings.html', title='Admin', **site.overview())

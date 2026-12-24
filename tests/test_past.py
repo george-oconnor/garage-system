@@ -167,7 +167,7 @@ def test_past_life_lays_it_all_out(app, car):
     numbers = {n['label']: (n['big'], n['sub']) for n in life['numbers']}
     # €60,000 in 2007 is €76,900 at 2025 prices, and the car's worth is set against that.
     assert numbers['Price new'] == ('€60,000', "€76,900 in today's money")
-    assert numbers['Owners'] == ('3', 'Average across others like it is 7 owners')
+    assert numbers['Owners'] == ('3', 'Average across others like it is 6 owners')     # Cartell's own figure, 6.07
     assert 'Still on the road' not in numbers                              # a figure we cannot stand over
     assert life['similar'][0]['url'] == ''                                  # only https links are followed
 

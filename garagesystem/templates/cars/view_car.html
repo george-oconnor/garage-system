@@ -266,7 +266,8 @@
                 {% if check and check.tax_annual %}<div><p class="cp-label">Tax a year</p><p class="cp-num">€{{ '{:,.0f}'.format(check.tax_annual) }}</p></div>
                 {% elif tax_estimate %}<div><p class="cp-label">Tax a year</p><p class="cp-num">About €{{ '{:,}'.format(tax_estimate.annual) }}</p></div>{% endif %}
                 {% set premium = (tiles | selectattr('label', 'equalto', 'Insurance') | first).price %}
-                {% if premium %}<div><p class="cp-label">Insurance{{ ' a year' if premium.yearly }}</p><p class="cp-num">€{{ '{:,.0f}'.format(premium.amount) }}</p></div>{% endif %}
+                {% if premium %}<div><p class="cp-label">Insurance{{ ' a year' if premium.yearly }}</p><p class="cp-num">€{{ '{:,.0f}'.format(premium.amount) }}</p></div>
+                {% else %}<div><p class="cp-label">Insurance</p><p class="cp-num cp-blank">Not set</p></div>{% endif %}
             </div>
         </div>
 
