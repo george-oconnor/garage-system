@@ -13,6 +13,7 @@ from tests.factories import make_car, make_event
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts'))
 import backup  # noqa: E402
+import set_secret  # noqa: E402
 
 
 def test_other_hostnames_redirect_to_the_canonical_one(app, client):
@@ -100,3 +101,28 @@ def test_offsite_only_when_fully_configured():
         R2_SECRET_ACCESS_KEY = 's'
     assert backup.offsite_settings(Partial) is None
     assert backup.offsite_settings(Full)['R2_BUCKET'] == 'b'
+
+
+def test_a_secret_is_saved_without_being_shown_and_nothing_else_changes(tmp_path):
+    import json
+    path = tmp_path / 'config.json'
+    path.write_text(json.dumps({'STRIPE_SECRET_KEY': 'sk_test_old', 'SMTP_PASSWORD': 'p', 'REGISTRATION_OPEN': True}))
+    os.chmod(path, 0o600)
+    said = []
+    assert set_secret.main(['stripe_secret_key'], ask=lambda _: ' sk_live_brandnew\n', path=str(path), out=said.append) == 0
+    saved = json.loads(path.read_text())
+    assert saved == {'STRIPE_SECRET_KEY': 'sk_live_brandnew', 'SMTP_PASSWORD': 'p', 'REGISTRATION_OPEN': True}
+    assert oct(os.stat(path).st_mode)[-3:] == '600'
+    assert said == ['STRIPE_SECRET_KEY saved (a live key).'] and 'brandnew' not in said[0]
+
+    # Under the wrong name, empty, or not a setting at all: the file stays as it was.
+    for name, value in (('STRIPE_WEBHOOK_SECRET', 'sk_live_brandnew'), ('STRIPE_SECRET_KEY', ''),
+                        ('STRIPE_SECRET_KEY', 'sk_live_a b'), ('STRIPE_SECRIT', 'x')):
+        said.clear()
+        assert set_secret.main([name], ask=lambda _: value, path=str(path), out=said.append) == 1
+        assert json.loads(path.read_text()) == saved
+        assert len(value) < 4 or value not in said[0]
+
+    said.clear()
+    assert set_secret.main(['SMTP_PASSWORD'], ask=lambda _: 'new-pass', path=str(path), out=said.append) == 0
+    assert said == ['SMTP_PASSWORD saved (8 characters). Restart the site for it to take effect.']
