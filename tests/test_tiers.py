@@ -152,7 +152,7 @@ def test_pricing_page(app, mary, enforced):
         assert text in page, text
     assert 'Your plan' not in page and 'Register Details' not in page
     # Nothing is promised as there before it is built
-    assert page.count('>Soon<') == sum(1 for t in tiers.TIERS.values() for _, built in t.includes if not built) == 7
+    assert page.count('>Soon<') == sum(1 for t in tiers.TIERS.values() for _, built in t.includes if not built) == 6
     assert 'History PDF to hand to a buyer</span>' in page
     assert 'name="robots"' not in page                                   # public, and findable
     assert '/pricing' in anon.get('/sitemap.xml').get_data(as_text=True)

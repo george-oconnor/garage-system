@@ -1,0 +1,10 @@
+{% extends "layout.html" %}
+{% block head %}<meta http-equiv="refresh" content="3">{% endblock head %}
+{% block content %}
+<div class="text-center my-5 py-5">
+    <div class="spinner-border text-primary mb-4" role="status" aria-hidden="true"></div>
+    <h1 class="h3">Fetching {{ name }}</h1>
+    <p class="text-muted">Paid. This page moves on by itself.</p>
+    <a href="{{ back }}">Back to the car</a>
+</div>
+{% endblock content %}

@@ -31,12 +31,13 @@ class Tier:
     lookups: int                # plate lookups when adding a car...
     lookup_days: int | None     # ...in this many days; None = ever
     upload_mb: int
+    report_discount: int        # percent off one-off reports, except the History Check
     includes: tuple             # the lines on the pricing page: (words, whether it is built yet).
                                 # A line stays marked "Soon" there until the site really does it.
 
 
 TIERS = {t.key: t for t in (
-    Tier('free', 'One Car', 0, 0, 1, False, False, 3, None, 200, (
+    Tier('free', 'One Car', 0, 0, 1, False, False, 3, None, 200, 0, (
         ('One car, looked up from its registration', True),
         ('Service history, mileage, fuel and running costs', True),
         ('Your own service schedule', True),
@@ -44,7 +45,7 @@ TIERS = {t.key: t for t in (
         ('Documents and certificates', True),
         ('Whiteboard and parts shelf', True),
     )),
-    Tier('few', 'A Few', 399, 3500, 5, True, False, 10, 30, 2048, (
+    Tier('few', 'A Few', 399, 3500, 5, True, False, 10, 30, 2048, 0, (
         ('Up to five cars', True),
         ('Everything in One Car', True),
         ('History PDF to hand to a buyer', True),
@@ -52,13 +53,13 @@ TIERS = {t.key: t for t in (
         ('NCT and tax dates re-checked twice a year', False),
         ("Each car's value checked once a year", False),
     )),
-    Tier('many', 'Too Many', 799, 6900, None, True, True, 30, 30, 10240, (
+    Tier('many', 'Too Many', 799, 6900, None, True, True, 30, 30, 10240, 20, (
         ('As many cars as you have', True),
         ('Everything in A Few', True),
         ('NCT and tax dates re-checked every three months', False),
         ("Each car's value checked twice a year", False),
         ('Share your garage with other people', False),
-        ('20% off reports, except the History Check', False),
+        ('20% off reports, except the History Check', True),
     )),
 )}
 ORDER = ('free', 'few', 'many')
@@ -94,8 +95,9 @@ def next_up(tier):
 
 
 def can_buy():
-    """Whether a tier can be paid for yet."""
-    return bool(current_app.config.get('STRIPE_SECRET_KEY'))
+    """Whether a tier can be paid for yet. Reports can be (payments.py);
+    memberships are the next thing to build."""
+    return False
 
 
 # ── The limits ──────────────────────────────────────────────

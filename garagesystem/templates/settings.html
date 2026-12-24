@@ -39,6 +39,13 @@
         <span class="cp-big">{{ euro(spend.month) }}</span>
         <span class="cp-sub">{{ euro(spend.today) }} of {{ euro(spend.cap) }} today</span>
     </div>
+    {% if sales.state != 'off' %}
+    <div class="cp-tile">
+        <span class="cp-tile-top"><span class="cp-label">Sales this month</span>{% if sales.owed %}<span class="cp-pill cp-pill-red">{{ sales.owed }} refund{{ 's' if sales.owed != 1 }} to make in Stripe</span>{% else %}<span class="cp-price">{{ euro(sales.ever) }} in all</span>{% endif %}</span>
+        <span class="cp-big">{{ euro(sales.month) }}</span>
+        <span class="cp-sub">{{ sales.count }} report{{ 's' if sales.count != 1 }} sold{% if sales.refunded %} · {{ sales.refunded }} refunded{% endif %}</span>
+    </div>
+    {% endif %}
 </div>
 
 <div class="cp-cols">
@@ -111,6 +118,13 @@
             <div class="ad-set">
                 <p class="cp-label">Paid reports</p>
                 {{ switch('car_reports_enabled', 'Reports can be bought', config['CAR_REPORTS_ENABLED']) }}
+                {{ switch('report_sales_open', 'Anyone can buy them by card', config['REPORT_SALES_OPEN']) }}
+                <p class="cp-meta mb-3">Stripe:
+                    {%- if sales.state == 'off' %} no keys yet, so only administrators can order.
+                    {%- elif sales.state == 'test' %} test keys. Only administrators can pay, with a test card.
+                    {%- elif sales.state == 'closed' %} live keys. Only administrators can pay until the switch is on.
+                    {%- else %} live, and open to everyone.{% endif %}
+                    {%- if sales.state != 'off' and not sales.webhook %} <span class="cp-pill cp-pill-amber">No webhook secret</span>{% endif %}</p>
                 <div class="ad-fields">
                     <div>
                         <label class="form-label" for="reports_daily_cap">Most the site may spend in a day (€)</label>

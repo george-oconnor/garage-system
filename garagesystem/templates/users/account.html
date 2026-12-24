@@ -30,6 +30,28 @@
         </div>
     </div>
 
+    {% if purchases %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><h5 class="mb-0"><i class="bi bi-receipt me-2"></i>Purchases</h5></div>
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <tbody>
+                    {% for row in purchases %}
+                    {% set p = row.purchase %}
+                    <tr>
+                        <td class="text-nowrap text-muted ps-3">{{ p.date_added.strftime('%d %b %Y') }}</td>
+                        <td>{% if p.status == 'delivered' and row.car and p.report_id %}<a href="{{ url_for('cars.view_report', car_id=row.car.id, report_id=p.report_id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}
+                            {% if row.car %}<span class="text-muted">· {{ row.car.registration | format_reg }}</span>{% endif %}</td>
+                        <td class="text-nowrap">{% if p.status != 'delivered' %}<span class="badge text-bg-{{ 'secondary' if p.status == 'refunded' else 'warning' }}">{{ row.status }}</span>{% endif %}</td>
+                        <td class="text-end text-nowrap pe-3">€{{ '%.2f' | format(p.amount_cents / 100) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
     <div class="card shadow-sm mb-4">
         <div class="card-header"><h5 class="mb-0"><i class="bi bi-envelope me-2"></i>Reminder emails</h5></div>
         <div class="card-body">

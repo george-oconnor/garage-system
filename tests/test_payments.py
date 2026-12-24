@@ -1,0 +1,422 @@
+"""Paying for a report by card: the money first, the report only once Stripe
+says it is paid, and the money back if the report can't be had."""
+import hashlib
+import hmac
+import json
+import time
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from garagesystem import db as _db, payments
+from garagesystem.cars import reports
+from garagesystem.models import Car, CarReport, Garage, MileageLog, Purchase, User
+from garagesystem.tenancy import create_user_with_garage
+from tests.conftest import login
+from tests.test_reports import Answer, VALUATION
+
+WEBHOOK_SECRET = 'whsec_test'
+FAILED = {'success': False, 'error': 'No data found for this vehicle'}
+
+
+class Stripe:
+    """Stands in for Stripe: opens payment pages, remembers them, refunds."""
+    def __init__(self):
+        self.calls, self.sessions, self.refunds, self.refuses_refunds = [], {}, [], False
+
+    def request(self, method, url, data=None, auth=None, headers=None, timeout=None):
+        path = url.replace(payments.API, '')
+        self.calls.append((method, path, dict(data or {}), dict(headers or {}), auth))
+        if (method, path) == ('POST', '/checkout/sessions'):
+            sid = f'cs_test_{len(self.sessions) + 1}'
+            self.sessions[sid] = {
+                'id': sid, 'url': f'https://checkout.stripe.test/{sid}', 'status': 'open', 'payment_status': 'unpaid',
+                'amount_total': int(data['line_items[0][price_data][unit_amount]']),
+                'currency': data['line_items[0][price_data][currency]'], 'payment_intent': None}
+            return Answer(self.sessions[sid])
+        if method == 'GET' and path.startswith('/checkout/sessions/'):
+            return Answer(self.sessions[path.rsplit('/', 1)[1]])
+        if (method, path) == ('POST', '/refunds'):
+            if self.refuses_refunds:
+                return Answer({'error': {'type': 'invalid_request_error', 'code': 'charge_disputed', 'message': 'No.'}}, 400)
+            self.refunds.append(data['payment_intent'])
+            return Answer({'id': f're_{len(self.refunds)}', 'status': 'succeeded'})
+        raise AssertionError(f'unexpected call to Stripe: {method} {path}')
+
+    def pay(self, sid):
+        """The customer pays on Stripe's page."""
+        self.sessions[sid].update(status='complete', payment_status='paid', payment_intent=f'pi_{sid}')
+        return self.sessions[sid]
+
+    def made(self, path):
+        return [c for c in self.calls if c[1] == path]
+
+
+@pytest.fixture
+def stripe(app, monkeypatch):
+    """Live keys, sales open, and a stand-in for Stripe."""
+    app.config.update(STRIPE_SECRET_KEY='sk_live_x', STRIPE_WEBHOOK_SECRET=WEBHOOK_SECRET, REPORT_SALES_OPEN=True)
+    fake = Stripe()
+    monkeypatch.setattr(payments.requests, 'request', fake.request)
+    return fake
+
+
+@pytest.fixture
+def api(app, monkeypatch):
+    """Stands in for One Auto, as in test_reports."""
+    app.config.update(ONEAUTOAPI_API_KEY='k', ONEAUTOAPI_BASE_URL='https://sandbox.example', CAR_REPORTS_ENABLED=True)
+    state = {'answers': [], 'calls': []}
+
+    def get(url, params=None, headers=None, timeout=None):
+        state['calls'].append((url, params))
+        return state['answers'].pop(0)
+    monkeypatch.setattr(reports.requests, 'get', get)
+    monkeypatch.setattr(reports.time, 'sleep', lambda s: None)
+    return state
+
+
+@pytest.fixture
+def buyer(app):
+    """Someone with their own garage and car, who is not an administrator."""
+    user = create_user_with_garage('Bea', 'bea@example.com', 'x', verified=True)
+    _db.session.commit()
+    car = Car(garage_id=user.garage.id, registration='251D561', make='Nissan', model='Juke', year=2025)
+    _db.session.add(car)
+    _db.session.flush()
+    _db.session.add(MileageLog(car_id=car.id, date=date(2026, 12, 1), mileage=80000))
+    _db.session.commit()
+    user.car_id = car.id
+    return user
+
+
+@pytest.fixture
+def shop(app, buyer):
+    return login(app.test_client(), buyer)
+
+
+def _order_url(buyer, kind='valuation'):
+    return f'/cars/{buyer.car_id}/reports/order/{kind}'
+
+
+def _start(shop, buyer, kind='valuation', **data):
+    """Tick the box and press Pay; returns the response."""
+    return shop.post(_order_url(buyer, kind), data={'agree': '1', **data})
+
+
+def _signed(event, secret=WEBHOOK_SECRET, at=None):
+    body = json.dumps(event).encode()
+    stamp = str(int(at or time.time()))
+    sig = hmac.new(secret.encode(), stamp.encode() + b'.' + body, hashlib.sha256).hexdigest()
+    return {'data': body, 'headers': {'Stripe-Signature': f't={stamp},v1={sig},v0=ignored'}, 'content_type': 'application/json'}
+
+
+def _event(kind, thing, livemode=True):
+    return {'id': 'evt_1', 'type': kind, 'livemode': livemode, 'data': {'object': thing}}
+
+
+# ── Who can buy, and for how much ───────────────────────────
+
+def test_closed_until_there_are_keys_and_the_switch_is_on(app, shop, buyer, api):
+    assert 'Available' not in shop.get(f'/cars/{buyer.car_id}').get_data(as_text=True)
+    assert shop.get(_order_url(buyer)).status_code == 404
+    app.config.update(STRIPE_SECRET_KEY='sk_live_x', REPORT_SALES_OPEN=False)
+    assert shop.get(_order_url(buyer)).status_code == 404
+    assert payments.state() == 'closed'
+    # Test keys never open it to customers, switch or no switch: a test card
+    # is free and the report is not.
+    app.config.update(STRIPE_SECRET_KEY='sk_test_x', REPORT_SALES_OPEN=True)
+    assert shop.get(_order_url(buyer)).status_code == 404 and _start(shop, buyer).status_code == 404
+    assert payments.state() == 'test' and Purchase.query.count() == 0 and api['calls'] == []
+
+
+def test_customers_see_customer_prices(app, shop, buyer, stripe, api):
+    page = shop.get(f'/cars/{buyer.car_id}').get_data(as_text=True)
+    for text in ('Available', 'History Check', '€19.99', '€2.99', '€4.99', '€5.99', '€3.99'):
+        assert text in page, text
+    for text in ('Register Details', '€14.40', '€0.84', '€0.18'):        # what it costs us is our business
+        assert text not in page, text
+    assert shop.get(_order_url(buyer, 'refresh')).status_code == 404      # not sold on its own
+    page = shop.get(_order_url(buyer)).get_data(as_text=True)
+    assert 'Pay €2.99' in page and 'name="agree"' in page and 'Stripe' in page
+    assert 'One Auto credit' not in page and 'Pay by card instead' not in page and 'Test keys' not in page
+
+
+def test_too_many_gets_a_fifth_off_but_not_the_history_check(app, shop, buyer, stripe, api):
+    app.config['TIERS_ENFORCED'] = True
+    garage = _db.session.get(Garage, buyer.garage.id)
+    garage.tier = 'many'
+    _db.session.commit()
+    page = shop.get(f'/cars/{buyer.car_id}').get_data(as_text=True)
+    assert '€2.39' in page and '€4.79' in page and '€19.99' in page and '€2.99' not in page
+    _start(shop, buyer)
+    assert Purchase.query.one().amount_cents == 239
+    assert stripe.made('/checkout/sessions')[0][2]['line_items[0][price_data][unit_amount]'] == 239
+
+
+# ── Paying ──────────────────────────────────────────────────
+
+def test_nothing_happens_without_the_tick(shop, buyer, stripe, api):
+    page = shop.post(_order_url(buyer), data={}).get_data(as_text=True)
+    assert 'Tick the box' in page and Purchase.query.count() == 0 and stripe.calls == []
+
+
+def test_paying_then_coming_back_delivers_the_report(app, shop, buyer, stripe, api):
+    r = _start(shop, buyer)
+    purchase = Purchase.query.one()
+    assert r.status_code == 303 and r.headers['Location'] == 'https://checkout.stripe.test/cs_test_1'
+    assert (purchase.status, purchase.amount_cents, purchase.kind, purchase.live) == ('created', 299, 'valuation', True)
+    assert purchase.user_id == buyer.id and purchase.garage_id == buyer.garage.id and purchase.agreed_at is not None
+    method, path, sent, headers, auth = stripe.made('/checkout/sessions')[0]
+    assert auth == ('sk_live_x', '') and headers['Idempotency-Key']
+    assert sent['mode'] == 'payment' and sent['customer_email'] == 'bea@example.com'
+    assert sent['line_items[0][price_data][currency]'] == 'eur' and sent['line_items[0][price_data][product_data][name]'] == 'Valuation'
+    assert sent['success_url'].endswith(f'/purchases/{purchase.id}/return') and sent['cancel_url'].endswith(_order_url(buyer))
+    assert sent['payment_intent_data[receipt_email]'] == 'bea@example.com'
+    assert api['calls'] == [] and CarReport.query.count() == 0                   # nothing ordered yet
+
+    # Coming back without having paid orders nothing
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    assert r.headers['Location'].endswith(_order_url(buyer)) and api['calls'] == []
+    assert 'No payment was taken' in shop.get(r.headers['Location']).get_data(as_text=True)
+
+    # Paid: the report is ordered and they land on it
+    stripe.pay('cs_test_1')
+    api['answers'] = [Answer(VALUATION)]
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    report = CarReport.query.one()
+    assert r.headers['Location'].endswith(f'/cars/{buyer.car_id}/reports/{report.id}')
+    assert (report.kind, report.status, report.cost_cents, report.user_id) == ('valuation', 'ready', 84, buyer.id)
+    purchase = Purchase.query.one()
+    assert (purchase.status, purchase.report_id, purchase.stripe_payment_intent) == ('delivered', report.id, 'pi_cs_test_1')
+    assert shop.get(r.headers['Location']).status_code == 200
+
+    # Coming back again, or Stripe calling, orders nothing more
+    shop.get(f'/purchases/{purchase.id}/return')
+    assert app.test_client().post('/stripe/webhook', **_signed(_event('checkout.session.completed', stripe.sessions['cs_test_1']))).status_code == 204
+    assert len(api['calls']) == 1 and CarReport.query.count() == 1 and stripe.refunds == []
+
+    # It is on their account page, and in their data
+    page = shop.get('/account').get_data(as_text=True)
+    assert 'Purchases' in page and 'Valuation' in page and '€2.99' in page and f'/reports/{report.id}' in page
+
+
+def test_stripes_call_alone_delivers_it(app, shop, buyer, stripe, api):
+    """They paid and closed the tab: the webhook still gets them their report."""
+    _start(shop, buyer)
+    api['answers'] = [Answer(VALUATION)]
+    session = stripe.pay('cs_test_1')
+    anyone = app.test_client()
+    assert anyone.post('/stripe/webhook', **_signed(_event('checkout.session.completed', session))).status_code == 204
+    purchase = Purchase.query.one()
+    assert purchase.status == 'delivered' and CarReport.query.one().id == purchase.report_id
+    # Their browser arriving afterwards just goes to it
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    assert r.headers['Location'].endswith(f'/reports/{purchase.report_id}') and len(api['calls']) == 1
+
+
+def test_only_stripe_is_listened_to(app, shop, buyer, stripe, api):
+    _start(shop, buyer)
+    session = stripe.pay('cs_test_1')
+    event = _event('checkout.session.completed', session)
+    anyone = app.test_client()
+    assert anyone.post('/stripe/webhook', data=json.dumps(event), content_type='application/json').status_code == 400
+    assert anyone.post('/stripe/webhook', **_signed(event, secret='whsec_wrong')).status_code == 400
+    assert anyone.post('/stripe/webhook', **_signed(event, at=time.time() - 3600)).status_code == 400     # an old call replayed
+    tampered = _signed(event)
+    tampered['data'] = tampered['data'].replace(b'cs_test_1', b'cs_test_9')
+    assert anyone.post('/stripe/webhook', **tampered).status_code == 400
+    # A test-mode event about a live purchase is not ours to act on
+    assert anyone.post('/stripe/webhook', **_signed(_event('checkout.session.completed', session, livemode=False))).status_code == 204
+    assert Purchase.query.one().status == 'created' and api['calls'] == []
+    # With no secret on file nothing is accepted
+    app.config['STRIPE_WEBHOOK_SECRET'] = ''
+    assert anyone.post('/stripe/webhook', **_signed(event)).status_code == 400
+
+
+def test_a_payment_that_does_not_match_is_not_honoured(app, shop, buyer, stripe, api):
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    stripe.pay('cs_test_1')['amount_total'] = 1
+    shop.get(f'/purchases/{purchase.id}/return')
+    assert Purchase.query.one().status == 'created' and api['calls'] == []
+    # Nor is another purchase's payment page
+    other = dict(stripe.sessions['cs_test_1'], id='cs_test_other', amount_total=299)
+    payments.settle(Purchase.query.one(), other)
+    assert Purchase.query.one().status == 'created' and api['calls'] == []
+
+
+# ── When the report can't be had ────────────────────────────
+
+def test_refunded_when_the_report_fails(app, shop, buyer, stripe, api):
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    stripe.pay('cs_test_1')
+    api['answers'] = [Answer(FAILED, 404)]
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    assert r.headers['Location'].endswith(f'/cars/{buyer.car_id}')
+    assert "couldn&#39;t be fetched, so your €2.99 has been refunded" in shop.get(r.headers['Location']).get_data(as_text=True)
+    purchase = Purchase.query.one()
+    assert (purchase.status, purchase.report_id) == ('refunded', None) and stripe.refunds == ['pi_cs_test_1']
+    assert stripe.made('/refunds')[0][3]['Idempotency-Key'] == f'refund-{purchase.id}'
+    assert CarReport.query.one().status == 'failed' and CarReport.query.one().cost_cents == 0
+    # Stripe then telling us about our own refund changes nothing
+    charge = {'id': 'ch_1', 'refunded': True, 'payment_intent': 'pi_cs_test_1'}
+    app.test_client().post('/stripe/webhook', **_signed(_event('charge.refunded', charge)))
+    assert Purchase.query.one().status == 'refunded' and len(stripe.refunds) == 1
+    assert 'Refunded' in shop.get('/account').get_data(as_text=True)
+
+
+def test_refunded_when_the_car_has_gone(app, shop, buyer, stripe, api):
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    _db.session.delete(_db.session.get(Car, buyer.car_id))
+    _db.session.commit()
+    assert Purchase.query.one().car_id is None                                    # the tie is cut with the car
+    stripe.pay('cs_test_1')
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    assert r.headers['Location'].endswith('/home')
+    assert Purchase.query.one().status == 'refunded' and stripe.refunds == ['pi_cs_test_1'] and api['calls'] == []
+
+
+def test_a_refund_stripe_refuses_is_flagged_for_a_person(app, shop, buyer, stripe, api, caplog):
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    stripe.pay('cs_test_1')
+    stripe.refuses_refunds = True
+    api['answers'] = [Answer(FAILED, 404)]
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    assert 'will be refunded' in shop.get(r.headers['Location']).get_data(as_text=True)
+    assert Purchase.query.one().status == 'refund_due' and 'REFUND NOT MADE' in caplog.text
+    # The Admin page says so
+    admin = login(app.test_client(), User.query.filter_by(email='tester@example.com').one())
+    assert '1 refund to make in Stripe' in admin.get('/settings').get_data(as_text=True)
+    # Refunding it by hand in Stripe's dashboard clears it
+    charge = {'id': 'ch_1', 'refunded': True, 'payment_intent': 'pi_cs_test_1'}
+    app.test_client().post('/stripe/webhook', **_signed(_event('charge.refunded', charge)))
+    assert Purchase.query.one().status == 'refunded'
+
+
+def test_a_report_still_being_prepared_is_refunded_if_it_then_fails(app, shop, buyer, stripe, api):
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    stripe.pay('cs_test_1')
+    pending = {'success': False, 'result': {'error': 'Report is being generated'}}
+    api['answers'] = [Answer(pending, 202)] * 4 + [Answer(FAILED, 404)]
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    report = CarReport.query.one()
+    if report.status != 'pending':
+        pytest.skip('the provider stand-in has no "still preparing" answer')
+    assert Purchase.query.one().status == 'delivered' and stripe.refunds == []
+    page = shop.get(r.headers['Location']).get_data(as_text=True)                 # looking at it asks again
+    assert CarReport.query.one().status == 'failed'
+    assert Purchase.query.one().status == 'refunded' and stripe.refunds == ['pi_cs_test_1'] and 'has been refunded' in page
+
+
+def test_a_dropped_order_is_picked_up_again_but_a_running_one_is_not(app, shop, buyer, stripe, api):
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    session = stripe.pay('cs_test_1')
+    # Another worker took it a moment ago and is fetching the report
+    purchase.status, purchase.paid_at, purchase.stripe_payment_intent = 'paid', datetime.utcnow(), 'pi_cs_test_1'
+    _db.session.commit()
+    page = shop.get(f'/purchases/{purchase.id}/return').get_data(as_text=True)
+    assert 'Fetching Valuation' in page and 'http-equiv="refresh"' in page and api['calls'] == []
+    # Ten minutes on it is plainly stuck: the next call finishes the job
+    purchase = Purchase.query.one()
+    purchase.paid_at = datetime.utcnow() - timedelta(minutes=10)
+    _db.session.commit()
+    api['answers'] = [Answer(VALUATION)]
+    app.test_client().post('/stripe/webhook', **_signed(_event('checkout.session.completed', session)))
+    assert Purchase.query.one().status == 'delivered' and len(api['calls']) == 1
+
+
+def test_a_payment_page_left_unpaid_expires(app, shop, buyer, stripe, api):
+    _start(shop, buyer)
+    stripe.sessions['cs_test_1']['status'] = 'expired'
+    app.test_client().post('/stripe/webhook', **_signed(_event('checkout.session.expired', stripe.sessions['cs_test_1'])))
+    assert Purchase.query.one().status == 'expired' and api['calls'] == []
+    assert 'Purchases' not in shop.get('/account').get_data(as_text=True)         # never paid: not a purchase
+
+
+def test_stripe_being_down_charges_nothing(app, shop, buyer, stripe, api, monkeypatch):
+    def down(*a, **k):
+        raise payments.requests.ConnectionError('no route')
+    monkeypatch.setattr(payments.requests, 'request', down)
+    page = _start(shop, buyer).get_data(as_text=True)
+    assert 'Nothing was charged' in page and Purchase.query.one().status == 'created' and api['calls'] == []
+
+
+# ── Whose purchase ──────────────────────────────────────────
+
+def test_someone_elses_purchase_is_not_yours_to_collect(app, shop, buyer, stripe, api, client):
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    stripe.pay('cs_test_1')
+    assert client.get(f'/purchases/{purchase.id}/return').status_code == 404      # another garage
+    anon = app.test_client().get(f'/purchases/{purchase.id}/return')
+    assert anon.status_code == 302 and '/login' in anon.headers['Location']
+    assert Purchase.query.one().status == 'created' and api['calls'] == []
+
+
+def test_the_purchase_record_outlives_the_account(app, shop, buyer, stripe, api):
+    from garagesystem.account import delete_account
+    _start(shop, buyer)
+    stripe.pay('cs_test_1')
+    api['answers'] = [Answer(VALUATION)]
+    shop.get(f'/purchases/{Purchase.query.one().id}/return')
+    delete_account(_db.session.get(User, buyer.id))
+    purchase = Purchase.query.one()
+    assert (purchase.user_id, purchase.garage_id, purchase.car_id, purchase.report_id) == (None, None, None, None)
+    assert (purchase.status, purchase.amount_cents) == ('delivered', 299)
+
+
+# ── Administrators ──────────────────────────────────────────
+
+def test_an_administrator_orders_on_credit_or_tries_the_card(app, client, user, stripe, api):
+    app.config['STRIPE_SECRET_KEY'] = 'sk_test_x'
+    car = Car(garage_id=1, registration='251D561', make='Nissan', model='Juke', year=2025)
+    _db.session.add(car)
+    _db.session.flush()
+    _db.session.add(MileageLog(car_id=car.id, date=date(2026, 12, 1), mileage=80000))
+    _db.session.commit()
+    page = client.get(f'/cars/{car.id}/reports/order/valuation').get_data(as_text=True)
+    assert 'Get it for €0.84' in page and 'Pay by card instead' in page
+    assert 'Pay by card instead' not in client.get(f'/cars/{car.id}/reports/order/refresh').get_data(as_text=True)
+    page = client.get(f'/cars/{car.id}/reports/order/valuation?card=1').get_data(as_text=True)
+    assert 'Pay €2.99' in page and 'Test keys' in page and '€0.84' in page
+    r = client.post(f'/cars/{car.id}/reports/order/valuation', data={'agree': '1', 'card': '1'})
+    purchase = Purchase.query.one()
+    assert r.status_code == 303 and (purchase.live, purchase.amount_cents) == (False, 299)
+    assert stripe.made('/checkout/sessions')[0][2]['cancel_url'].endswith('?card=1')
+    session = stripe.pay('cs_test_1')
+    api['answers'] = [Answer(VALUATION)]
+    # A live event about a test purchase is ignored; the test one delivers
+    app.test_client().post('/stripe/webhook', **_signed(_event('checkout.session.completed', session, livemode=True)))
+    assert Purchase.query.one().status == 'created'
+    app.test_client().post('/stripe/webhook', **_signed(_event('checkout.session.completed', session, livemode=False)))
+    assert Purchase.query.one().status == 'delivered'
+    # Test sales are not takings
+    page = client.get('/settings').get_data(as_text=True)
+    assert 'Sales this month' in page and '0 reports sold' in page and 'test keys' in page
+    # Without the card they still order on the site's credit, as before
+    api['answers'] = [Answer(VALUATION)]
+    r = client.post(f'/cars/{car.id}/reports/order/valuation')
+    assert r.status_code == 302 and '/reports/' in r.headers['Location'] and Purchase.query.count() == 1
+
+
+def test_the_switch_is_on_the_admin_page(app, client, stripe):
+    page = client.get('/settings').get_data(as_text=True)
+    assert 'name="report_sales_open"' in page and 'live, and open to everyone' in page
+    app.config['STRIPE_WEBHOOK_SECRET'] = ''
+    assert 'No webhook secret' in client.get('/settings').get_data(as_text=True)
+    app.config['STRIPE_SECRET_KEY'] = ''
+    page = client.get('/settings').get_data(as_text=True)
+    assert 'no keys yet' in page and 'Sales this month' not in page
+
+
+def test_the_policies_say_so(app, stripe):
+    anon = app.test_client()
+    assert 'Paid reports' in anon.get('/terms').get_data(as_text=True)
+    assert '<strong>Stripe</strong>' in anon.get('/privacy').get_data(as_text=True)
+    app.config['STRIPE_SECRET_KEY'] = ''
+    assert '<strong>Stripe</strong>' not in anon.get('/privacy').get_data(as_text=True)

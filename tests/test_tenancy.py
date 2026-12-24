@@ -11,7 +11,7 @@ import pytest
 from garagesystem import db as _db
 from garagesystem.models import (
     Car, CarReport, EventLineItem, FuelLog, MaintenanceSchedule, MileageLog, ServiceEvent,
-    StockItem, Task, TaskPart, User,
+    Purchase, StockItem, Task, TaskPart, User,
 )
 from garagesystem.tenancy import create_user_with_garage
 from tests.conftest import login
@@ -33,13 +33,16 @@ def _fill_garage(garage_id, registration):
     fuel = FuelLog(car_id=car.id, date=TODAY, mileage=50000, litres=40, total_cost=70)
     task = Task(garage_id=garage_id, title=f'Secret card {garage_id}', car_id=car.id, status='todo')
     report = CarReport(car_id=car.id, kind='schedule', status='ready', raw_response='{"result": {}}')
-    _db.session.add_all([line, schedule, mileage, fuel, task, report])
+    purchase = Purchase(garage_id=garage_id, car_id=car.id, kind='schedule', amount_cents=499, status='created',
+                        stripe_session_id=f'cs_test_{garage_id}')
+    _db.session.add_all([line, schedule, mileage, fuel, task, report, purchase])
     _db.session.flush()
     part = TaskPart(task_id=task.id, description='Belt', quantity=1)
     _db.session.add(part)
     _db.session.commit()
     return {'car': car.id, 'event': event.id, 'stock': stock.id, 'line': line.id, 'schedule': schedule.id,
-            'mileage': mileage.id, 'fuel': fuel.id, 'task': task.id, 'part': part.id, 'report': report.id}
+            'mileage': mileage.id, 'fuel': fuel.id, 'task': task.id, 'part': part.id, 'report': report.id,
+            'purchase': purchase.id}
 
 
 @pytest.fixture
@@ -70,7 +73,7 @@ def _snapshot():
 # Which row a URL argument names, per route, when "item_id" is ambiguous.
 ITEM_ID_KIND = {'shelf.': 'stock', 'upkeep.': 'schedule', 'events.': 'line'}
 ARG_KIND = {'car_id': 'car', 'event_id': 'event', 'task_id': 'task', 'part_id': 'part',
-            'log_id': 'mileage', 'fuel_id': 'fuel', 'report_id': 'report'}
+            'log_id': 'mileage', 'fuel_id': 'fuel', 'report_id': 'report', 'purchase_id': 'purchase'}
 
 
 def _kind(rule, arg):

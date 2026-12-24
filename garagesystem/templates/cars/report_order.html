@@ -22,13 +22,30 @@
         <a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Back to the car</a>
         {% else %}
         <p class="cp-label mt-4">Price</p>
-        <p class="cp-price">€{{ '%.2f'|format(kind.cost_cents / 100) }}</p>
+        <p class="cp-price">€{{ '%.2f'|format(price / 100) }}</p>
+        {% if by_card %}
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if current_user.is_admin %}<input type="hidden" name="card" value="1">{% endif %}
+            <div class="form-check my-4">
+                <input class="form-check-input" type="checkbox" id="agree" name="agree" value="1" required>
+                <label class="form-check-label" for="agree">Deliver it straight away. I understand it can't be cancelled once it's delivered.</label>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" class="cp-do"><i class="bi bi-lock-fill me-1"></i>Pay €{{ '%.2f'|format(price / 100) }}</button>
+                <a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Cancel</a>
+            </div>
+            <p class="cp-meta mt-3 mb-0">Card payment by Stripe. Refunded automatically if the report can't be fetched.{% if test_card %} <strong>Test keys: use a Stripe test card. The report itself is real and costs the site €{{ '%.2f'|format(kind.cost_cents / 100) }}.</strong>{% endif %}</p>
+        </form>
+        {% else %}
         <p class="cp-meta mb-4">Taken from the site's One Auto credit as soon as you press the button.</p>
         <form method="POST" class="d-flex flex-wrap gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="cp-do">Get it for €{{ '%.2f'|format(kind.cost_cents / 100) }}</button>
+            <button type="submit" class="cp-do">Get it for €{{ '%.2f'|format(price / 100) }}</button>
+            {% if try_card %}<a class="cp-quiet" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key, card=1) }}">Pay by card instead</a>{% endif %}
             <a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Cancel</a>
         </form>
+        {% endif %}
         {% endif %}
     </div>
 </div>

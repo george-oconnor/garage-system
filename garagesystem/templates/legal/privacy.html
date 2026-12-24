@@ -27,6 +27,8 @@ who is the data controller. For anything about your data, email
         registration, when, and the vehicle details that came back. If you look a car up on
         the front page before you have an account, we also keep a scrambled form of your IP address
         with that record for a few days, to limit how many lookups one visitor can make.</li>
+    <li><strong>Purchases:</strong> if you buy a report, we record what you bought, for which car, what
+        you paid and when. We never see or store your card details.</li>
     <li><strong>Technical records:</strong> your IP address and browser details appear in our server logs
         and are used to limit repeated login and sign-up attempts.</li>
 </ul>
@@ -55,6 +57,8 @@ can work:</p>
     {% if legal.hosting %}<li><strong>{{ legal.hosting }}</strong> hosts the server the site and its database run on.</li>{% endif %}
     <li><strong>{{ legal.lookup_provider }}</strong> receives a registration number when you use the
         automatic lookup. It isn't told who you are.</li>
+    {% if legal.payments %}<li><strong>Stripe</strong> takes card payments. When you buy a report it receives your email
+        address, what you are buying and the card details you give it, and it sends your receipt.</li>{% endif %}
     <li><strong>{{ legal.email_provider }}</strong> delivers our emails, so it sees your email address
         and the message.</li>
     {% if legal.sentry %}<li><strong>Sentry</strong> receives error reports when something breaks. A report can
@@ -80,6 +84,8 @@ offer under EU data protection law, such as adequacy decisions or standard contr
     <li>An account whose email address is never confirmed: removed after about {{ legal.unverified_days }} days.</li>
     <li>Registration lookup records: {{ legal.lookup_days }} days, so the same registration isn't paid
         for twice. When you delete your account the record is kept for that time but no longer linked to you.</li>
+    <li>Records of purchases: six years, as tax law requires. When you delete your account they are kept
+        for that time but no longer linked to you.</li>
     <li>Backups: deleted data can remain in our backups until they are replaced by newer ones.</li>
     <li>Server logs and error reports: kept for a limited time for security and fault-finding.</li>
 </ul>

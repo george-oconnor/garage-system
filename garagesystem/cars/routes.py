@@ -1,11 +1,11 @@
-from flask import Blueprint, render_template, redirect, url_for, flash, session, abort, request
+from flask import Blueprint, current_app, render_template, redirect, url_for, flash, session, abort, request
 from flask_login import login_required, current_user
 from datetime import datetime, date
 
-from garagesystem import db, tiers, uploads
+from garagesystem import db, limiter, payments, tiers, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
 from garagesystem.cars import cartell, certs, past, plan, reports
-from garagesystem.tenancy import cars_query, garage_id, get_car_or_404, get_mileage_log_or_404
+from garagesystem.tenancy import cars_query, current_garage, garage_id, get_car_or_404, get_mileage_log_or_404
 from garagesystem.cars.facts import car_facts
 from garagesystem.cars.tax import motor_tax_estimate, RATES_AS_OF
 from garagesystem.cars.status import status_tiles, tidy_caps
@@ -278,8 +278,8 @@ def view_car(car_id):
         build=build if build is not None and build.status == 'ready' else None,
         built=reports.build_facts(build) if build is not None and build.status == 'ready' else None,
         since_bought=since_bought if since_bought and since_bought > 0 else None,
-        report_kinds=reports.KINDS.values() if reports.can_order(current_user) else (),
-        report_offers=[reports.offer(car, k) for k in reports.KINDS.values()] if reports.can_order(current_user) else (),
+        report_kinds=reports.on_offer(current_user),
+        report_offers=[reports.offer(car, k) for k in reports.on_offer(current_user)],
         report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
         reports_pending=[r for r in car.reports if r.status == 'pending'],
         register_as_of=(reports.latest(car, 'refresh').date_added if reports.latest(car, 'refresh') else car.date_added),
@@ -415,15 +415,35 @@ def _report_or_404(car, report_id):
 
 @cars.route('/cars/<int:car_id>/reports/order/<kind>', methods=['GET', 'POST'])
 @login_required
+@limiter.limit('30 per hour', methods=['POST'])
 def order_report(car_id, kind):
     """A page saying what the report is and what it costs; the button on it
-    is what spends the money."""
+    is what spends the money. A customer's button goes to Stripe to pay, and
+    the report is ordered when they come back paid (shop.purchase_return).
+    An administrator's orders it there and then on the site's own credit,
+    or with ?card=1 pays like a customer, to try the checkout."""
     car = get_car_or_404(car_id)
     kind = reports.KINDS.get(kind)
-    if kind is None or not reports.can_order(current_user):
+    if kind is None or kind not in reports.on_offer(current_user):
         abort(404)
+    card_price = reports.customer_price(kind, current_garage()) if payments.open_to(current_user) else None
+    by_card = card_price is not None and (not current_user.is_admin or request.values.get('card') == '1')
     problem = reports.missing_for(car, kind)
-    if request.method == 'POST' and not problem:
+    if request.method == 'POST' and not problem and by_card:
+        if not request.form.get('agree'):
+            flash('Tick the box to have it delivered straight away.', 'warning')
+        else:
+            purchase = payments.begin(car, kind, current_user, current_garage(), card_price)
+            try:
+                return redirect(payments.checkout(
+                    purchase, kind, car, current_user,
+                    return_url=url_for('shop.purchase_return', purchase_id=purchase.id, _external=True),
+                    cancel_url=url_for('cars.order_report', car_id=car.id, kind=kind.key, _external=True,
+                                       card=1 if current_user.is_admin else None)), code=303)
+            except payments.PaymentError as e:
+                current_app.logger.error(f'purchase {purchase.id}: {e}')
+                flash("Card payment isn't working just now. Nothing was charged.", 'danger')
+    elif request.method == 'POST' and not problem:
         annual_km = compute_car_insights(car).get('annual_mileage')
         report, error = reports.order(car, kind, current_user, annual_km=annual_km)
         if report is None:
@@ -436,8 +456,9 @@ def order_report(car_id, kind):
             flash('Car details refreshed from the register.', 'success')
         return redirect(url_for('cars.view_report', car_id=car.id, report_id=report.id))
     return render_template('cars/report_order.html', title=kind.name, car=car, kind=kind, problem=problem,
-                           offer=reports.offer(car, kind),
-                           previous=reports.latest(car, kind.key))
+                           offer=reports.offer(car, kind), previous=reports.latest(car, kind.key),
+                           by_card=by_card, price=card_price if by_card else kind.cost_cents,
+                           try_card=card_price is not None and not by_card, test_card=payments.test_mode())
 
 
 @cars.route('/cars/<int:car_id>/reports/<int:report_id>')
@@ -448,8 +469,12 @@ def view_report(car_id, report_id):
     kind = reports.KINDS.get(report.kind)
     if kind is None:
         abort(404)
-    if report.status == 'pending' and reports.can_order(current_user):
+    if report.status == 'pending' and reports.configured():
         reports.check_again(report)
+        if report.status == 'failed':
+            bought = payments.report_failed(report)
+            if bought is not None and bought.status == 'refunded':
+                flash(f"This report couldn't be prepared, so the €{bought.amount_cents / 100:.2f} paid for it has been refunded.", 'danger')
     is_check = report.kind == 'history_check' and report.status == 'ready'
     if is_check:
         cartell.ensure_page(report)

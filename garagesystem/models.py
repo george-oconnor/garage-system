@@ -244,6 +244,32 @@ class Car(db.Model):
         return self.current_mileage
 
 
+class Purchase(db.Model):
+    """One card payment for a report on a car (garagesystem/payments.py). The
+    money is taken first; the report is ordered once Stripe confirms, and the
+    payment is refunded if the report cannot be had. Kept when the car, the
+    person or the garage goes: it is a record of money changing hands."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id', ondelete='SET NULL'), nullable=True, index=True)
+    car_id = db.Column(db.Integer, db.ForeignKey('car.id', ondelete='SET NULL'), nullable=True)
+    report_id = db.Column(db.Integer, db.ForeignKey('car_report.id', ondelete='SET NULL'), nullable=True, index=True)
+    kind = db.Column(db.String(30), nullable=False)                 # a key of reports.KINDS
+    amount_cents = db.Column(db.Integer, nullable=False)            # what the customer pays
+    currency = db.Column(db.String(3), nullable=False, default='eur')
+    # 'created' (sent to pay), 'paid' (taken, report being fetched), 'delivered',
+    # 'refunded', 'refund_due' (a refund failed and is owed), 'expired' (never paid)
+    status = db.Column(db.String(12), nullable=False, default='created', index=True)
+    live = db.Column(db.Boolean, nullable=False, default=False)     # False: paid with Stripe's test keys
+    stripe_session_id = db.Column(db.String(255), nullable=True, unique=True)
+    stripe_payment_intent = db.Column(db.String(255), nullable=True, index=True)
+    error = db.Column(db.String(300), nullable=True)                # why it was refunded
+    agreed_at = db.Column(db.DateTime, nullable=True)               # when they asked for delivery at once
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+    paid_at = db.Column(db.DateTime, nullable=True)
+    done_at = db.Column(db.DateTime, nullable=True)                 # delivered or refunded
+
+
 class CarReport(db.Model):
     """One paid report bought for a car from the data provider: a valuation,
     the manufacturer's service schedule, a history check and so on (the kinds
@@ -623,3 +649,23 @@ class ReminderSent(db.Model):
 
     def __repr__(self):
         return f'ReminderSent(user={self.user_id}, {self.source_key}, {self.stage})'
+
+
+# ── Purchases outlive what they point at ────────────────────
+# SQLite reuses ids, so a purchase left pointing at a deleted car could come
+# to point at a stranger's. Cut the tie as the row goes.
+
+def _cut_purchases(model, column, also=()):
+    from sqlalchemy import event
+
+    @event.listens_for(model, 'before_delete')
+    def _cut(mapper, connection, row):
+        table = Purchase.__table__
+        connection.execute(table.update().where(table.c[column] == row.id)
+                           .values({name: None for name in (column,) + also}))
+
+
+_cut_purchases(Car, 'car_id', also=('report_id',))
+_cut_purchases(CarReport, 'report_id')
+_cut_purchases(Garage, 'garage_id')
+_cut_purchases(User, 'user_id')
