@@ -23,11 +23,15 @@ class Stripe:
     """Stands in for Stripe: opens payment pages, remembers them, refunds."""
     def __init__(self):
         self.calls, self.sessions, self.refunds, self.refuses_refunds = [], {}, [], False
+        self.knows_managed_payments = True
 
     def request(self, method, url, data=None, auth=None, headers=None, timeout=None):
         path = url.replace(payments.API, '')
         self.calls.append((method, path, dict(data or {}), dict(headers or {}), auth))
         if (method, path) == ('POST', '/checkout/sessions'):
+            if 'managed_payments[enabled]' in data and not self.knows_managed_payments:
+                return Answer({'error': {'type': 'invalid_request_error', 'code': 'parameter_unknown',
+                                         'param': 'managed_payments', 'message': 'Received unknown parameter'}}, 400)
             sid = f'cs_test_{len(self.sessions) + 1}'
             self.sessions[sid] = {
                 'id': sid, 'url': f'https://checkout.stripe.test/{sid}', 'status': 'open', 'payment_status': 'unpaid',
@@ -172,6 +176,7 @@ def test_paying_then_coming_back_delivers_the_report(app, shop, buyer, stripe, a
     assert sent['line_items[0][price_data][currency]'] == 'eur' and sent['line_items[0][price_data][product_data][name]'] == 'Valuation'
     assert sent['success_url'].endswith(f'/purchases/{purchase.id}/return') and sent['cancel_url'].endswith(_order_url(buyer))
     assert sent['payment_intent_data[receipt_email]'] == 'bea@example.com'
+    assert sent['managed_payments[enabled]'] == 'false'                          # this site is the seller, not Stripe
     assert api['calls'] == [] and CarReport.query.count() == 0                   # nothing ordered yet
 
     # Coming back without having paid orders nothing
@@ -243,6 +248,16 @@ def test_a_payment_that_does_not_match_is_not_honoured(app, shop, buyer, stripe,
     other = dict(stripe.sessions['cs_test_1'], id='cs_test_other', amount_total=299)
     payments.settle(Purchase.query.one(), other)
     assert Purchase.query.one().status == 'created' and api['calls'] == []
+
+
+def test_an_account_without_managed_payments_still_gets_a_payment_page(shop, buyer, stripe, api):
+    stripe.knows_managed_payments = False
+    r = _start(shop, buyer)
+    assert r.status_code == 303 and r.headers['Location'] == 'https://checkout.stripe.test/cs_test_1'
+    first, second = stripe.made('/checkout/sessions')
+    assert 'managed_payments[enabled]' in first[2] and 'managed_payments[enabled]' not in second[2]
+    assert first[3]['Idempotency-Key'] != second[3]['Idempotency-Key']
+    assert Purchase.query.one().stripe_session_id == 'cs_test_1'
 
 
 # ── When the report can't be had ────────────────────────────

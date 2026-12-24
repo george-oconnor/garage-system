@@ -41,7 +41,9 @@ WEBHOOK_TOLERANCE = 300
 
 
 class PaymentError(Exception):
-    """Stripe refused or could not be reached. The message is for the log."""
+    """Stripe refused or could not be reached. The message is for the log;
+    param is the request parameter Stripe objected to, if it named one."""
+    param = None
 
 
 # ── Whether cards can be taken ──────────────────────────────
@@ -88,8 +90,10 @@ def _stripe(method, path, data=None, idempotency_key=None):
         raise PaymentError(f'Stripe could not be reached: {type(e).__name__}')
     if response.status_code >= 400 or not isinstance(answer, dict):
         error = answer.get('error', {}) if isinstance(answer, dict) else {}
-        raise PaymentError(f"Stripe said no ({response.status_code}): {error.get('code') or error.get('type')}: "
-                           f"{str(error.get('message') or '')[:200]}")
+        refusal = PaymentError(f"Stripe said no ({response.status_code}): {error.get('code') or error.get('type')}: "
+                               f"{str(error.get('message') or '')[:300]}")
+        refusal.param = error.get('param')
+        raise refusal
     return answer
 
 
@@ -123,7 +127,18 @@ def checkout(purchase, kind, car, user, return_url, cancel_url):
         'custom_text[submit][message]': "Your report is delivered as soon as you pay, so it can't be cancelled afterwards. "
                                         "If we can't fetch it, you are refunded automatically.",
     }
-    session = _stripe('POST', '/checkout/sessions', data, idempotency_key=f'purchase-{purchase.id}-{purchase.live}')
+    # An ordinary payment, with this site as the seller. A Stripe account can
+    # have "Managed Payments" on by default, where Stripe becomes the seller,
+    # adds VAT and takes a further 3.5%: not what these prices were set for,
+    # and it refuses the receipt and the note above. An account that has never
+    # heard of the setting refuses the parameter instead, so then go without.
+    key = f'purchase-{purchase.id}-{purchase.live}'
+    try:
+        session = _stripe('POST', '/checkout/sessions', {**data, 'managed_payments[enabled]': 'false'}, idempotency_key=key)
+    except PaymentError as e:
+        if not str(e.param or '').startswith('managed_payments'):
+            raise
+        session = _stripe('POST', '/checkout/sessions', data, idempotency_key=key + '-plain')
     if not session.get('url') or not session.get('id'):
         raise PaymentError('Stripe opened no payment page')
     purchase.stripe_session_id = session['id']
