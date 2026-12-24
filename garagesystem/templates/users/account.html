@@ -1,195 +1,194 @@
 {% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{# The account page, in the car page's style: who you are in the band, the things you manage
+   (your name, the garage and its people, what you've bought) in the main column, and the
+   settings (plan, reminders, password, your data, deleting) at the side. #}
 {% block content %}
-<div class="row justify-content-center mt-4">
-<div class="col-lg-7">
+<div class="cp ac">
+<section class="cp-band">
+    <h1>Account</h1>
+    <p class="cp-band-sub"><span>{{ current_user.email }}</span><span>Member since {{ current_user.date_added.strftime('%d %B %Y') }}</span></p>
+</section>
 
-    <h3 class="mb-3">Account</h3>
+<div class="cp-cols">
+<div class="cp-main">
 
-    <div class="card shadow-sm mb-4">
-        <div class="card-header"><h5 class="mb-0"><i class="bi bi-person me-2"></i>Your details</h5></div>
-        <div class="card-body">
-            <dl class="row mb-0">
-                <dt class="col-sm-4">Email</dt><dd class="col-sm-8">{{ current_user.email }} <span class="text-muted small">(you log in with this)</span></dd>
-                <dt class="col-sm-4">Garage</dt><dd class="col-sm-8">{{ garage.name }}</dd>
-                {% if pricing_open() or membership %}
-                <dt class="col-sm-4">Plan</dt>
-                <dd class="col-sm-8">
-                    {% if membership %}
-                    {{ plan.name }} · €{{ '%.2f' | format(membership.cents / 100) }} {{ membership.per }}
-                    {% if membership.late %}<span class="badge text-bg-warning ms-1">Payment failed</span>{% endif %}
-                    {% if membership.on %}<div class="text-muted small">{{ 'Ends' if membership.ending else 'Renews' }} {{ membership.on.strftime('%d %B %Y') }}</div>{% endif %}
-                    {% if owner %}
-                    <form method="POST" action="{{ url_for('shop.membership_manage') }}" class="mt-2">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="btn btn-sm btn-outline-primary">Manage membership</button>
-                    </form>
-                    {% endif %}
-                    {% else %}
-                    {{ plan.name }} <a class="ms-2" href="{{ url_for('main.pricing') }}">See the plans</a>
-                    {% endif %}
-                </dd>
-                {% endif %}
-                <dt class="col-sm-4">Member since</dt><dd class="col-sm-8">{{ current_user.date_added.strftime('%d %B %Y') }}</dd>
-            </dl>
-            <form method="POST" action="{{ url_for('users.change_name') }}" class="row g-3 align-items-end">
-                {{ name_form.hidden_tag() }}
-                {% for field, hint in ((name_form.first_name, 'given-name'), (name_form.last_name, 'family-name')) %}
-                <div class="col-sm-5">
-                    {{ field.label(class="form-label") }}
-                    {{ field(class="form-control" + (" is-invalid" if field.errors else ""), autocomplete=hint) }}
-                    {% for error in field.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
-                </div>
-                {% endfor %}
-                <div class="col-sm-2">{{ name_form.submit(class="btn btn-outline-primary w-100") }}</div>
-            </form>
-        </div>
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Your name</h2></div>
+        <form method="POST" action="{{ url_for('users.change_name') }}" class="ac-line">
+            {{ name_form.hidden_tag() }}
+            {% for field, hint in ((name_form.first_name, 'given-name'), (name_form.last_name, 'family-name')) %}
+            <div>
+                {{ field.label(class="form-label") }}
+                {{ field(class="form-control" + (" is-invalid" if field.errors else ""), autocomplete=hint) }}
+                {% for error in field.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+            </div>
+            {% endfor %}
+            {{ name_form.submit(class="cp-quiet") }}
+        </form>
     </div>
 
     {# The garage they're working in: its name and the people in it. Its owner renames it, invites and removes. #}
-    <div class="card shadow-sm mb-4" id="garage">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0"><i class="bi bi-house-door me-2"></i>Garage</h5>
+    <div class="cp-card cp-pad" id="garage">
+        <div class="cp-head">
+            <h2>Garage</h2>
             {% if not owner %}
             <form method="POST" action="{{ url_for('people.leave') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn btn-sm btn-outline-danger">Leave</button>
+                <button type="submit" class="cp-quiet ac-sm ac-danger">Leave</button>
             </form>
             {% endif %}
         </div>
-        <div class="card-body">
-            {% if owner %}
-            <form method="POST" action="{{ url_for('people.rename') }}" class="row g-3 align-items-end mb-3">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="col-sm-10">
-                    <label class="form-label" for="garage-name">Name</label>
-                    <input class="form-control" id="garage-name" name="name" maxlength="100" required value="{{ garage.name }}">
-                </div>
-                <div class="col-sm-2"><button type="submit" class="btn btn-outline-primary w-100">Save</button></div>
-            </form>
-            {% else %}
-            <p class="fw-semibold">{{ garage.name }}</p>
-            {% endif %}
-            <table class="table table-sm align-middle mb-0">
-                <tbody>
-                    {% for m in garage.members %}
-                    <tr>
-                        <td>{{ m.user.full_name or m.user.display_name }}{% if m.user_id == current_user.id %} <span class="text-muted">(you)</span>{% endif %}</td>
-                        <td class="text-muted">{{ 'Owner' if m.role == 'owner' else 'Member' }}</td>
-                        <td class="text-end">
-                            {% if owner and m.role != 'owner' %}
-                            <form method="POST" action="{{ url_for('people.remove', user_id=m.user_id) }}">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
-                            </form>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                    {% if owner %}{% for i in invites %}
-                    <tr>
-                        <td>{{ i.email }}</td>
-                        <td class="text-muted">Invited {{ i.date_added.strftime('%-d %b') }}</td>
-                        <td class="text-end">
-                            <form method="POST" action="{{ url_for('people.cancel_invite', invite_id=i.id) }}">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary">Cancel</button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% endfor %}{% endif %}
-                </tbody>
-            </table>
-            {% if can_invite %}
-            <form method="POST" action="{{ url_for('people.invite') }}" class="row g-3 align-items-end mt-1">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="col-sm-10">
-                    <label class="form-label" for="invite-email">Invite someone</label>
-                    <input class="form-control" type="email" id="invite-email" name="email" maxlength="120" required placeholder="Their email address" autocomplete="off">
-                </div>
-                <div class="col-sm-2"><button type="submit" class="btn btn-primary w-100">Invite</button></div>
-            </form>
-            {% elif owner and pricing_open() %}
-            <a class="btn btn-sm btn-outline-secondary mt-3" href="{{ url_for('main.pricing') }}"><i class="bi bi-lock-fill me-1"></i>Share this garage</a>
-            {% endif %}
+        {% if owner %}
+        <form method="POST" action="{{ url_for('people.rename') }}" class="ac-line mb-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+                <label class="form-label" for="garage-name">Name</label>
+                <input class="form-control" id="garage-name" name="name" maxlength="100" required value="{{ garage.name }}">
+            </div>
+            <button type="submit" class="cp-quiet">Save</button>
+        </form>
+        {% else %}
+        <p class="cp-title mb-3">{{ garage.name }}</p>
+        {% endif %}
+
+        <p class="cp-label mb-1">People</p>
+        {% for m in garage.members %}
+        <div class="cp-row">
+            <p class="cp-title mb-0">{{ m.user.full_name or m.user.display_name }}{% if m.user_id == current_user.id %} <span class="cp-pill cp-pill-blue">You</span>{% endif %}</p>
+            <div class="ac-end">
+                <span>{{ 'Owner' if m.role == 'owner' else 'Member' }}</span>
+                {% if owner and m.role != 'owner' %}
+                <form method="POST" action="{{ url_for('people.remove', user_id=m.user_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="cp-quiet ac-sm ac-danger">Remove</button>
+                </form>
+                {% endif %}
+            </div>
         </div>
+        {% endfor %}
+        {% if owner %}{% for i in invites %}
+        <div class="cp-row">
+            <p class="cp-title mb-0">{{ i.email }}</p>
+            <div class="ac-end">
+                <span>Invited {{ i.date_added.strftime('%-d %b') }}</span>
+                <form method="POST" action="{{ url_for('people.cancel_invite', invite_id=i.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="cp-quiet ac-sm">Cancel</button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}{% endif %}
+
+        {% if can_invite %}
+        <form method="POST" action="{{ url_for('people.invite') }}" class="ac-line ac-invite">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+                <label class="form-label" for="invite-email">Invite someone</label>
+                <input class="form-control" type="email" id="invite-email" name="email" maxlength="120" required placeholder="Their email address" autocomplete="off">
+            </div>
+            <button type="submit" class="cp-do">Invite</button>
+        </form>
+        {% elif owner and pricing_open() %}
+        <a class="cp-quiet ac-invite" href="{{ url_for('main.pricing') }}"><i class="bi bi-lock-fill me-1"></i>Share this garage</a>
+        {% endif %}
     </div>
 
     {% if purchases %}
-    <div class="card shadow-sm mb-4">
-        <div class="card-header"><h5 class="mb-0"><i class="bi bi-receipt me-2"></i>Purchases</h5></div>
-        <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <tbody>
-                    {% for row in purchases %}
-                    {% set p = row.purchase %}
-                    <tr>
-                        <td class="text-nowrap text-muted ps-3">{{ p.date_added.strftime('%d %b %Y') }}</td>
-                        <td>{% if p.status == 'delivered' and row.car and p.report_id %}<a href="{{ url_for('cars.view_report', car_id=row.car.id, report_id=p.report_id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}
-                            {% if row.car %}<span class="text-muted">· {{ row.car.registration | format_reg }}</span>{% endif %}</td>
-                        <td class="text-nowrap">{% if p.status != 'delivered' %}<span class="badge text-bg-{{ 'secondary' if p.status == 'refunded' else 'warning' }}">{{ row.status }}</span>{% endif %}</td>
-                        <td class="text-end text-nowrap pe-3">€{{ '%.2f' | format(p.amount_cents / 100) }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head"><h2>Purchases</h2></div>
+        {% for row in purchases %}
+        {% set p = row.purchase %}
+        <div class="cp-row">
+            <div class="cp-row-main">
+                <p class="cp-title">{% if p.status == 'delivered' and row.car and p.report_id %}<a href="{{ url_for('cars.view_report', car_id=row.car.id, report_id=p.report_id) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</p>
+                <p class="cp-meta">{{ p.date_added.strftime('%d %b %Y') }}{% if row.car %} · <span class="text-nowrap">{{ row.car.registration | format_reg }}</span>{% endif %}</p>
+            </div>
+            <div class="ac-end">
+                {% if p.status != 'delivered' %}<span class="cp-pill{{ '' if p.status == 'refunded' else ' cp-pill-amber' }}">{{ row.status }}</span>{% endif %}
+                <strong class="cp-num">€{{ '%.2f' | format(p.amount_cents / 100) }}</strong>
+            </div>
         </div>
+        {% endfor %}
     </div>
     {% endif %}
 
-    <div class="card shadow-sm mb-4">
-        <div class="card-header"><h5 class="mb-0"><i class="bi bi-envelope me-2"></i>Reminder emails</h5></div>
-        <div class="card-body">
-            <p class="text-muted">An email when a service, NCT, motor tax, insurance or schedule item is coming
-                up, and another if it goes overdue. Everything still shows on your whiteboard either way.</p>
-            <form method="POST" action="{{ url_for('users.set_reminders') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="form-check form-switch mb-3">
-                    <input class="form-check-input" type="checkbox" role="switch" id="reminder_emails"
-                           name="reminder_emails" {{ 'checked' if current_user.reminder_emails }}>
-                    <label class="form-check-label" for="reminder_emails">Email me at {{ current_user.email }}</label>
-                </div>
-                <button type="submit" class="btn btn-primary">Save</button>
-            </form>
-        </div>
-    </div>
-
-    <div class="card shadow-sm mb-4">
-        <div class="card-header"><h5 class="mb-0"><i class="bi bi-key me-2"></i>Change password</h5></div>
-        <div class="card-body">
-            <form method="POST" action="{{ url_for('users.change_password') }}">
-                {{ password_form.hidden_tag() }}
+    {# In the main column, its three fields in a row, so the two columns are of a length. #}
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Password</h2></div>
+        <form method="POST" action="{{ url_for('users.change_password') }}">
+            {{ password_form.hidden_tag() }}
+            <div class="row g-3 mb-3">
                 {% for field in (password_form.current_password, password_form.password, password_form.confirm_password) %}
-                <div class="mb-3">
+                <div class="col-md-4">
                     {{ field.label(class="form-label") }}
                     {{ field(class="form-control" + (" is-invalid" if field.errors else "")) }}
                     {% for error in field.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
                 </div>
                 {% endfor %}
-                {{ password_form.submit(class="btn btn-primary") }}
-            </form>
-        </div>
+            </div>
+            {{ password_form.submit(class="cp-quiet") }}
+        </form>
     </div>
 
-    <div class="card shadow-sm mb-4">
-        <div class="card-header"><h5 class="mb-0"><i class="bi bi-download me-2"></i>Download your data</h5></div>
-        <div class="card-body">
-            <p class="text-muted">A zip file with everything we hold for you: your account, cars, service
-                history, mileage, fuel, schedule, shelf and whiteboard as a JSON file, plus the photos,
-                invoices and certificates you've uploaded.</p>
-            <form method="POST" action="{{ url_for('users.export_account') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn btn-outline-primary"><i class="bi bi-download me-1"></i>Download my data</button>
-            </form>
+</div>
+<div class="cp-side">
+
+    {% if pricing_open() or membership %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head">
+            <h2>Plan</h2>
+            {% if membership and membership.on %}<span class="cp-src">{{ 'Ends' if membership.ending else 'Renews' }} {{ membership.on.strftime('%d %B %Y') }}</span>
+            {% elif not membership %}<a href="{{ url_for('main.pricing') }}">See the plans</a>{% endif %}
         </div>
+        {% if membership %}
+        <p class="ac-plan">{{ plan.name }} · €{{ '%.2f' | format(membership.cents / 100) }} {{ membership.per }}{% if membership.late %} <span class="cp-pill cp-pill-red">Payment failed</span>{% endif %}</p>
+        {% if owner %}
+        <form method="POST" action="{{ url_for('shop.membership_manage') }}" class="mt-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="cp-quiet">Manage membership</button>
+        </form>
+        {% endif %}
+        {% else %}
+        <p class="ac-plan">{{ plan.name }}</p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Reminder emails</h2></div>
+        <p>An email when a service, NCT, motor tax, insurance or schedule item is coming up, and another if it goes overdue.</p>
+        {# The switch saves by itself; the button is for a browser without scripts. #}
+        <form method="POST" action="{{ url_for('users.set_reminders') }}" id="reminderForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="reminder_emails"
+                       name="reminder_emails" {{ 'checked' if current_user.reminder_emails }}>
+                <label class="form-check-label" for="reminder_emails">Email me at {{ current_user.email }}</label>
+            </div>
+            <button type="submit" class="cp-quiet mt-3" id="reminderSave">Save</button>
+        </form>
     </div>
 
-    <div class="card shadow-sm border-danger mb-4">
-        <div class="card-header text-danger"><h5 class="mb-0"><i class="bi bi-trash me-2"></i>Delete account</h5></div>
-        <div class="card-body">
-            {% if blocker %}
-            <p class="text-muted mb-0">{{ blocker }}</p>
-            {% else %}
-            <p>This permanently deletes your account{% if sole_member %}, along with
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Your data</h2><a href="{{ url_for('main.privacy') }}">Privacy policy</a></div>
+        <p>A zip file with everything we hold for you: your records as a JSON file, plus the photos,
+            invoices and certificates you've uploaded.</p>
+        <form method="POST" action="{{ url_for('users.export_account') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="cp-quiet"><i class="bi bi-download me-1"></i>Download my data</button>
+        </form>
+    </div>
+
+    {# Deleting is kept shut until asked for, and opens by itself when the form comes back with a mistake in it. #}
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Delete account</h2></div>
+        {% if blocker %}
+        <p class="mb-0">{{ blocker }}</p>
+        {% else %}
+        <details class="ac-delete"{{ ' open' if delete_form.errors }}>
+            <summary class="cp-quiet ac-danger">Delete my account…</summary>
+            <p class="mt-3">This permanently deletes your account{% if sole_member %}, along with
                 <strong>{{ car_count }} car{{ '' if car_count == 1 else 's' }}</strong> and all their history,
                 your shelf, your whiteboard and every file you've uploaded{% else %}. Your garage is shared,
                 so its cars and records stay with the other members{% endif %}. It can't be undone.
@@ -206,14 +205,23 @@
                     {{ delete_form.confirm(class="form-control" + (" is-invalid" if delete_form.confirm.errors else ""), autocomplete="off") }}
                     {% for error in delete_form.confirm.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
                 </div>
-                {{ delete_form.submit(class="btn btn-danger") }}
+                {{ delete_form.submit(class="cp-do ac-danger-solid") }}
             </form>
-            {% endif %}
-        </div>
+        </details>
+        {% endif %}
     </div>
 
-    <p class="text-muted small">See the <a href="{{ url_for('main.privacy') }}">privacy policy</a> for what
-        we hold and why.</p>
 </div>
 </div>
+</div>
+
+<script>
+(function () {
+    // The reminders switch saves as soon as it is flipped, so its Save button isn't needed.
+    var form = document.getElementById('reminderForm'), save = document.getElementById('reminderSave');
+    if (!form || !save) return;
+    save.hidden = true;
+    form.querySelector('input[type=checkbox]').addEventListener('change', function () { form.submit(); });
+})();
+</script>
 {% endblock content %}
