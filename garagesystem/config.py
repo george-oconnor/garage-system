@@ -176,7 +176,7 @@ class Config:
     LEGAL_ADDRESS = _config.get('LEGAL_ADDRESS') or ''              # optional
     LEGAL_HOSTING = _config.get('LEGAL_HOSTING') or ''              # e.g. "Hetzner (Germany)"
     LEGAL_EMAIL_PROVIDER = _config.get('LEGAL_EMAIL_PROVIDER') or ''  # e.g. "Postmark"
-    LEGAL_UPDATED = _config.get('LEGAL_UPDATED') or '23 December 2026'
+    LEGAL_UPDATED = _config.get('LEGAL_UPDATED') or '24 December 2026'
 
     APP_NAME = _config.get('APP_NAME') or 'Too Many Cars'
     APP_TAGLINE = _config.get('APP_TAGLINE') or 'Every car you own, in one place'
