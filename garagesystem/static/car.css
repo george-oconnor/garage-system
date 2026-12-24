@@ -13,6 +13,7 @@
 .cp-hero-id { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; color: #a9d6f0; }
 .cp-hero h1 { font-size: clamp(1.75rem, 4vw, 2.75rem); font-weight: 700; margin: 10px 0 14px; line-height: 1.1; }
 .cp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-chip-note { background: #fdf6e7 !important; color: #6b3d05; font-weight: 600; }
 .cp-chip { background: rgba(255, 255, 255, .12); border-radius: 999px; padding: 5px 12px; font-size: .875rem; white-space: nowrap; }
 .cp-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; align-items: center; }
 .cp-btn { border-radius: 10px; padding: 9px 16px; font-weight: 600; font-size: .9375rem; border: 1px solid rgba(255, 255, 255, .35);
