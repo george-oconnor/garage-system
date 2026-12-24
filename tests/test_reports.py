@@ -606,3 +606,9 @@ def test_build_sheet_is_held_for_a_day_and_then_wiped(admin, car, api):
 def test_terms_bind_users_to_the_suppliers_limits(client):
     page = client.get('/terms').get_data(as_text=True)
     assert 'What you can do with a report' in page and 'yours to read for 24 hours' in page
+
+
+def test_terms_say_what_is_free_and_what_is_paid_for(client):
+    page = client.get('/terms').get_data(as_text=True)
+    assert 'free of charge' not in page
+    assert 'Keeping your records is free' in page and 'paid for, as set out below' in page
