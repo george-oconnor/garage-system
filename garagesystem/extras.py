@@ -9,6 +9,8 @@ page), and three things bound the spend:
   * a daily limit of its own (PLAN_EXTRAS_DAILY_CAP_EUR);
   * a yearly allowance for each garage, sized by its tier, so swapping cars
     in and out doesn't earn more than the plan covers;
+  * a membership paid by the month gets its schedules (the dearest fetch)
+    one a month, not all on the first night;
   * a fetch that failed isn't tried again for RETRY_DAYS.
 
 PlanFetch is the record all three are counted from. It is kept apart from the
@@ -22,6 +24,7 @@ from garagesystem import db
 from garagesystem.models import Car, CarReport, Garage, PlanFetch
 
 RETRY_DAYS = 90
+SCHEDULE_EVERY_DAYS = 30  # between schedules, for a membership paid by the month
 PENDING_DAYS = 14         # how long a report the provider is still preparing is asked after
 VALUES = ('valuation', 'forecast', 'history_check')   # every one of these says what the car is worth
 
@@ -71,6 +74,15 @@ def used(garage, now):
         PlanFetch.garage_id == garage.id, PlanFetch.status != 'failed',
         PlanFetch.date_added >= now - timedelta(days=365)).group_by(PlanFetch.kind).all())
     return {kind: got.get(kind, 0) for kind in ('schedule', 'refresh', 'valuation')}
+
+
+def schedule_held(garage, now):
+    """Whether this garage has had its schedule for the month."""
+    if garage.sub_interval != 'month':
+        return False
+    last = db.session.query(func.max(PlanFetch.date_added)).filter(
+        PlanFetch.garage_id == garage.id, PlanFetch.kind == 'schedule', PlanFetch.status != 'failed').scalar()
+    return last is not None and last > now - timedelta(days=SCHEDULE_EVERY_DAYS)
 
 
 def _fetched(car, kind, failed):
@@ -160,11 +172,12 @@ def run(now=None, dry=False):
         if tier is None:
             continue
         left = {kind: most - used(garage, now)[kind] for kind, most in allowance(tier).items()}
+        held = False        # dry runs record nothing, so remember a month's schedule here
         for car in Car.query.filter_by(garage_id=garage.id, watching=False).order_by(Car.id).all():
             if not dry:
                 _finish_pending(car, now)
             for key in due(car, tier, now):
-                if left[key] <= 0:
+                if left[key] <= 0 or (key == 'schedule' and (held or schedule_held(garage, now))):
                     continue
                 kind = reports.KINDS[key]
                 if cap is not None and spent + kind.cost_cents > cap:
@@ -178,6 +191,7 @@ def run(now=None, dry=False):
                 else:
                     done['fetched'] += 1
                     left[key] -= 1
+                    held = held or (key == 'schedule' and garage.sub_interval == 'month')
     return done
 
 
