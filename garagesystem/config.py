@@ -122,6 +122,10 @@ class Config:
     # Paid lookups the site makes in a day for visitors using the plate box
     # on the home page, before they have an account. 0 takes the box away.
     VISITOR_LOOKUPS_PER_DAY = int(_config.get('VISITOR_LOOKUPS_PER_DAY', 50))
+    # Stock photos of cars from One Auto's image service, 18c each, shown for
+    # seven days (garagesystem/cars/photos.py). How many the site may fetch
+    # in a day; 0 is off.
+    STOCK_PHOTOS_PER_DAY = int(_config.get('STOCK_PHOTOS_PER_DAY', 0))
     # Nightly emails about what's newly due. Links in them point at SITE_URL,
     # or https://CANONICAL_HOST when that is blank.
     # The content of Google Search Console's "HTML tag" verification meta tag.

@@ -4,7 +4,7 @@
 <div class="row g-4 justify-content-center mt-2 mb-5">
     <div class="col-lg-6">
         <div class="tmc-found">
-            {% if image %}<img src="{{ image }}" alt="">{% endif %}
+            {% if image %}<img src="{{ image }}" alt=""{% if stock %} class="cp-stock"{% endif %}>{% endif %}
             <div class="tmc-found-body">
                 <span class="reg-plate">{{ car.registration | format_reg }}</span>
                 {% if car.found %}

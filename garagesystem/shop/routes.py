@@ -132,6 +132,10 @@ def _pay_first(kind_key, reg, known, image, garage, no_mileage, cancel_url):
     if request.form.get('agree') != '1':
         return None, 'Tick the box to have it delivered straight away.'
     try:
+        if image is None:
+            from garagesystem.cars import photos
+            image = photos.first_picture(known[0].get('make'), known[0].get('model'), known[0].get('year') or None,
+                                         known[0].get('colour'), same_age=True)
         purchase = checks.begin(reg, km, known[0], known[1], image, current_user if member else None, garage, kind_key)
         return redirect(payments.checkout(
             purchase, reports.KINDS[kind_key], None, current_user if member else None,

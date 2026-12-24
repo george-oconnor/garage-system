@@ -323,6 +323,7 @@ def car_from(garage_id, registration, data, raw=None, image_url=None, watching=F
     """A new car in this garage, built from what a lookup found. None when
     the lookup doesn't say what the car is. watching: a car the garage is
     only looking at, which gets no service schedule. The caller commits."""
+    from garagesystem.cars import photos
     from garagesystem.cars.routes import SERVICE_DEFAULT_KM, SERVICE_DEFAULT_MONTHS
     from garagesystem.cars.utils import normalize_fuel_type, normalize_transmission
     from garagesystem.models import Car, MaintenanceSchedule
@@ -340,7 +341,7 @@ def car_from(garage_id, registration, data, raw=None, image_url=None, watching=F
         vin=(data.get('vin') or '').upper().strip() or None, engine_size=data.get('engine_size') or None,
         fuel_type=normalize_fuel_type(data.get('fuel_type', '')) or None,
         transmission=normalize_transmission(data.get('transmission', '')) or None,
-        lookup_data=raw or None, image_url=image_url or None, watching=watching,
+        lookup_data=raw or None, image_url=image_url or None, image_until=photos.until_of(image_url), watching=watching,
     )
     db.session.add(car)
     db.session.flush()
