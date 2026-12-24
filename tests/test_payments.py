@@ -25,9 +25,13 @@ class Stripe:
         self.calls, self.sessions, self.refunds, self.refuses_refunds = [], {}, [], False
         self.knows_managed_payments = True
 
-    def request(self, method, url, data=None, auth=None, headers=None, timeout=None):
+    def request(self, method, url, params=None, data=None, auth=None, headers=None, timeout=None):
         path = url.replace(payments.API, '')
+        data = data if data is not None else params
         self.calls.append((method, path, dict(data or {}), dict(headers or {}), auth))
+        answer = self.more(method, path, dict(data or {}))
+        if answer is not None:
+            return answer
         if (method, path) == ('POST', '/checkout/sessions'):
             if 'managed_payments[enabled]' in data and not self.knows_managed_payments:
                 return Answer({'error': {'type': 'invalid_request_error', 'code': 'parameter_unknown',
@@ -46,6 +50,10 @@ class Stripe:
             self.refunds.append(data['payment_intent'])
             return Answer({'id': f're_{len(self.refunds)}', 'status': 'succeeded'})
         raise AssertionError(f'unexpected call to Stripe: {method} {path}')
+
+    def more(self, method, path, data):
+        """For a stand-in that knows more of Stripe (test_memberships)."""
+        return None
 
     def pay(self, sid):
         """The customer pays on Stripe's page."""

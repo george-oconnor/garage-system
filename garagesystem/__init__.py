@@ -288,6 +288,10 @@ def create_app():
                 failed += 1
                 app.logger.exception('nightly: whiteboard refresh failed for garage %s', gid)
         print(f'==> Whiteboards refreshed: {raised} new card(s), {failed} garage(s) failed')
+        from garagesystem import memberships
+        checked, missed = memberships.sync_all()
+        failed += missed
+        print(f'==> Memberships checked with Stripe: {checked}, {missed} failed')
         from garagesystem.reminders import send_reminders
         sent = send_reminders()
         if sent['skipped']:

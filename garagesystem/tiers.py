@@ -7,8 +7,8 @@ Each garage has a tier (Garage.tier). The limits here apply only while
 TIERS_ENFORCED is on (Admin page); with it off every garage behaves as the
 site did before tiers. Site administrators are never limited.
 
-Until the site takes payments nobody can buy a tier: an administrator sets
-one by hand on the Admin page.
+A tier is bought as a membership through Stripe (garagesystem/memberships.py),
+or set by hand by an administrator on the Admin page.
 """
 import os
 from dataclasses import dataclass
@@ -95,9 +95,9 @@ def next_up(tier):
 
 
 def can_buy():
-    """Whether a tier can be paid for yet. Reports can be (payments.py);
-    memberships are the next thing to build."""
-    return False
+    """Whether the person looking can pay for a tier (memberships.py)."""
+    from garagesystem import memberships
+    return memberships.open_to(current_user)
 
 
 # ── The limits ──────────────────────────────────────────────

@@ -63,6 +63,12 @@
             <div class="ad-set">
                 <p class="cp-label">Plans</p>
                 {{ switch('tiers_enforced', "Apply each plan's limits", config['TIERS_ENFORCED']) }}
+                {{ switch('memberships_open', 'Anyone can buy a membership', config['MEMBERSHIPS_OPEN']) }}
+                <p class="cp-meta mb-2">{{ members.paying }} paying.
+                    {%- if members.state == 'off' %} No Stripe keys yet.
+                    {%- elif members.state == 'test' %} Test keys: only administrators can buy.
+                    {%- elif members.state == 'closed' %} Only administrators can buy until the switch is on.
+                    {%- elif members.state == 'limits' %} Only administrators can buy until each plan's limits are applied.{% endif %}</p>
                 <a href="{{ url_for('main.pricing') }}">Pricing page</a>
             </div>
 

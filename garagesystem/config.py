@@ -103,6 +103,8 @@ class Config:
     # Whether people other than administrators can buy reports by card.
     # Needs Stripe's live keys: see garagesystem/payments.py.
     REPORT_SALES_OPEN = bool(_config.get('REPORT_SALES_OPEN', False))
+    # The same for memberships: garagesystem/memberships.py.
+    MEMBERSHIPS_OPEN = bool(_config.get('MEMBERSHIPS_OPEN', False))
     # Paid lookups the site makes in a day for visitors using the plate box
     # on the home page, before they have an account. 0 takes the box away.
     VISITOR_LOOKUPS_PER_DAY = int(_config.get('VISITOR_LOOKUPS_PER_DAY', 50))
