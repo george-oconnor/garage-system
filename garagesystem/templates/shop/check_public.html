@@ -1,0 +1,109 @@
+{% extends "layout.html" %}
+{# The history check's public page: what someone searching for a car reg
+   check lands on. A visitor who has looked a car up gets the order form
+   (check.html) at this address instead. #}
+{% set euros = '€%.2f' | format(price / 100) %}
+{% block head %}
+{% if seo.canonical %}
+<script type="application/ld+json">
+{{ {
+    "@context": "https://schema.org",
+    "@graph": [
+        {"@type": "Service", "name": "Car history check", "serviceType": "Vehicle history check",
+         "url": seo.canonical, "description": seo.description, "inLanguage": "en-IE",
+         "areaServed": {"@type": "Country", "name": "Ireland"},
+         "provider": {"@type": "Organization", "name": app_name, "url": home_url},
+         "offers": {"@type": "Offer", "price": '%.2f' | format(price / 100), "priceCurrency": "EUR", "url": seo.canonical}},
+        {"@type": "FAQPage", "mainEntity": faq_ld}
+    ]
+} | tojson }}
+</script>
+{% endif %}
+{% endblock head %}
+
+{% block page_width %}container-lg{% endblock %}
+{% block hero %}
+<section class="tmc-hero">
+    <div class="container-lg px-3">
+        <div class="row align-items-center g-5">
+            <div class="col-lg-7">
+                <h1 class="tmc-hero-title" style="text-wrap: balance">Car history check by reg.<br><span>Know what you're buying.</span></h1>
+                <p class="tmc-hero-lead">Type the registration of any Irish car to see, for free, that it is the car in the
+                    advert. Then get its full Cartell history check for {{ euros }}: finance, write-offs, mileage, owners,
+                    NCT and tax.</p>
+                {% if plate_lookup %}
+                {% with after = 'check', button = 'Check this car', plate_label = 'The registration of the car' %}
+                {% include '_plate_form.html' %}
+                {% endwith %}
+                {% else %}
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{{ url_for('users.login', next=url_for('shop.check')) }}" class="btn btn-primary btn-lg px-4">Log in to check a car</a>
+                </div>
+                {% endif %}
+            </div>
+            <div class="col-lg-5 d-none d-lg-block" aria-hidden="true">
+                <div class="tmc-due">
+                    <div class="tmc-due-head">An example check</div>
+                    <div class="tmc-due-row"><span class="tmc-dot green"></span><div><strong>Finance owed</strong><small>Nothing outstanding</small></div><em>None</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot green"></span><div><strong>Written off</strong><small>No insurance write-off</small></div><em>Never</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot red"></span><div><strong>Mileage</strong><small>Lower than an earlier reading</small></div><em>Doesn't add up</em></div>
+                    <div class="tmc-due-row"><span class="tmc-dot amber"></span><div><strong>Owners</strong><small>One of them a garage</small></div><em>4</em></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock hero %}
+
+{% block content %}
+<section class="tmc-section">
+    <h2 class="tmc-h2">What the history check tells you</h2>
+    <div class="row g-4">
+        {% for icon, title, text in [
+            ('bank', 'Outstanding finance', "Whether money is still owed on the car to a finance company, and to which one."),
+            ('exclamation-triangle', 'Write-offs', "Whether an insurer has ever written the car off."),
+            ('speedometer2', 'Mileage readings', "The readings on record over the car's life, and whether they add up with the mileage in the advert."),
+            ('people', 'Owners', "How many owners the car has had, when it changed hands, and whether each was private, a garage or a company."),
+            ('clipboard-check', 'NCT history', "The tests the car has passed, and when."),
+            ('receipt', 'Tax history', "How the car has been taxed over the years: gaps in its tax, and use as a taxi or a goods vehicle."),
+        ] %}
+        <div class="col-md-6 col-lg-4">
+            <div class="tmc-feature h-100">
+                <span class="tmc-feature-icon"><i class="bi bi-{{ icon }}"></i></span>
+                <h3>{{ title }}</h3>
+                <p>{{ text }}</p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="tmc-section">
+    <h2 class="tmc-h2">How to check a car's reg</h2>
+    <div class="row g-4">
+        <div class="col-md-4"><div class="tmc-step h-100"><span>1</span><h3>Type the registration</h3>
+            <p>Free: the make, model, version, colour, engine, when it was first registered and when the NCT is due.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step h-100"><span>2</span><h3>Give the mileage in the advert</h3>
+            <p>Then pay {{ euros }} by card. One payment for one check, with no subscription.</p></div></div>
+        <div class="col-md-4"><div class="tmc-step h-100"><span>3</span><h3>Read it straight away</h3>
+            <p>Create a free account to read the check. It stays there with the car, to read again whenever you like.</p></div></div>
+    </div>
+</section>
+
+<section class="tmc-section">
+    <h2 class="tmc-h2">Questions about car checks</h2>
+    <div class="row g-4">
+        {% for question, answer in faq %}
+        <div class="col-md-6"><div class="tmc-plain h-100"><h3>{{ question }}</h3><p>{{ answer }}</p></div></div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="tmc-section text-center">
+    <h2 class="tmc-h2 mb-2">Already own the car?</h2>
+    <p class="mb-3">Keep its service history, NCT, motor tax and insurance dates in one place. One car is free.</p>
+    <div class="d-inline-flex flex-wrap gap-2 justify-content-center">
+        <a href="{{ url_for('main.index') }}" class="btn btn-outline-primary btn-lg px-4">See how {{ app_name }} works</a>
+    </div>
+</section>
+{% endblock content %}

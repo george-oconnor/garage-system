@@ -1,7 +1,8 @@
 """What search engines and link previews see.
 
-Only a handful of pages are public and worth finding: the front page, sign-up
-(when open), login, and the two policies. Those get a canonical address, a
+Only a handful of pages are public and worth finding: the front page, the
+history check (while it is sold), sign-up (when open), pricing, login, and the
+two policies. Those get a canonical address, a
 description and share tags, and are listed in /sitemap.xml. Every other page
 is marked noindex, and robots.txt keeps crawlers out of it too.
 """
@@ -12,6 +13,8 @@ from flask_login import current_user
 PUBLIC_PAGES = {
     'main.index': ('Look up your car by its registration, then keep its service history, NCT, motor tax, '
                    'insurance, fuel and costs in one place with {app}. Free for one car, and made in Ireland.'),
+    'shop.check': ('Check an Irish car by its reg before you buy: outstanding finance, write-offs, mileage, owners, '
+                   'NCT and tax history from Cartell for {price}. Looking the car up is free.'),
     'users.register': ('Create a free {app} account and keep track of the NCT, motor tax, insurance and '
                        'servicing for every car you own.'),
     'users.login': 'Log in to {app} to see what\'s due on your cars.',
@@ -21,7 +24,13 @@ PUBLIC_PAGES = {
     'main.terms': 'The terms for using {app}, the free car maintenance tracker.',
 }
 
+# While the history check is sold the front page says so too: it is what brings some people here.
+FRONT_PAGE_WITH_CHECK = ('Check a car by its reg, then keep its service history, NCT, motor tax, insurance, fuel and '
+                         'costs in one place with {app}. The reg lookup is free, and so is one car. Made in Ireland.')
+
 FRONT_PAGE_TITLE = '{app}: look up your car and track its NCT, tax and servicing'
+FRONT_PAGE_TITLE_WITH_CHECK = '{app}: car reg check, service history, NCT and tax tracker'
+CHECK_TITLE = 'Car reg check Ireland: car history check by reg | {app}'
 
 
 def base_url():
@@ -40,9 +49,22 @@ def _tiers_enforced():
     return tiers.enforced()
 
 
+def _check_open():
+    """Whether a visitor can buy the history check, so its page exists for them."""
+    from garagesystem import checks
+    return checks.open_to(None)
+
+
+def _check_price():
+    from garagesystem import checks
+    return '€%.2f' % (checks.price_cents() / 100)
+
+
 def listed_endpoints():
     """The public pages that currently exist, in sitemap order."""
     pages = ['main.index']
+    if _check_open():
+        pages.append('shop.check')
     if _registration_open():
         pages.append('users.register')
     from garagesystem import tiers
@@ -63,6 +85,7 @@ def seo_context():
         and (endpoint == 'main.index' or not current_user.is_authenticated)
         and (endpoint != 'users.register' or _registration_open())
         and (endpoint != 'main.pricing' or _tiers_enforced())
+        and (endpoint != 'shop.check' or _check_open())
     )
     seo = {
         'indexable': public and cfg.get('SYSTEM') != 'DEVELOPMENT',
@@ -70,11 +93,18 @@ def seo_context():
     }
     if public:
         base = base_url()
+        description, full_title = PUBLIC_PAGES[endpoint], None
+        if endpoint == 'main.index':
+            with_check = _check_open()
+            description = FRONT_PAGE_WITH_CHECK if with_check else description
+            full_title = FRONT_PAGE_TITLE_WITH_CHECK if with_check else FRONT_PAGE_TITLE
+        elif endpoint == 'shop.check':
+            description, full_title = description.replace('{price}', _check_price()), CHECK_TITLE
         seo.update(
             canonical=base + url_for(endpoint),
-            description=PUBLIC_PAGES[endpoint].format(app=app_name),
+            description=description.format(app=app_name),
             image=base + url_for('static', filename='share.png'),
-            full_title=FRONT_PAGE_TITLE.format(app=app_name) if endpoint == 'main.index' else None,
+            full_title=full_title.format(app=app_name) if full_title else None,
         )
     return {'seo': seo}
 
@@ -89,7 +119,9 @@ def sitemap_xml():
 def robots_txt():
     if current_app.config.get('SYSTEM') == 'DEVELOPMENT':
         return 'User-agent: *\nDisallow: /\n'
-    allowed = ['/$'] + [url_for(e) for e in listed_endpoints() if e != 'main.index'] + ['/static/']
+    # The check's address is allowed exactly: under it are the private pages people collect their checks from.
+    allowed = (['/$'] + [url_for(e) + ('$' if e == 'shop.check' else '') for e in listed_endpoints() if e != 'main.index']
+               + ['/static/'])
     lines = ['User-agent: *'] + [f'Allow: {path}' for path in allowed] + ['Disallow: /', '']
     lines.append(f'Sitemap: {base_url()}/sitemap.xml')
     return '\n'.join(lines) + '\n'

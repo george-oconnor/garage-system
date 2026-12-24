@@ -92,8 +92,51 @@ def test_only_offered_when_it_can_be_sold(app, anon, world):
     assert Purchase.query.count() == 0
 
 
+def test_check_has_a_public_page_that_search_engines_can_find(app, anon, world):
+    """Someone searching for a car reg check lands on /check: a page about
+    the check, with a plate box that leads straight to ordering one."""
+    app.config.update(SITE_URL='https://cars.example', SYSTEM='PRODUCTION')     # development is noindex throughout
+    r = anon.get('/check')
+    page = r.get_data(as_text=True)
+    head = page[:page.index('</head>')]
+    assert r.status_code == 200 and '>Car history check by reg.<br>' in page
+    assert '<title>Car reg check Ireland: car history check by reg | ' in head
+    assert 'name="robots"' not in head and 'rel="canonical" href="https://cars.example/check">' in head
+    assert 'outstanding finance, write-offs, mileage, owners' in head and '€19.99' in head     # the description, with the price
+    assert '"@type": "FAQPage"' in head and '"price": "19.99"' in head
+    assert 'How much does it cost?' in page and 'Mileage in the advert' not in page
+    assert 'name="after" value="check"' in page and 'action="/lookup"' in page
+    # Listed for search engines, at exactly that address: the pages under it are private
+    assert '<loc>https://cars.example/check</loc>' in anon.get('/sitemap.xml').get_data(as_text=True)
+    assert 'Allow: /check$\n' in anon.get('/robots.txt').get_data(as_text=True)
+    # The front page says so too, and leads there, as does the footer
+    front = anon.get('/').get_data(as_text=True)
+    assert 'car reg check, service history, NCT and tax tracker</title>' in front
+    assert 'Buying a car? Check its history first' in front and front.count('href="/check"') == 2
+
+    # A mistyped plate comes back here, not to the front page
+    assert anon.post('/lookup', data={'registration': '!', 'after': 'check'}).headers['Location'].endswith('/check')
+    # A car that is found goes straight to its order page, at the same address
+    assert anon.post('/lookup', data={'registration': '201D12345', 'after': 'check'}).headers['Location'].endswith('/check')
+    order = anon.get('/check').get_data(as_text=True)
+    assert 'Mileage in the advert' in order and 'Car history check by reg.' not in order
+    # One that isn't is shown as the front page's lookup would show it
+    other = app.test_client()
+    assert other.post('/lookup', data={'registration': '00D1', 'after': 'check'}).headers['Location'].endswith('/your-car')
+
+    # Not on sale: no page, no listing, no links
+    app.config['REPORT_SALES_OPEN'] = False
+    fresh = app.test_client()
+    assert fresh.get('/check').status_code == 404
+    assert '/check' not in fresh.get('/sitemap.xml').get_data(as_text=True)
+    assert '/check' not in fresh.get('/robots.txt').get_data(as_text=True)
+    front = fresh.get('/').get_data(as_text=True)
+    assert 'href="/check"' not in front and 'look up your car and track its NCT, tax and servicing</title>' in front
+
+
 def test_nothing_to_check_without_a_lookup(anon, world):
-    assert anon.get('/check').headers['Location'].endswith('/')
+    assert anon.get('/check').status_code == 200                         # the public page about the check
+    assert anon.post('/check', data=ORDER).headers['Location'].endswith('/check')
     anon.post('/lookup', data={'registration': '00D1'})                  # not found
     assert 'Thinking Of Buying It?' not in anon.get('/your-car').get_data(as_text=True)
     assert anon.post('/check', data=ORDER).headers['Location'].endswith('/your-car')

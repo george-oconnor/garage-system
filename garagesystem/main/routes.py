@@ -22,19 +22,24 @@ def index():
     place of the sign-up ones."""
     from garagesystem.cars.lookup import visitor_lookups_open
     from garagesystem.users.utils import registration_open, turnstile_enabled
+    from garagesystem import checks
     is_open = registration_open()
     return render_template(
         'landing.html', registration_open=is_open, plate_lookup=is_open and visitor_lookups_open(),
+        check_price=checks.price_cents() if checks.open_to(current_user) else None,
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
 
 
 @main.route('/lookup', methods=['POST'])
 @limiter.limit('10 per hour; 30 per day')
 def visitor_lookup():
-    """The plate box on the front page: look the car up for someone with no
-    account yet, then show it beside the sign-up form (your_car below)."""
+    """A plate box (the front page's, or the history check page's): look the
+    car up for someone with no account yet, then show it beside the sign-up
+    form (your_car below), or on the check's order page if they came for that."""
+    for_check = request.form.get('after') == 'check'
+    back = url_for('shop.check' if for_check else 'main.index')
     if current_user.is_authenticated:
-        return redirect(url_for('cars.add_car_step1'))
+        return redirect(url_for('shop.check') if for_check else url_for('cars.add_car_step1'))
     from garagesystem.cars.lookup import lookup_for_visitor, normalise_registration, visitor_lookups_open
     from garagesystem.cars.utils import fetch_car_image
     from garagesystem.users.utils import client_ip, registration_open, turnstile_passed
@@ -42,11 +47,11 @@ def visitor_lookup():
         return redirect(url_for('main.index'))
     reg = normalise_registration(request.form.get('registration'))
     if not re.fullmatch(r'[A-Z0-9]{3,12}', reg):
-        flash('Enter your registration, like 12-D-12345.', 'warning')
-        return redirect(url_for('main.index'))
+        flash('Enter the registration, like 12-D-12345.' if for_check else 'Enter your registration, like 12-D-12345.', 'warning')
+        return redirect(back)
     if not turnstile_passed():
         flash("We couldn't confirm you're not a robot. Please try again.", 'danger')
-        return redirect(url_for('main.index'))
+        return redirect(back)
     data = lookup_for_visitor(reg, client_ip()).data
     image = None
     if data and data.get('make') and data.get('model'):
@@ -56,6 +61,10 @@ def visitor_lookup():
             image = None
     from datetime import datetime
     session['visitor_car'] = {'registration': reg, 'image': image, 'at': datetime.utcnow().isoformat()}
+    if for_check and data:
+        from garagesystem import checks
+        if checks.open_to(current_user):
+            return redirect(url_for('shop.check'))
     return redirect(url_for('main.your_car'))
 
 

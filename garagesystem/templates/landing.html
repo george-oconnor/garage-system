@@ -39,18 +39,7 @@
                 <p class="tmc-hero-lead">{{ app_name }} keeps the service history, NCT, tax, insurance, fuel and
                     costs for every car you own in one place, and tells you what's due next.</p>
                 {% if plate_lookup and not current_user.is_authenticated %}
-                <form method="POST" action="{{ url_for('main.visitor_lookup') }}" class="tmc-plate-form" id="plate-form">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <label class="reg-plate tmc-plate" for="plate">
-                        <input id="plate" name="registration" type="text" maxlength="14" required placeholder="12-D-12345"
-                               autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Your registration">
-                    </label>
-                    <button type="submit" class="btn btn-primary btn-lg px-4">Look up my car</button>
-                    {% if turnstile_site_key %}
-                    <div class="cf-turnstile w-100" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only"
-                         data-callback="tmcPlateReady" data-theme="dark"></div>
-                    {% endif %}
-                </form>
+                {% include '_plate_form.html' %}
                 <p class="tmc-under"><a href="{{ url_for('users.login') }}">Log in</a> ·
                     <a href="{{ url_for('users.register') }}">Create a free account</a></p>
                 {% else %}
@@ -94,6 +83,23 @@
     </div>
 </section>
 
+{% if check_price %}
+<section class="tmc-section">
+    <div class="tmc-plain">
+        <div class="row g-4 align-items-center">
+            <div class="col-md-8">
+                <h2 class="tmc-h2 mb-2">Buying a car? Check its history first</h2>
+                <p>A car history check by reg, from Cartell: outstanding finance, write-offs, mileage readings, owners,
+                    NCT and tax history, for €{{ '%.2f' | format(check_price / 100) }}.</p>
+            </div>
+            <div class="col-md-4 text-md-end">
+                <a href="{{ url_for('shop.check') }}" class="btn btn-primary btn-lg px-4">Car history check</a>
+            </div>
+        </div>
+    </div>
+</section>
+{% endif %}
+
 <section class="tmc-section">
     <h2 class="tmc-h2">Up and running in a minute</h2>
     <div class="row g-4">
@@ -129,24 +135,4 @@
         {% endif %}
     </div>
 </section>
-{% if plate_lookup and turnstile_site_key and not current_user.is_authenticated %}
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-<script>
-// The robot check runs out of sight. If the button is pressed before it has
-// finished, hold the form and send it the moment the check comes back.
-(function () {
-    var form = document.getElementById('plate-form'), ready = false, held = false;
-    window.tmcPlateReady = function () { ready = true; if (held) form.submit(); };
-    form.addEventListener('submit', function (e) {
-        if (ready) return;
-        e.preventDefault();
-        held = true;
-        var button = form.querySelector('button');
-        button.disabled = true;
-        // If the check never answers, don't leave the button dead.
-        setTimeout(function () { if (!ready) { held = false; button.disabled = false; } }, 10000);
-    });
-})();
-</script>
-{% endif %}
 {% endblock content %}

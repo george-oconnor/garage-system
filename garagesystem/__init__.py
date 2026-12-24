@@ -205,6 +205,12 @@ def create_app():
         garage = current_user.garage if current_user.is_authenticated else None
         return reports.price_cents(kind, current_user, garage) or 0
 
+    def _check_open():
+        """Whether the History Check for a car you might buy is on sale to whoever is looking."""
+        from flask_login import current_user
+        from garagesystem import checks
+        return checks.open_to(current_user)
+
     @app.context_processor
     def inject_globals():
         from datetime import datetime
@@ -216,6 +222,7 @@ def create_app():
             'app_tagline': app.config.get('APP_TAGLINE', ''),
             'csrf_token': generate_csrf,
             'pricing_open': tiers.pricing_open,
+            'check_open': _check_open,
             'report_price': _report_price,
             'my_garages': _my_garages,
         }
