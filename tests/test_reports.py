@@ -218,7 +218,9 @@ def test_refresh_updates_facts_but_not_what_the_owner_typed(admin, car, api):
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     assert 'from the register' in page and '1 Jan 2029' in page and '>See everything</a>' in page
     # ...and once the car holds it, it is no longer among the reports on offer (the others still are)
-    assert f'/cars/{car.id}/reports/order/refresh' not in page and f'/cars/{car.id}/reports/order/valuation' in page
+    assert 'Register Details</h3>' not in page and f'/cars/{car.id}/reports/order/valuation' in page
+    # The way to ask the register again is on its own card
+    assert f'href="/cars/{car.id}/reports/order/refresh">Check again · €0.18</a>' in page
     car = _db.session.get(Car, car.id)
     assert (car.color, car.vin, car.transmission) == ('Burgundy', 'SJNFAAZE1U0000001', 'Automatic')
     # A registration the register doesn't know changes nothing and costs nothing

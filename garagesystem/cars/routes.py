@@ -290,6 +290,7 @@ def view_car(car_id):
         report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
         reports_pending=[r for r in car.reports if r.status == 'pending'],
         register_as_of=(reports.latest(car, 'refresh').date_added if reports.latest(car, 'refresh') else car.date_added),
+        recheck_kind=next((k for k in reports.on_offer(current_user) if k.key == 'refresh'), None),
         schedule=schedule, plan=plan.schedule_view(car, insights, schedule, check_tax=check['tax_expiry'] if check else None),
         schedule_form=ScheduleForm(prefix='sched'),
         presets=[p for p in SCHEDULE_PRESETS if p[0].lower() not in have],
