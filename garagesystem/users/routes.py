@@ -77,10 +77,44 @@ def login():
                       f'{user.email}; check your spam folder if you can\'t see it.', 'warning')
                 return redirect(url_for('users.login'))
             login_user(user, remember=form.remember.data)
+            car = _take_waiting_car(user)
+            if car is not None:
+                return car
             return redirect(safe_next(request.args.get('next'), url_for('main.home')))
         flash('Invalid email or password.', 'danger')
 
+    from garagesystem.cars.lookup import waiting_car
+    if waiting_car(session):
+        # They looked a car up on the front page and have an account already:
+        # log in beside it, so it isn't lost on the way.
+        if request.method == 'POST':
+            from garagesystem.main.routes import your_car_page
+            return your_car_page(login_form=form)
+        return redirect(url_for('main.your_car', login=1))
     return render_template('users/login.html', title='Login', form=form, registration_open=registration_open())
+
+
+def _take_waiting_car(user):
+    """After logging in: put the car this browser looked up on the front page
+    into the person's garage and go to it. None if there is no such car."""
+    from garagesystem.cars.lookup import add_visitor_car, normalise_registration, waiting_car
+    looked_up = waiting_car(session)
+    session.pop('visitor_car', None)
+    garage = user.garage
+    if not looked_up or garage is None:
+        return None
+    reg = normalise_registration(looked_up['registration'])
+    for car in garage.cars:
+        if normalise_registration(car.registration) == reg:
+            return redirect(url_for('cars.view_car', car_id=car.id))        # already theirs
+    if not tiers.room_for_a_car(garage):
+        return tiers.needs_upgrade('car', garage)
+    car = add_visitor_car(user, garage.id, reg, looked_up.get('image'))
+    if car is None:
+        return None
+    db.session.commit()
+    flash(f'{car.registration} added to your garage.', 'success')
+    return redirect(url_for('cars.view_car', car_id=car.id))
 
 
 @users.route('/logout')

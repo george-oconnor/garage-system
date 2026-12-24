@@ -30,6 +30,8 @@ from garagesystem.models import VehicleLookup
 ALLOWANCE_DAYS = 30
 # Paid lookups one visitor without an account may make in a day.
 VISITOR_PER_DAY = 2
+# How long the car a visitor looked up waits to be added when they log in.
+VISITOR_CAR_WAITS = timedelta(hours=2)
 
 # data: the provider's details as a dict, or None. error: a message for the
 # person, or ''. raw: the provider's response text. source: 'provider',
@@ -198,29 +200,69 @@ def lookup_for_visitor(registration, ip, now=None):
 
 def visitor_teaser(registration, now=None):
     """What a visitor is shown about the car they looked up: enough to see
-    it's theirs, with the rest kept for when they have an account. Owner
-    count, import status and the VIN never appear here. Reads their lookup
-    back from the record, for at least a day however short the cache is."""
+    the lookup is real and the car is theirs, with the rest kept for when
+    they have an account. The VIN, engine number, owner count and import
+    status never appear here. Reads their lookup back from the record, for
+    at least a day however short the cache is."""
     from garagesystem.cars.facts import _date
-    from garagesystem.cars.utils import parse_irish_plate
+    from garagesystem.cars.status import tidy_caps
+    from garagesystem.cars.utils import normalize_fuel_type, normalize_transmission, parse_irish_plate
 
     reg = normalise_registration(registration)
     plate = parse_irish_plate(reg)
     teaser = {
-        'registration': reg, 'found': False, 'make': '', 'model': '', 'nct_due': None,
+        'registration': reg, 'found': False, 'name': '', 'facts': [],
         'year': plate.get('year') if plate.get('parsed') else None,
         'county': plate.get('county') if plate.get('parsed') and not str(plate.get('county')).startswith('Unknown') else '',
     }
     hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
-    if hit:
-        data = json.loads(hit.data_json)
-        try:
-            year = int(data.get('year') or 0) or teaser['year']
-        except (TypeError, ValueError):
-            year = teaser['year']
-        teaser.update(found=True, make=data.get('make') or '', model=data.get('model') or '', year=year,
-                      nct_due=_date(data.get('nct_due_date')))
+    if not hit:
+        return teaser
+    data = json.loads(hit.data_json)
+    try:
+        raw = json.loads(hit.raw_response or '{}').get('result') or {}
+    except (ValueError, AttributeError):
+        raw = {}
+    try:
+        year = int(data.get('year') or 0) or teaser['year']
+    except (TypeError, ValueError):
+        year = teaser['year']
+    make, model = tidy_caps((data.get('make') or '').strip()), tidy_caps((data.get('model') or '').strip())
+
+    registered = _date(data.get('first_registration_date'))
+    where = ' in '.join(x for x in (registered.strftime('%B %Y') if registered else '', teaser['county']) if x)
+    fuel = normalize_fuel_type(data.get('fuel_type', ''))
+    engine = data.get('engine_size') or ''
+    if engine in ('0', '0.0'):
+        engine = ''
+    nct = _date(data.get('nct_due_date'))
+    body = tidy_caps(str(raw.get('body_type_desc') or '').strip()) if isinstance(raw, dict) else ''
+    facts = [
+        ('Version', tidy_caps((data.get('variant') or '').strip())),
+        ('Body', body),
+        ('Colour', (data.get('colour') or '').title()),
+        ('Engine', ' '.join(x for x in (f'{engine} litre' if engine else '', fuel.lower() if engine else fuel) if x)),
+        ('Gearbox', normalize_transmission(data.get('transmission', ''))),
+        ('First registered', where),
+        ('NCT was due' if nct and nct < (now or datetime.utcnow()).date() else 'NCT due', nct.strftime('%B %Y') if nct else ''),
+    ]
+    teaser.update(found=True, year=year, name=' '.join(str(x) for x in (year, make, model) if x),
+                  facts=[(label, value) for label, value in facts if value])
     return teaser
+
+
+def waiting_car(session, now=None):
+    """The car this browser looked up on the front page within the last
+    while, as the session holds it, or None. Older than that it is left
+    alone, so logging in days later doesn't add a forgotten lookup."""
+    looked_up = session.get('visitor_car')
+    if not looked_up or not looked_up.get('registration'):
+        return None
+    try:
+        at = datetime.fromisoformat(looked_up.get('at') or '')
+    except ValueError:
+        return None
+    return looked_up if (now or datetime.utcnow()) - at < VISITOR_CAR_WAITS else None
 
 
 def add_visitor_car(user, garage_id, registration, image_url=None, now=None):

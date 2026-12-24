@@ -518,27 +518,37 @@ def normalize_engine_size(raw):
     return raw
 
 
-def fetch_car_image(make, model, year=None):
-    """Fetch a thumbnail URL from Wikimedia Commons for the given make/model/year.
+def _image_words(make, model):
+    """How a make and model are written in picture titles, as (words to
+    search for, a pattern the title must match). Irish records say MERCEDES
+    BENZ A SERIES for what everyone else calls a Mercedes-Benz A-Class."""
+    make_c, model_c = ' '.join(make.upper().split()), ' '.join(model.upper().split())
+    if 'MERCEDES' in make_c:
+        letters = re.fullmatch(r'([A-Z]{1,3}) (?:SERIES|CLASS|KLASSE)', model_c)
+        if letters:
+            x = re.escape(letters.group(1))
+            return f'Mercedes-Benz {letters.group(1)}-Class', rf'\b{x}[- ]?(?:class|klasse)\b|\b{x} ?\d{{2,3}}\b'
+        make_c = 'MERCEDES-BENZ'
+    # Every word of the model, in order, whatever joins them (9-3, Range Rover).
+    words = [re.escape(w) for w in re.split(r'[\s\-]+', model_c) if w]
+    pattern = r'(?<![a-z0-9])' + r'[\s\-_]*'.join(words) + r'(?![a-z0-9])' if words else None
+    return f'{make_c.title()} {model_c.title()}', pattern
 
-    Uses the Commons file-search API with a year-specific query first, falling
-    back to make+model only. Returns the first bitmap result at 800px width, or
-    None if nothing found.
-    """
+
+def fetch_car_image(make, model, year=None, same_age=False):
+    """A picture of this model from Wikimedia Commons, as a thumbnail URL, or
+    None. The search there is loose (a Black Series CLK answers "A Series"),
+    so a picture is only used when its title names the model; no picture is
+    better than one of a different car. Among those, one dated within two
+    years of the car is preferred, since models change shape. With same_age
+    nothing else will do: used where a stranger is shown the picture as
+    their car, and an older shape would look like the wrong car."""
     import requests as _req
     headers = {'User-Agent': 'GarageSystem/1.0 (personal car maintenance app)'}
-
-    make_t = make.title()
-    model_t = model.title()
-    model_l = model.lower()
-
-    # Build candidate queries: most specific first
-    queries = []
-    if year:
-        queries.append(f'{make_t} {model_l} {year}')
-        queries.append(f'{make_t} {model_t} {year}')
-    queries.append(f'{make_t} {model_l}')
-    queries.append(f'{make_t} {model_t}')
+    words, pattern = _image_words(make or '', model or '')
+    if not pattern:
+        return None
+    named = re.compile(pattern, re.I)
 
     def _search(query):
         try:
@@ -549,7 +559,7 @@ def fetch_car_image(make, model, year=None):
                     'generator': 'search',
                     'gsrsearch': f'filetype:bitmap {query}',
                     'gsrnamespace': 6,
-                    'gsrlimit': 5,
+                    'gsrlimit': 30,
                     'prop': 'imageinfo',
                     'iiprop': 'url|mime',
                     'iiurlwidth': 800,
@@ -558,27 +568,35 @@ def fetch_car_image(make, model, year=None):
                 headers=headers,
                 timeout=8,
             )
-            pages = resp.json().get('query', {}).get('pages', {})
-            for page in pages.values():
+            answer = resp.json()
+            if 'error' in answer:
+                # Usually "search is currently too busy": no picture this time.
+                current_app.logger.info(f"Car picture search for {query!r}: {answer['error'].get('code')}")
+            pages = answer.get('query', {}).get('pages', {})
+            found = []
+            # In the order the search ranked them, not by page id.
+            for page in sorted(pages.values(), key=lambda p: p.get('index', 0)):
                 ii = page.get('imageinfo', [{}])[0]
                 mime = ii.get('mime', '')
-                if mime.startswith('image/') and 'svg' not in mime:
-                    url = ii.get('thumburl') or ii.get('url')
-                    if url:
-                        return url
+                title = str(page.get('title', '')).replace('_', ' ')
+                url = ii.get('thumburl') or ii.get('url')
+                if url and mime.startswith('image/') and 'svg' not in mime and named.search(title):
+                    years = [int(y) for y in re.findall(r'(?<!\d)(?:19[5-9]\d|20[0-4]\d)(?!\d)', title)]
+                    found.append((url, years))
+            return found
         except Exception:
-            pass
-        return None
+            return []
 
-    seen = set()
-    for q in queries:
-        if q in seen:
-            continue
-        seen.add(q)
-        url = _search(q)
-        if url:
-            return url
-    return None
+    fallback = None
+    for query in ([f'{words} {year}'] if year else []) + [words]:
+        found = _search(query)
+        if year:
+            for url, years in found:
+                if any(abs(y - int(year)) <= 2 for y in years):
+                    return url
+        if found and fallback is None:
+            fallback = found[0][0]
+    return None if (same_age and year) else fallback
 
 
 def lookup_vehicle_api(registration):

@@ -45,10 +45,11 @@ def visitor_lookup():
     image = None
     if data and data.get('make') and data.get('model'):
         try:
-            image = fetch_car_image(data['make'], data['model'], data.get('year') or None)
+            image = fetch_car_image(data['make'], data['model'], data.get('year') or None, same_age=True)
         except Exception:        # a picture is a nicety; never lose the lookup over it
             image = None
-    session['visitor_car'] = {'registration': reg, 'image': image}
+    from datetime import datetime
+    session['visitor_car'] = {'registration': reg, 'image': image, 'at': datetime.utcnow().isoformat()}
     return redirect(url_for('main.your_car'))
 
 
@@ -64,16 +65,17 @@ def your_car():
     return your_car_page()
 
 
-def your_car_page(form=None):
-    """The page itself; the sign-up route renders it too, to show a mistake
-    in the form beside the car."""
+def your_car_page(form=None, login_form=None):
+    """The page itself. The sign-up and login routes render it too, to show a
+    mistake in either form beside the car."""
     from garagesystem.cars.lookup import visitor_teaser
-    from garagesystem.users.forms import RegisterForm
+    from garagesystem.users.forms import LoginForm, RegisterForm
     from garagesystem.users.utils import turnstile_enabled
     looked_up = session['visitor_car']
     return render_template(
         'your_car.html', title='Your Car', car=visitor_teaser(looked_up['registration']), image=looked_up.get('image'),
-        form=form or RegisterForm(), today=date.today(),
+        form=form or RegisterForm(), login_form=login_form or LoginForm(),
+        logging_in=login_form is not None or request.args.get('login') == '1',
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
 
 
