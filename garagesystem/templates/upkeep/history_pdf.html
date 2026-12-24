@@ -41,6 +41,7 @@
         .fail { color: #b3261e; font-weight: bold; }
         .total-row td { font-weight: bold; border-top: 2px solid #1a1a2e; border-bottom: 0; font-size: 10.5px; }
         .note { font-size: 8.5px; color: #666; margin-top: 4px; }
+        .sub-title { font-size: 9.5px; font-weight: bold; color: #1a1a2e; margin: 8px 0 2px 0; -pdf-keep-with-next: true; }
         #footerContent { font-size: 8px; color: #999; text-align: center; }
     </style>
 </head>
@@ -263,6 +264,122 @@
     </table>
 </div>
 {% endif %}
+
+{% macro pairs_table(pairs) %}
+    <table class="info-table">
+        {% for row in pairs | batch(2) %}
+        <tr>{% for label, value in row %}<td class="label">{{ label }}</td><td{% if row | length == 1 %} colspan="3"{% endif %}>{{ value }}</td>{% endfor %}</tr>
+        {% endfor %}
+    </table>
+{% endmacro %}
+{% macro euro(n) %}{% if n is number %}&euro;{{ '{:,}'.format(n | int) }}{% else %}—{% endif %}{% endmacro %}
+
+{% if past %}
+<div class="section">
+    <div class="section-title">Past life</div>
+    {% if past.facts %}{{ pairs_table(past.facts) }}{% endif %}
+    {% if past.keepers %}
+    <p class="sub-title">Who kept it</p>
+    <table class="list-table">
+        <thead><tr><th width="40%">When</th><th width="35%">Keeper</th><th width="25%">For</th></tr></thead>
+        <tbody>{% for when, who, length in past.keepers %}<tr><td>{{ when }}</td><td>{{ who }}</td><td>{{ length }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    {% if past.tests %}
+    <p class="sub-title">Tests passed</p>
+    <table class="list-table" repeat="1">
+        <thead><tr><th width="30%">Date</th><th width="40%">Test</th><th width="30%">Valid until</th></tr></thead>
+        <tbody>{% for when, name, until in past.tests %}<tr><td>{{ when.strftime('%d/%m/%Y') }}</td><td>{{ name }}</td><td>{% if until %}{{ until.strftime('%d/%m/%Y') }}{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    {% if past.tax %}
+    <p class="sub-title">How it was taxed</p>
+    <table class="list-table">
+        <thead><tr><th width="40%">When</th><th width="60%">Taxed as</th></tr></thead>
+        <tbody>{% for when, label in past.tax %}<tr><td>{{ when }}</td><td>{{ label }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    {% if past.readings %}
+    <p class="sub-title">Odometer before the current owner</p>
+    <table class="list-table" repeat="1">
+        <thead><tr><th width="30%">Date</th><th width="30%" class="text-right">Reading</th><th width="40%">From</th></tr></thead>
+        <tbody>{% for when, km, source in past.readings %}<tr><td>{{ when.strftime('%d/%m/%Y') }}</td><td class="text-right">{{ '{:,}'.format(km) }} km</td><td>{{ source }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    {% if past.adverts %}
+    <p class="sub-title">Advertised for sale</p>
+    <table class="list-table">
+        <thead><tr><th width="25%">Seen</th><th width="55%">Advert</th><th width="20%" class="text-right">Asking</th></tr></thead>
+        <tbody>{% for when, title, price in past.adverts %}<tr><td>{{ when }}</td><td>{{ title }}</td><td class="text-right">{{ price or '—' }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    <p class="note">{{ past.source }}.</p>
+</div>
+{% endif %}
+
+{% for r in reports %}
+<div class="section">
+    <div class="section-title">{{ r.name }} &middot; {{ r.date.strftime('%d/%m/%Y') }}{% if r.mileage %} &middot; at {{ '{:,}'.format(r.mileage) }} km{% endif %}</div>
+    {% if r.facts %}{{ pairs_table(r.facts) }}{% endif %}
+    {% for heading, pairs in r.groups or [] %}
+    <p class="sub-title">{{ heading }}</p>
+    {{ pairs_table(pairs) }}
+    {% endfor %}
+    {% if r.value is defined %}
+        {% if not r.value.now %}<p class="note">The provider had no valuation for this car.</p>{% else %}
+        <table class="list-table">
+            <thead><tr><th width="28%"></th><th width="36%">To buy from a dealer</th><th width="36%">As a trade-in</th></tr></thead>
+            <tbody>
+            {% for label, f in [('Today', r.value.now), ('In a year', r.value.future)] if f %}
+            <tr><td>{{ label }}{% if f.mileage %} <span class="small muted">at {{ '{:,}'.format(f.mileage) }} km</span>{% endif %}</td>
+                <td>{{ euro(f.retail_average) }} <span class="small muted">({{ euro(f.retail_low) }} to {{ euro(f.retail_high) }})</span></td>
+                <td>{{ euro(f.trade_average) }} <span class="small muted">({{ euro(f.trade_low) }} to {{ euro(f.trade_high) }})</span></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <p class="note">{% if r.valued_as %}Valued as: {{ r.valued_as }}. {% endif %}A guide from Brego market data, not an offer.</p>
+        {% endif %}
+    {% endif %}
+    {% if r.schedule is defined %}
+        {% if not r.schedule %}<p class="note">The manufacturer's schedule for this car came back empty.</p>{% else %}
+        <table class="list-table" repeat="1">
+            <thead><tr><th width="30%">When</th><th width="55%">What</th><th width="15%" class="text-right">Labour</th></tr></thead>
+            <tbody>{% for row in r.schedule %}<tr><td>{{ row.interval or 'Service' }}</td><td>{{ row.name or ('Service' if row.regular else '') }}{% if row.tasks %} <span class="small muted">({{ row.tasks | length }} jobs and checks)</span>{% endif %}</td><td class="text-right">{% if row.hours %}{{ row.hours }} h{% endif %}</td></tr>{% endfor %}</tbody>
+        </table>
+        {% endif %}
+    {% endif %}
+    {% if r.visits is defined %}
+        {% if not r.visits %}<p class="note">The manufacturer has no dealer services on record for this car.</p>{% else %}
+        <table class="list-table" repeat="1">
+            <thead><tr><th width="14%">Date</th><th width="16%" class="text-right">Mileage</th><th width="30%">Dealer</th><th width="40%">Work</th></tr></thead>
+            <tbody>{% for v in r.visits %}<tr><td>{{ v.date.strftime('%d/%m/%Y') }}</td><td class="text-right">{% if v.mileage %}{{ '{:,}'.format(v.mileage) }} km{% endif %}</td><td>{{ v.garage }}{% if v.address %}<br><span class="small muted">{{ v.address }}</span>{% endif %}</td><td>{{ v['items'] | join(', ') }}</td></tr>{% endfor %}</tbody>
+        </table>
+        {% endif %}
+    {% endif %}
+    {% if r.built is defined %}
+        {{ pairs_table(r.built.rows) }}
+        {% if r.built.options %}
+        <p class="sub-title">Factory options</p>
+        <p>{{ r.built.options | join(' &bull; ' | safe) }}</p>
+        {% endif %}
+    {% endif %}
+    {% for chapter, tables in r.chapters or [] %}
+    <p class="sub-title">{{ chapter }}</p>
+    {% for t in tables %}
+    {% if t.title %}<p class="small muted" style="margin: 4px 0 1px 0">{{ t.title }}</p>{% endif %}
+    <table class="list-table">
+        {% if t.columns %}<thead><tr>{% for c in t.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>{% endif %}
+        <tbody>
+        {% for g in t.groups or [t] %}
+        {% if t.groups %}<tr><td colspan="{{ t.columns | length or 1 }}"><strong>{{ g.title }}</strong></td></tr>{% endif %}
+        {% for row in g.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endfor %}
+    {% endfor %}
+</div>
+{% endfor %}
 
 {% if attachments %}
 <div class="section">

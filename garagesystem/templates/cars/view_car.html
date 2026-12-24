@@ -757,6 +757,20 @@
                         <input class="form-check-input" type="checkbox" name="invoices" value="1" id="pdf-invoices">
                         <label class="form-check-label" for="pdf-invoices">Attach garage invoices</label>
                     </div>
+                    {% if pdf_has_past %}
+                    <input type="hidden" name="past" value="0">
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" name="past" value="1" id="pdf-past">
+                        <label class="form-check-label" for="pdf-past">Include its past life</label>
+                    </div>
+                    {% endif %}
+                    {% if pdf_reports %}
+                    <input type="hidden" name="reports" value="0">
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" name="reports" value="1" id="pdf-reports">
+                        <label class="form-check-label" for="pdf-reports">Include {{ 'the report' if pdf_reports == 1 else 'the %d reports' % pdf_reports }} you have for it</label>
+                    </div>
+                    {% endif %}
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>

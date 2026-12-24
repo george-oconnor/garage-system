@@ -219,7 +219,8 @@ def history_pdf(car_id):
     include_certs = flag('certs', True)
     include_invoices = flag('invoices', False)
     buf = generate_history_pdf(car, include_costs=include_costs,
-                               include_certs=include_certs, include_invoices=include_invoices)
+                               include_certs=include_certs, include_invoices=include_invoices,
+                               include_past=flag('past', False), include_reports=flag('reports', False))
     if buf is None:
         flash('Failed to generate the history PDF. Check the server logs for details.', 'danger')
         return _back_to_car(car.id)
