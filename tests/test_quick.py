@@ -122,7 +122,7 @@ def test_an_administrator_orders_on_the_sites_credit(client, user, stripe, api):
     user.is_admin = True
     _db.session.commit()
     page = client.get('/vin').get_data(as_text=True)
-    assert 'Get it' in page and 'Pay by card instead' in page
+    assert 'Get it for €0.54' in page and 'Pay by card instead' in page
     api['answers'] = [Answer(DECODED), Answer(MAKER)]
     page = client.post('/vin', data={'vin': VIN}, follow_redirects=True).get_data(as_text=True)
     assert '2020 Mini Hatch' in page and stripe.made('/checkout/sessions') == []
