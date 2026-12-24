@@ -28,11 +28,10 @@
 </div>
 <div class="mb-3">
     {{ form.password.label(class="form-label") }}
-    {{ form.password(class="form-control" + (" is-invalid" if form.password.errors else ""), autocomplete="new-password") }}
+    {{ form.password(class="form-control" + (" is-invalid" if form.password.errors else ""), autocomplete="new-password", placeholder="At least 8 characters") }}
     {% for error in form.password.errors %}
         <div class="invalid-feedback">{{ error }}</div>
     {% endfor %}
-    <div class="form-text">At least 8 characters.</div>
 </div>
 <div class="mb-3">
     {{ form.confirm_password.label(class="form-label") }}
@@ -59,6 +58,3 @@
 {% endif %}
 {% if with_car %}<input type="hidden" name="with_car" value="1">{% endif %}
 {{ form.submit(class="btn btn-primary w-100", value=submit_label or form.submit.label.text) }}
-{% if not first_account %}
-<p class="text-muted small mt-3 mb-0">We'll email you a link to confirm your address.</p>
-{% endif %}

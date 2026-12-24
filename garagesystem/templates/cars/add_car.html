@@ -27,7 +27,7 @@
     <i class="bi bi-check-circle-fill me-2 mt-1 flex-shrink-0 fs-5"></i>
     <div>
         <strong>Vehicle found</strong>{% if prefill.lookup_description %} &mdash; {{ prefill.lookup_description }}{% endif %}
-        <div class="text-muted small mt-1">Details have been pre-filled below. Review and update anything before saving.</div>
+        <div class="mt-1">Details have been pre-filled below. Review and update anything before saving.</div>
     </div>
 </div>
 {% elif prefill.parsed %}
@@ -35,7 +35,7 @@
     <i class="bi bi-info-circle-fill me-2 mt-1 flex-shrink-0 fs-5"></i>
     <div>
         <strong>{{ prefill.registration }}</strong> &mdash; {{ prefill.parsed_year_display }} registration{% if prefill.parsed_county %}, {{ prefill.parsed_county }}{% endif %}
-        <div class="text-muted small mt-1">
+        <div class="mt-1">
             {% if prefill.lookup_error %}{{ prefill.lookup_error }}{% else %}Please fill in the details below.{% endif %}
         </div>
     </div>
@@ -106,7 +106,6 @@
                     <div class="mb-3">
                         {{ form.variant.label(class="form-label") }}
                         {{ form.variant(class="form-control", placeholder="e.g. 1.8T Vector Convertible 2dr") }}
-                        <div class="form-text">Full trim/variant description from the lookup (optional).</div>
                     </div>
 
                     <div class="row g-3">

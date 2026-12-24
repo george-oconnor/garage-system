@@ -18,9 +18,16 @@
                 <h5 class="mb-0"><i class="bi bi-search me-2"></i>Enter Registration</h5>
             </div>
             <div class="card-body">
-                <p class="text-muted small mb-4">
-                    Enter the Irish registration plate.
-                </p>
+                {# What the lookup will do, said before the field. The plate's format is shown in the field itself. #}
+                {% if not lookup_available %}
+                <p class="mb-4">Year and county will be worked out from the plate; you fill in the rest.</p>
+                {% elif lookups_left is not none and lookups_left > 0 %}
+                <p class="mb-4">You have <strong>{{ lookups_left }} of {{ lookup_allowance }}</strong> automatic
+                    lookup{{ '' if lookup_allowance == 1 else 's' }} left{{ '' if lookup_for_life else ' this month' }}.</p>
+                {% elif lookups_left is not none %}
+                <p class="mb-4">You've used your {{ lookup_allowance }} automatic lookups{{ '' if lookup_for_life else ' for this month' }}, so
+                    you'll fill in the details yourself. Year and county still come from the plate.</p>
+                {% endif %}
                 <form method="POST" action="{{ url_for('cars.add_car_step1') }}">
                     {{ form.hidden_tag() }}
 
@@ -36,22 +43,6 @@
                         {% for error in form.registration.errors %}
                             <div class="invalid-feedback">{{ error }}</div>
                         {% endfor %}
-                        <div class="form-text mt-2">
-                            <i class="bi bi-info-circle me-1"></i>
-                            Dashes and spaces are optional — e.g. <code>231D12345</code> or <code>231-D-12345</code>.
-                            {% if not lookup_available %}
-                            Year and county will be worked out from the plate; you fill in the rest.
-                            {% elif lookups_left is none %}
-                            We'll look up the vehicle's details for you.
-                            {% elif lookups_left > 0 %}
-                            We'll look up the vehicle's details for you. You have
-                            <strong>{{ lookups_left }} of {{ lookup_allowance }}</strong> automatic
-                            lookup{{ '' if lookup_allowance == 1 else 's' }} left{{ '' if lookup_for_life else ' this month' }}.
-                            {% else %}
-                            You've used your {{ lookup_allowance }} automatic lookups{{ '' if lookup_for_life else ' for this month' }}, so
-                            you'll fill in the details yourself. Year and county still come from the plate.
-                            {% endif %}
-                        </div>
                     </div>
 
                     <div class="d-grid gap-2">

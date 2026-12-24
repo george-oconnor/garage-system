@@ -3,19 +3,18 @@
     {{ form.name.label(class="form-label fw-semibold") }}
     {{ form.name(class="form-control", placeholder="e.g. Timing belt, Brake fluid") }}
 </div>
-<div class="row g-3 mb-1">
+<div class="row g-3 mb-3">
     <div class="col-6">
         {{ form.interval_km.label(class="form-label") }}
-        {{ form.interval_km(class="form-control" + (" is-invalid" if form.interval_km.errors else ""), placeholder="e.g. 100000") }}
+        {{ form.interval_km(class="form-control" + (" is-invalid" if form.interval_km.errors else ""), placeholder="e.g. 100000, or blank") }}
         {% for error in form.interval_km.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
     </div>
     <div class="col-6">
         {{ form.interval_months.label(class="form-label") }}
-        {{ form.interval_months(class="form-control", placeholder="e.g. 60") }}
+        {{ form.interval_months(class="form-control", placeholder="e.g. 60, or blank") }}
     </div>
 </div>
-<div class="form-text mb-3">Whichever comes first. Leave one blank if it only goes by time or by distance.</div>
-<div class="row g-3 mb-1">
+<div class="row g-3 mb-3">
     <div class="col-sm-5">
         {{ form.last_done_date.label(class="form-label") }}
         {{ form.last_done_date(class="form-control", type="date") }}
@@ -28,7 +27,6 @@
         </div>
     </div>
 </div>
-<div class="form-text mb-3">When it was last done before you started logging it here. Events you tick it on later take over.</div>
 <div>
     {{ form.notes.label(class="form-label") }}
     {{ form.notes(class="form-control", placeholder="Optional, e.g. part numbers") }}
