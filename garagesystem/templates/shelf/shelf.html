@@ -46,7 +46,8 @@
                             {% if item.part_number %}<span class="font-monospace">{{ item.part_number }}</span>{% endif %}
                             {% if item.part_number and item.fits %} · {% endif %}
                             {% if item.fits %}Fits {{ item.fits }}{% endif %}
-                            {% if item.location %}<span class="d-md-none">{% if item.part_number or item.fits %} · {% endif %}{{ item.location }}</span>{% endif %}
+                            {% if item.min_quantity is not none %}{% if item.part_number or item.fits %} · {% endif %}Restock at {{ '%g'|format(item.min_quantity) }}{% endif %}
+                            {% if item.location %}<span class="d-md-none">{% if item.part_number or item.fits or item.min_quantity is not none %} · {% endif %}{{ item.location }}</span>{% endif %}
                         </div>
                     </td>
                     <td class="small text-muted d-none d-md-table-cell">{{ item.location or '' }}</td>
@@ -69,9 +70,6 @@
                                         aria-label="One more {{ item.name }}"><i class="bi bi-plus"></i></button>
                             </form>
                         </div>
-                        {% if item.min_quantity is not none %}
-                        <div class="text-center small text-muted">restock at {{ '%g'|format(item.min_quantity) }}</div>
-                        {% endif %}
                     </td>
                     <td class="text-end pe-3">
                         <a href="{{ url_for('shelf.edit_item', item_id=item.id) }}" class="btn btn-outline-primary btn-sm" title="Edit">
