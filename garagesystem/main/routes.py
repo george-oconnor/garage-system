@@ -212,6 +212,12 @@ def terms():
     return render_template('legal/terms.html', title='Terms of Use', legal=legal_details())
 
 
+def _vin_price():
+    """What the VIN Decoder costs, if it is on sale."""
+    from garagesystem import quick
+    return quick.KINDS['vin_decode'].price_cents if quick.on_sale() else None
+
+
 @main.route('/pricing')
 def pricing():
     """The three tiers and what each report costs. Public once tiers are
@@ -231,6 +237,7 @@ def pricing():
         'pricing.html', title='Pricing', tiers=[tiers.TIERS[k] for k in tiers.ORDER],
         checkout_events={f'{t.key}-{i}': analytics.checkout_event(analytics.tier_item(t, i)) for t in paid for i in memberships.INTERVALS},
         mine=tiers.of(garage).key if garage is not None else None, can_buy=tiers.can_buy(), reports=sold,
+        vin_price=_vin_price(),
         member=memberships.has_membership(garage), on_sale=memberships.state() == 'open', is_built=tiers.built)
 
 

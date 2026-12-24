@@ -17,6 +17,8 @@ PUBLIC_PAGES = {
                    'NCT and tax history from Cartell for {price}. Looking the car up is free.'),
     'shop.valuation': ('Car valuation by reg for Irish cars: what yours is worth today at its mileage, to buy from a '
                        'dealer and as a trade-in, from Brego market data for {price}. Looking the car up is free.'),
+    'quick.vin': ('VIN decoder for any car: the make, model, version, engine, paint and trim behind a 17-character VIN, '
+                  'for {price}. Works for imports and cars with no Irish plate.'),
     'users.register': ('Create a free {app} account and keep track of the NCT, motor tax, insurance and '
                        'servicing for every car you own.'),
     'users.login': 'Log in to {app} to see what\'s due on your cars.',
@@ -34,6 +36,7 @@ FRONT_PAGE_TITLE = '{app}: look up your car and track its NCT, tax and servicing
 FRONT_PAGE_TITLE_WITH_CHECK = '{app}: car reg check, service history, NCT and tax tracker'
 CHECK_TITLE = 'Car reg check Ireland: car history check by reg | {app}'
 VALUATION_TITLE = 'Car valuation Ireland: value your car by reg | {app}'
+VIN_TITLE = 'VIN decoder: check a car by its VIN number | {app}'
 
 
 def base_url():
@@ -68,11 +71,16 @@ def _valuation_price():
     return '€%.2f' % (reports.customer_price(reports.KINDS['valuation']) / 100)
 
 
+def _vin_price():
+    from garagesystem import quick
+    return '€%.2f' % (quick.price_cents(quick.KINDS['vin_decode']) / 100)
+
+
 def listed_endpoints():
     """The public pages that currently exist, in sitemap order."""
     pages = ['main.index']
     if _check_open():
-        pages += ['shop.check', 'shop.valuation']      # both are sold while reports are
+        pages += ['shop.check', 'shop.valuation', 'quick.vin']      # all sold while reports are
     if _registration_open():
         pages.append('users.register')
     from garagesystem import tiers
@@ -93,7 +101,7 @@ def seo_context():
         and (endpoint == 'main.index' or not current_user.is_authenticated)
         and (endpoint != 'users.register' or _registration_open())
         and (endpoint != 'main.pricing' or _tiers_enforced())
-        and (endpoint not in ('shop.check', 'shop.valuation') or _check_open())
+        and (endpoint not in ('shop.check', 'shop.valuation', 'quick.vin') or _check_open())
     )
     seo = {
         'indexable': public and cfg.get('SYSTEM') != 'DEVELOPMENT',
@@ -110,6 +118,8 @@ def seo_context():
             description, full_title = description.replace('{price}', _check_price()), CHECK_TITLE
         elif endpoint == 'shop.valuation':
             description, full_title = description.replace('{price}', _valuation_price()), VALUATION_TITLE
+        elif endpoint == 'quick.vin':
+            description, full_title = description.replace('{price}', _vin_price()), VIN_TITLE
         seo.update(
             canonical=base + url_for(endpoint),
             description=description.format(app=app_name),

@@ -83,6 +83,8 @@ def login():
             invited = sharing.waiting_for(session)
             if invited is not None:
                 return redirect(url_for('people.join', token=invited.token))
+            if session.get('quick_vin'):
+                return redirect(url_for('quick.vin'))        # the VIN they typed before they had an account
             car = _take_waiting_car(user)
             if car is not None:
                 return car
@@ -231,6 +233,8 @@ def verify_email(token):
             invited = sharing.waiting_for(session)
             if invited is not None:
                 return redirect(url_for('people.join', token=invited.token))
+            if session.get('quick_vin'):
+                return redirect(url_for('quick.vin'))        # the VIN they typed before they had an account
             cars = user.garage.cars if user.garage else []
             if len(cars) == 1:
                 return redirect(car_stop(user, cars[0]))

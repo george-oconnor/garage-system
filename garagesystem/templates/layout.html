@@ -180,7 +180,8 @@
     <div class="container text-center">
         <small>{{ app_name }} &copy; {{ now.year }}
             {% if check_open() %}<span class="mx-1">&middot;</span><a href="{{ url_for('shop.check') }}">Car history check</a>
-            <span class="mx-1">&middot;</span><a href="{{ url_for('shop.valuation') }}">Car valuation</a>{% endif %}
+            <span class="mx-1">&middot;</span><a href="{{ url_for('shop.valuation') }}">Car valuation</a>
+            <span class="mx-1">&middot;</span><a href="{{ url_for('quick.vin') }}">VIN decoder</a>{% endif %}
             {% if pricing_open() %}<span class="mx-1">&middot;</span><a href="{{ url_for('main.pricing') }}">Pricing</a>{% endif %}
             <span class="mx-1">&middot;</span><a href="{{ url_for('main.privacy') }}">Privacy</a>
             <span class="mx-1">&middot;</span><a href="{{ url_for('main.terms') }}">Terms</a>
