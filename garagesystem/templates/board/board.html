@@ -11,7 +11,10 @@
     <div class="wb-board">
         <div class="wb-header">
             <h1 class="wb-title">Garage Jobs</h1>
-            <div class="wb-date">{{ today.strftime('%a') }} {{ today | short_date }}</div>
+            {# How the board fills and empties itself is behind the "?", not in a footnote under the board. #}
+            <div class="wb-date">{{ today.strftime('%a') }} {{ today | short_date }}
+                <a tabindex="0" role="button" class="wb-help" aria-label="How the whiteboard works" data-bs-toggle="popover" data-bs-trigger="focus" data-bs-placement="bottom"
+                   data-bs-content="Reminders for servicing, NCT, motor tax, insurance, schedule items and low shelf stock add themselves when they're due within 30 days or 1,000 km. Finished jobs stay up for two weeks.">?</a></div>
         </div>
 
         <div class="wb-toolbar">
@@ -66,11 +69,7 @@
     </div>
 </div>
 
-<p class="text-muted small mt-4 mb-0">
-    <i class="bi bi-info-circle me-1"></i>Tick a job to mark it done, or open it for details, parts and status.
-    Reminders for servicing, NCT, motor tax, insurance, maintenance schedule items and low shelf stock are added
-    by themselves when they're due within 30 days or 1,000 km. Finished jobs stay up for two weeks.
-</p>
+<script>document.querySelectorAll('.wb-help').forEach(function (el) { new bootstrap.Popover(el); });</script>
 
 <!-- Add job -->
 <div class="modal fade" id="addTaskModal" tabindex="-1" aria-labelledby="addTaskModalLabel" aria-hidden="true">
