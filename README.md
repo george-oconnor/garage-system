@@ -56,6 +56,8 @@ database at `instance/garage.db` and a development secret key.
 | `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) of the Stripe webhook pointed at `/stripe/webhook`, sending `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired` and `charge.refunded` |
 | `REPORT_SALES_OPEN` | `true` lets everyone buy reports by card (needs live Stripe keys). Also a switch on the Admin page |
 | `MEMBERSHIPS_OPEN` | `true` lets everyone buy a membership (needs live Stripe keys). Also a switch on the Admin page. The webhook should also send `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted` |
+| `PLAN_EXTRAS_ON` | `true` has the nightly job fetch what each paid plan includes for its cars: the maker's service schedule once, the NCT date and a valuation every so often (`garagesystem/extras.py`). Each fetch costs the site money. Also a switch on the Admin page. |
+| `PLAN_EXTRAS_DAILY_CAP_EUR` | The most that fetching may cost in a day (default 5). |
 | `CAR_REPORTS_ENABLED` | `true` by default. Paid reports on a car (valuation, service schedule, dealer history, build sheet, history check) bought one at a time from One Auto API. Only administrators can order until the site takes payments |
 | `CAR_REPORTS_DAILY_CAP_EUR` | The most the whole site may spend on reports in a day. Default 20 |
 | `VEHICLEDATAGLOBAL_API_KEY`, `_ENDPOINT`, `_PACKAGE` | VehicleDataGlobal lookup (optional) |

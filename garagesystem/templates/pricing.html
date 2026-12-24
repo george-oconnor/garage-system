@@ -20,7 +20,7 @@
                 <p class="tmc-tier-year">&nbsp;</p>
                 {% endif %}
                 <ul>
-                    {% for line, built in t.includes %}<li><i class="bi bi-check2"></i><span>{{ line }}{% if not built %} <span class="tmc-tier-tag">Soon</span>{% endif %}</span></li>{% endfor %}
+                    {% for line, built in t.includes %}<li><i class="bi bi-check2"></i><span>{{ line }}{% if not is_built(built) %} <span class="tmc-tier-tag">Soon</span>{% endif %}</span></li>{% endfor %}
                 </ul>
                 {% if not t.month_cents %}
                     {% if not current_user.is_authenticated %}

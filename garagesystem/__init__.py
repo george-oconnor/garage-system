@@ -292,6 +292,13 @@ def create_app():
         checked, missed = memberships.sync_all()
         failed += missed
         print(f'==> Memberships checked with Stripe: {checked}, {missed} failed')
+        from garagesystem import extras
+        got = extras.run()
+        if 'skipped' in got:
+            print(f"==> Plan extras not fetched: {got['skipped']}")
+        else:
+            print(f"==> Plan extras: {got['fetched']} fetched for €{got['cents'] / 100:.2f}, {got['failed']} failed"
+                  + (', stopped at the daily limit' if got['stopped'] else ''))
         from garagesystem.reminders import send_reminders
         sent = send_reminders()
         if sent['skipped']:

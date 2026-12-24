@@ -105,6 +105,10 @@ class Config:
     REPORT_SALES_OPEN = bool(_config.get('REPORT_SALES_OPEN', False))
     # The same for memberships: garagesystem/memberships.py.
     MEMBERSHIPS_OPEN = bool(_config.get('MEMBERSHIPS_OPEN', False))
+    # Fetch what each paid plan includes for its cars, nightly (garagesystem/extras.py).
+    # Every fetch costs the site money, so it is off until switched on, and has a daily limit.
+    PLAN_EXTRAS_ON = bool(_config.get('PLAN_EXTRAS_ON', False))
+    PLAN_EXTRAS_DAILY_CAP_EUR = float(_config.get('PLAN_EXTRAS_DAILY_CAP_EUR', 5))
     # Paid lookups the site makes in a day for visitors using the plate box
     # on the home page, before they have an account. 0 takes the box away.
     VISITOR_LOOKUPS_PER_DAY = int(_config.get('VISITOR_LOOKUPS_PER_DAY', 50))

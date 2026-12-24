@@ -32,12 +32,17 @@ class Tier:
     lookup_days: int | None     # ...in this many days; None = ever
     upload_mb: int
     report_discount: int        # percent off one-off reports, except the History Check
-    includes: tuple             # the lines on the pricing page: (words, whether it is built yet).
-                                # A line stays marked "Soon" there until the site really does it.
+    # What the site fetches for the plan's cars unasked (garagesystem/extras.py):
+    recheck_months: int | None  # the NCT date is read from the register again this often
+    value_months: int | None    # and the car is valued again this often
+    fetch_cars: int             # for up to this many cars a year; 0 = the plan fetches nothing
+    includes: tuple             # the lines on the pricing page: (words, whether the site does it).
+                                # A line is marked "Soon" there until it really does: False isn't
+                                # built, and 'extras' is built but waits for PLAN_EXTRAS_ON.
 
 
 TIERS = {t.key: t for t in (
-    Tier('free', 'One Car', 0, 0, 1, False, False, 3, None, 200, 0, (
+    Tier('free', 'One Car', 0, 0, 1, False, False, 3, None, 200, 0, None, None, 0, (
         ('One car, looked up from its registration', True),
         ('Service history, mileage, fuel and running costs', True),
         ('Your own service schedule', True),
@@ -45,19 +50,19 @@ TIERS = {t.key: t for t in (
         ('Documents and certificates', True),
         ('Whiteboard and parts shelf', True),
     )),
-    Tier('few', 'A Few', 399, 3500, 5, True, False, 10, 30, 2048, 0, (
+    Tier('few', 'A Few', 399, 3500, 5, True, False, 10, 30, 2048, 0, 6, 12, 5, (
         ('Up to five cars', True),
         ('Everything in One Car', True),
         ('History PDF to hand to a buyer', True),
-        ("Manufacturer's service schedule filled in for each car", False),
-        ('NCT and tax dates re-checked twice a year', False),
-        ("Each car's value checked once a year", False),
+        ("Manufacturer's service schedule filled in for each car", 'extras'),
+        ('NCT date re-checked twice a year', 'extras'),
+        ("Each car's value checked once a year", 'extras'),
     )),
-    Tier('many', 'Too Many', 799, 6900, None, True, True, 30, 30, 10240, 20, (
+    Tier('many', 'Too Many', 799, 6900, None, True, True, 30, 30, 10240, 20, 3, 6, 20, (
         ('As many cars as you have', True),
         ('Everything in A Few', True),
-        ('NCT and tax dates re-checked every three months', False),
-        ("Each car's value checked twice a year", False),
+        ('NCT date re-checked every three months', 'extras'),
+        ("Each car's value checked twice a year", 'extras'),
         ('Share your garage with other people', False),
         ('20% off reports, except the History Check', True),
     )),
@@ -68,6 +73,14 @@ FREE, TOP = TIERS['free'], TIERS['many']
 
 def enforced():
     return bool(current_app.config.get('TIERS_ENFORCED'))
+
+
+def built(flag):
+    """Whether a line on the pricing page is something the site does today."""
+    if flag == 'extras':
+        from garagesystem import extras
+        return extras.switched_on()
+    return bool(flag)
 
 
 def of(garage):
