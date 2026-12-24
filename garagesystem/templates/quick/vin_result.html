@@ -1,0 +1,21 @@
+{% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{% block content %}
+<div class="cp cp-narrow">
+    <section class="cp-band">
+        <a class="cp-back" href="{{ url_for('users.account') }}"><i class="bi bi-arrow-left me-1"></i>Account</a>
+        <h1>{{ facts.name or 'VIN Decoder' }}</h1>
+        <p class="cp-band-sub"><span class="qk-vin">{{ vin }}</span></p>
+    </section>
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>What The VIN Says</h2><span class="cp-src">{{ purchase.done_at.strftime('%-d %B %Y') }}</span></div>
+        <div class="cp-facts">
+            {% for label, value in facts.rows %}<div><p class="cp-label">{{ label }}</p><p class="cp-value">{{ value }}</p></div>{% endfor %}
+        </div>
+        <form method="POST" action="{{ url_for('quick.add_decoded', token=purchase.token) }}" class="mt-4">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="cp-do"><i class="bi bi-plus-lg me-1"></i>Add this car to my garage</button>
+        </form>
+    </div>
+</div>
+{% endblock content %}

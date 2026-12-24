@@ -1,0 +1,32 @@
+{% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{% macro euro(n) %}{% if n is number %}€{{ '{:,}'.format(n | int) }}{% else %}—{% endif %}{% endmacro %}
+{% block content %}
+<div class="cp">
+    <section class="cp-band">
+        <a class="cp-back" href="{{ url_for('users.account') }}"><i class="bi bi-arrow-left me-1"></i>Account</a>
+        <h1>Valuation</h1>
+        <p class="cp-band-sub">{{ ask.desc }}</p>
+    </section>
+    {% if not value.now %}<div class="cp-note">There was no valuation for this version.</div>{% else %}
+    <p class="cp-lead">A guide from Brego market data, not an offer.</p>
+    <div class="cp-grid mt-3">
+        <div class="cp-card cp-pad vl-card">
+            <div class="cp-head"><h2>{{ purchase.done_at.strftime('%-d %B %Y') }}</h2><span class="cp-src">at {{ '{:,}'.format(ask.km) }} km</span></div>
+            <div class="vl-top">
+                <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euro(value.now.retail_average) }}</p>
+                <p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euro(value.now.trade_average) }}</p>
+            </div>
+            {% if value.now.points %}
+            <div class="cp-scale vl-scale" aria-hidden="true">{% for p in value.now.points %}<span{% if p.shown %} class="cp-scale-on"{% endif %} style="left: {{ p.pct }}%"></span>{% endfor %}</div>
+            <ul class="cp-scale-key vl-key">
+                {% for p in value.now.points %}
+                <li{% if p.shown %} class="cp-scale-on"{% endif %}><i style="background: {{ p.colour }}"></i><span>{{ p.label }}</span><strong>{{ euro(p.value) }}</strong></li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock content %}

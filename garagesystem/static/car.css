@@ -402,3 +402,8 @@ i.pl-x-none { background: #dfe5ec; }
 .ac .cp-row { flex-wrap: wrap; }
 .ac .cp-row > .cp-title, .ac .cp-row > .cp-row-main { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
 .ac-end { margin-left: auto; }
+
+/* ---------- Bought without a car in the garage: a VIN, a model's value ---------- */
+.qk-vin { font-family: 'Courier New', monospace; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+input.qk-vin { max-width: 26rem; }
+.qk-versions { display: flex; flex-direction: column; gap: 6px; max-height: 22rem; overflow-y: auto; padding: 2px; }

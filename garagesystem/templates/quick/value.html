@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{% block content %}
+<div class="cp cp-narrow">
+    <section class="cp-band">
+        <h1>Valuation</h1>
+        <p class="cp-band-sub">No registration to hand? Value a car by its make and model.</p>
+    </section>
+    <div class="cp-card cp-pad">
+        <form method="GET" class="d-flex flex-wrap gap-2 align-items-end">
+            {% if by_card and current_user.is_admin %}<input type="hidden" name="card" value="1">{% endif %}
+            <div class="flex-grow-1" style="min-width: 14rem">
+                <label class="form-label" for="q">Make and model</label>
+                <input class="form-control" id="q" name="q" value="{{ q }}" placeholder="Volkswagen Golf 2.0 TDI" required minlength="3" maxlength="80"{% if not found %} autofocus{% endif %}>
+            </div>
+            <div style="max-width: 8rem">
+                <label class="form-label" for="year">Year</label>
+                <input class="form-control" id="year" name="year" value="{{ year or '' }}" inputmode="numeric" maxlength="4" placeholder="2019">
+            </div>
+            <button type="submit" class="cp-do">Find it</button>
+        </form>
+
+        {% if searched and not found %}
+        <div class="cp-note mt-4">Nothing matched. Try fewer words, or leave the year out.</div>
+        {% elif found %}
+        <form method="POST" class="mt-4">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="hidden" name="year" value="{{ year or '' }}">
+            <p class="cp-label">Which One</p>
+            <div class="qk-versions">
+                {% for id, desc in found %}
+                <label class="form-check"><input class="form-check-input" type="radio" name="version" value="{{ id }}" required{% if form.get('version') == id %} checked{% endif %}> <span class="form-check-label">{{ desc }}</span></label>
+                {% endfor %}
+            </div>
+            <div class="d-flex flex-wrap gap-3 mt-4">
+                <div>
+                    <label class="form-label" for="registered">First registered</label>
+                    <input class="form-control" type="month" id="registered" name="registered" value="{{ form.get('registered', '') }}" max="{{ this_month }}" required>
+                </div>
+                <div>
+                    <label class="form-label" for="mileage">Mileage</label>
+                    <div class="input-group" style="max-width: 18rem">
+                        <input class="form-control" id="mileage" name="mileage" inputmode="numeric" required maxlength="9" value="{{ form.get('mileage', '') }}">
+                        <select class="form-select" name="unit" aria-label="Unit" style="max-width: 6.5rem">
+                            <option value="km"{% if form.get('unit') != 'miles' %} selected{% endif %}>km</option>
+                            <option value="miles"{% if form.get('unit') == 'miles' %} selected{% endif %}>miles</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            {% include 'quick/_pay.html' %}
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endblock content %}
