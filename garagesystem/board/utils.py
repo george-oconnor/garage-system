@@ -83,22 +83,24 @@ def car_due_specs(car, today=None):
 
     nct = insights['nct']
     if nct and not nct.get('booked_date'):
+        test = 'Commercial test' if nct.get('commercial') else 'NCT'
+        a_test = 'commercial test' if nct.get('commercial') else 'NCT'
         if nct['status'] == 'retest_required':
             specs.append(_spec(
-                f'nct:{car.id}', f"retest-{nct['basis_date'].isoformat()}", 'nct', 'NCT retest',
+                f'nct:{car.id}', f"retest-{nct['basis_date'].isoformat()}", 'nct', f'{test} retest',
                 car_id=car.id, overdue=True,
-                notes=f"Failed the NCT on {nct['basis_date'].strftime('%d/%m/%Y')}. Fix the fail items and book the retest.",
+                notes=f"Failed the {a_test} on {nct['basis_date'].strftime('%d/%m/%Y')}. Fix the fail items and book the retest.",
             ))
         elif nct['status'] == 'overdue_unknown':
             specs.append(_spec(
-                f'nct:{car.id}', 'unknown', 'nct', 'NCT: none on record',
+                f'nct:{car.id}', 'unknown', 'nct', f'{test}: none on record',
                 car_id=car.id, overdue=True,
-                notes='No NCT is on record and the car is old enough to need one. Add the last NCT as an event, or book one.',
+                notes=f'No {a_test} is on record and the car is old enough to need one. Add the last one as an event, or book one.',
             ))
         elif nct.get('due_date'):
             cycle = nct['basis_date'].isoformat() if nct.get('basis_date') else 'first'
             specs.append(_spec(
-                f'nct:{car.id}', cycle, 'nct', 'NCT due',
+                f'nct:{car.id}', cycle, 'nct', f'{test} due',
                 car_id=car.id, due_date=nct['due_date'],
                 due_soon=nct['overdue'] or _date_soon(nct['due_date'], today), overdue=nct['overdue'],
             ))

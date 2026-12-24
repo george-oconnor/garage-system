@@ -97,3 +97,23 @@ def test_a_link_under_a_line_of_text_goes_top_right_on_the_page(app, client, db)
     # A tile with nothing else under its heading keeps its link there.
     import re
     assert re.search(r'class="cp-sub" href="[^"]+">Add your renewal date<', page)
+
+
+def test_a_test_logged_without_a_result_asks_for_it():
+    nct = {'status': 'scheduled', 'due_date': date(2027, 11, 15), 'basis_date': date(2026, 5, 19), 'overdue': False,
+           'awaiting_result': {'date': date(2026, 12, 22), 'event_id': 7}, 'commercial': True}
+    test = tiles({'nct': nct}, result_href='/events/7/edit')['Commercial test']       # named by the test, not only the register
+    assert (test['big'], test['sub'], test['tone']) == ('Tested', 'Yesterday · no result logged', 'soon')
+    assert (test['link'], test['href']) == ('Add the result', '/events/7/edit')
+    old = tiles({'nct': {**nct, 'commercial': False, 'awaiting_result': {'date': date(2026, 5, 19), 'event_id': 7}}})['NCT']
+    assert old['sub'] == 'On 19 May 2026 · no result logged' and old['link'] is None
+
+
+def test_the_page_links_a_test_with_no_result_to_its_edit_form(app, client, db):
+    from tests.factories import make_car, make_event
+    car = make_car()
+    event = make_event(car, date.today(), 'NCT')
+    db.session.commit()
+    page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert f'href="/events/{event.id}/edit">Add the result' in page and 'Today · no result logged' in page
+    assert client.get('/cars').status_code == 200

@@ -324,12 +324,22 @@ def compute_car_insights(car, today=None):
     # biennial until 10yo, then annual). No registration-date data available, so
     # anything derived without a real NCT event on file is flagged as an estimate. ---
     # Only tests that have actually happened count towards the due date — a
-    # future-dated NCT event is a booked appointment, surfaced separately. ---
+    # future-dated NCT event is a booked appointment, surfaced separately. And a
+    # test only counts once its result is in: one logged without a result is a
+    # booking whose day has come, not a pass, so the due date stays as it was
+    # and the tile asks for the result. ---
     nct_events = sorted((e for e in car.service_events if e.event_type == 'NCT'), key=lambda e: e.date)
-    past_ncts = [e for e in nct_events if e.date <= today]
+    past_ncts = [e for e in nct_events if e.date <= today and e.nct_result]
     upcoming_ncts = [e for e in nct_events if e.date > today]
+    no_result = [e for e in nct_events if e.date <= today and not e.nct_result
+                 and (not past_ncts or e.date > past_ncts[-1].date)]
+    from garagesystem.cars import certs
     from garagesystem.cars.facts import car_facts
-    lookup_nct_due = car_facts(car).get('nct_due_date')
+    facts = car_facts(car)
+    lookup_nct_due = facts.get('nct_due_date')
+    # A goods vehicle takes the commercial test (CVRT): every year, from its first birthday.
+    commercial = (certs.is_commercial(car, nct_events[-1]) if nct_events
+                  else 'GOODS' in (facts.get('tax_basis') or '').upper())
     if past_ncts:
         last_nct = past_ncts[-1]
         if last_nct.nct_result == 'Fail':
@@ -344,7 +354,7 @@ def compute_car_insights(car, today=None):
             }
         else:
             age_at_test = (last_nct.date - _date(car.year, 7, 1)).days / 365.25 if car.year else None
-            interval_years = 1 if (age_at_test is not None and age_at_test >= 10) else 2
+            interval_years = 1 if commercial or (age_at_test is not None and age_at_test >= 10) else 2
             next_due_date = add_months(last_nct.date, interval_years * 12)
             insights['nct'] = {
                 'status': 'scheduled',
@@ -359,8 +369,9 @@ def compute_car_insights(car, today=None):
                            'overdue': lookup_nct_due < today, 'from_lookup': True}
     elif car.year:
         age = today.year - car.year
-        if age < 4:
-            first_due = _date(car.year + 4, 7, 1)
+        first_at = 1 if commercial else 4
+        if age < first_at:
+            first_due = _date(car.year + first_at, 7, 1)
             insights['nct'] = {'status': 'first_due', 'due_date': first_due, 'overdue': first_due < today, 'estimated': True}
         else:
             insights['nct'] = {'status': 'overdue_unknown', 'estimated': True}
@@ -370,6 +381,12 @@ def compute_car_insights(car, today=None):
         if insights['nct'] is None:
             insights['nct'] = {'status': 'booked', 'due_date': booked_date, 'overdue': False}
         insights['nct']['booked_date'] = booked_date
+    if no_result:
+        if insights['nct'] is None:
+            insights['nct'] = {'status': 'awaiting_result', 'due_date': None, 'overdue': False}
+        insights['nct']['awaiting_result'] = {'date': no_result[-1].date, 'event_id': no_result[-1].id}
+    if insights['nct'] is not None:
+        insights['nct']['commercial'] = commercial
 
     # --- Running costs ---
     total_spend = car.total_service_spend

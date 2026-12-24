@@ -160,3 +160,56 @@ def test_no_service_item_means_no_estimate(db):
     car = make_car()
     make_event(car, date(2026, 3, 1), 'Service')
     assert compute_car_insights(car, TODAY)['next_service'] is None
+
+
+def test_a_test_with_no_result_is_not_a_pass(db):
+    # The May pass has its due date typed in. A test logged for today with no
+    # result must not replace it with a guess: it asks for the result instead.
+    car = make_car(year=2007)
+    make_event(car, date(2026, 5, 19), 'NCT', nct_result='Pass', nct_next_due=date(2026, 11, 20))
+    waiting = make_event(car, TODAY, 'NCT')
+    db.session.flush()
+    nct = compute_car_insights(car, TODAY)['nct']
+    assert (nct['due_date'], nct['basis_date'], nct.get('manual')) == (date(2026, 11, 20), date(2026, 5, 19), True)
+    assert nct['awaiting_result'] == {'date': TODAY, 'event_id': waiting.id}
+    # Once the result is in, it is the latest test and nothing is asked for
+    waiting.nct_result, waiting.nct_next_due = 'Pass', date(2027, 11, 20)
+    nct = compute_car_insights(car, TODAY)['nct']
+    assert nct['due_date'] == date(2027, 11, 20) and 'awaiting_result' not in nct
+
+
+def test_a_test_with_no_result_before_the_latest_one_is_not_asked_about(db):
+    # As when an earlier test was logged from the readings on a certificate
+    car = make_car(year=2007)
+    make_event(car, date(2025, 5, 2), 'NCT')
+    make_event(car, date(2026, 5, 19), 'NCT', nct_result='Pass')
+    db.session.flush()
+    nct = compute_car_insights(car, TODAY)['nct']
+    assert nct['basis_date'] == date(2026, 5, 19) and 'awaiting_result' not in nct
+    # ...and on its own, with nothing else known, it is still asked about
+    lone = make_car(registration='07D2', year=None)
+    make_event(lone, date(2026, 5, 19), 'NCT')
+    db.session.flush()
+    nct = compute_car_insights(lone, TODAY)['nct']
+    assert nct['status'] == 'awaiting_result' and nct['due_date'] is None and nct['awaiting_result']['date'] == date(2026, 5, 19)
+
+
+def test_a_commercial_test_is_yearly_whatever_the_age(db):
+    van = make_car(year=2020, lookup_data='{"success": true, "result": {"vehicle_tax_type": "Vehicle taxed as GOODS"}}')
+    car = make_car(registration='201D2', year=2020)
+    for each in (van, car):
+        make_event(each, date(2026, 5, 19), 'NCT', nct_result='Pass')
+    db.session.flush()
+    theirs, ours = compute_car_insights(van, TODAY)['nct'], compute_car_insights(car, TODAY)['nct']
+    assert (theirs['due_date'], theirs['commercial']) == (date(2027, 5, 19), True)
+    assert (ours['due_date'], ours['commercial']) == (date(2028, 5, 19), False)       # a private car under ten: two years
+    # A test called a CVRT is a commercial one even where the register says nothing
+    named = make_car(registration='201D3', year=2020)
+    make_event(named, date(2026, 5, 19), 'NCT', title='CVRT Test', nct_result='Pass')
+    db.session.flush()
+    assert compute_car_insights(named, TODAY)['nct']['due_date'] == date(2027, 5, 19)
+    # With no test on record, a van is first tested at a year old, a car at four
+    new_van = make_car(registration='261D1', year=2026, lookup_data=van.lookup_data)
+    new_car = make_car(registration='261D2', year=2026)
+    assert compute_car_insights(new_van, TODAY)['nct']['due_date'] == date(2027, 7, 1)
+    assert compute_car_insights(new_car, TODAY)['nct']['due_date'] == date(2030, 7, 1)
