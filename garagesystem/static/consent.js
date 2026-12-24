@@ -9,6 +9,11 @@
  * pattern ("/cars/<int:car_id>") rather than its real address, the route's
  * name rather than its title, campaign tags only from the query string, and
  * the referring page only when it's another site.
+ *
+ * Buying is measured as events (garagesystem/analytics.py): the ones the
+ * server hands this page in data-events go once Analytics has loaded, and a
+ * form or button with data-ga-submit sends its own as the form is submitted,
+ * which is how leaving for the payment page is counted.
  */
 (function () {
     'use strict';
@@ -22,6 +27,13 @@
     var COOKIE = 'cookie_consent';
     var SIX_MONTHS = 60 * 60 * 24 * 182;
     var loaded = false;
+    var waiting = [];
+    try { waiting = JSON.parse(script.getAttribute('data-events') || '[]') || []; } catch (e) { waiting = []; }
+
+    function send(event) {
+        if (!loaded || !event || !event.name) return;
+        window.gtag('event', event.name, event.params || {});
+    }
 
     function readChoice() {
         var m = document.cookie.match(/(?:^|;\s*)cookie_consent=(granted|denied)(?:;|$)/);
@@ -68,7 +80,19 @@
         s.async = true;
         s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(GA_ID);
         document.head.appendChild(s);
+        waiting.forEach(send);
+        waiting = [];
     }
+
+    // An order form says what is being bought; with two buttons (a year, a
+    // month), the one pressed says it instead.
+    document.addEventListener('submit', function (e) {
+        var form = e.target, by = e.submitter;
+        var source = by && by.hasAttribute && by.hasAttribute('data-ga-submit') ? by : form;
+        var raw = source && source.getAttribute && source.getAttribute('data-ga-submit');
+        if (!raw) return;
+        try { send(JSON.parse(raw)); } catch (err) { /* a mangled attribute measures nothing */ }
+    });
 
     function forgetAnalytics() {
         if (GA_ID) window['ga-disable-' + GA_ID] = true;

@@ -484,7 +484,14 @@ def order_report(car_id, kind):
         if kind.key == 'refresh':
             flash('Car details refreshed from the register.', 'success')
         return redirect(url_for('cars.view_report', car_id=car.id, report_id=report.id))
+    checkout_event = None
+    if by_card and not problem:
+        from garagesystem import analytics
+        item = analytics.report_item(kind, card_price)
+        analytics.viewed(item)
+        checkout_event = analytics.checkout_event(item)
     return render_template('cars/report_order.html', title=kind.name, car=car, kind=kind, problem=problem,
+                           checkout_event=checkout_event,
                            offer=reports.offer(car, kind), previous=reports.latest(car, kind.key),
                            by_card=by_card, price=card_price if by_card else kind.cost_cents,
                            try_card=card_price is not None and not by_card, test_card=payments.test_mode())
@@ -503,6 +510,8 @@ def view_report(car_id, report_id):
         if report.status == 'failed':
             bought = payments.report_failed(report)
             if bought is not None and bought.status == 'refunded':
+                from garagesystem import analytics
+                analytics.refunded(bought)
                 flash(f"There was a problem fetching the {kind.name.lower()} for your car. "
                       f"You have been refunded €{bought.amount_cents / 100:.2f}.", 'refund')
     is_check = report.kind == 'history_check' and report.status == 'ready'

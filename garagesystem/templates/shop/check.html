@@ -21,7 +21,7 @@
         {% else %}
         <p>{{ kind.blurb }}</p>
         {% if problem %}<div class="cp-note mb-3">{{ problem }}</div>{% endif %}
-        <form method="POST">
+        <form method="POST"{% if checkout_event %} data-ga-submit='{{ checkout_event | tojson }}'{% endif %}>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if current_user.is_authenticated %}<input type="hidden" name="registration" value="{{ car.registration }}">{% endif %}
             <label class="form-label" for="mileage">Mileage in the advert</label>

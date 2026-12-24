@@ -3,6 +3,7 @@ says it is paid, and the money back if the report can't be had."""
 import hashlib
 import hmac
 import json
+import re
 import time
 from datetime import date, datetime, timedelta
 
@@ -511,3 +512,58 @@ def test_the_test_switch_is_saved_from_the_admin_page_and_hidden_without_both(ap
 def test_the_pay_pages_say_stripe_and_leave_refunds_to_the_terms(app, shop, buyer, stripe, api):
     page = shop.get(_order_url(buyer)).get_data(as_text=True)
     assert 'Card payment secured by Stripe.' in page and 'refunded' not in page.lower()
+
+
+# ── Google Analytics hears of it (garagesystem/analytics.py) ─
+
+def _events(html):
+    """The events a page hands to consent.js."""
+    return json.loads(re.search(r"data-events='([^']*)'", html).group(1))
+
+
+def test_analytics_hears_of_the_purchase_journey(app, shop, buyer, stripe, api):
+    # Off: nothing on the pages, nothing kept for later
+    page = shop.get(_order_url(buyer)).get_data(as_text=True)
+    assert 'data-ga-submit' not in page and 'data-events' not in page
+    app.config['GA_MEASUREMENT_ID'] = 'G-TEST123456'
+    item = {'item_id': 'valuation', 'item_name': 'Valuation', 'item_category': 'Report', 'price': 2.99, 'quantity': 1}
+    what = {'currency': 'EUR', 'value': 2.99, 'items': [item]}
+
+    # Looking at the order page, then leaving it for Stripe
+    page = shop.get(_order_url(buyer)).get_data(as_text=True)
+    assert _events(page) == [{'name': 'view_item', 'params': what}]
+    form = re.search(r"<form method=\"POST\" data-ga-submit='([^']*)'", page).group(1)
+    assert json.loads(form) == {'name': 'begin_checkout', 'params': what}
+    assert '251D561' not in form and 'bea' not in form                       # what, never whose
+
+    # Paid: the page they land on says so, once
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    stripe.pay('cs_test_1')
+    api['answers'] = [Answer(VALUATION)]
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    landed = shop.get(r.headers['Location']).get_data(as_text=True)
+    assert _events(landed) == [{'name': 'purchase', 'params': {**what, 'transaction_id': f'p{purchase.id}'}}]
+    shop.get(f'/purchases/{purchase.id}/return')                              # coming back again
+    assert _events(shop.get('/account').get_data(as_text=True)) == []
+
+
+def test_analytics_hears_of_a_refund_and_not_of_an_administrator(app, shop, buyer, stripe, api, client):
+    app.config['GA_MEASUREMENT_ID'] = 'G-TEST123456'
+    _start(shop, buyer)
+    purchase = Purchase.query.one()
+    stripe.pay('cs_test_1')
+    api['answers'] = [Answer(FAILED, 404)]
+    r = shop.get(f'/purchases/{purchase.id}/return')
+    events = _events(shop.get(r.headers['Location']).get_data(as_text=True))
+    # The purchase, then its refund, so the two cancel out
+    assert [(e['name'], e['params']['transaction_id'], e['params']['value']) for e in events] == [
+        ('purchase', f'p{purchase.id}', 2.99), ('refund', f'p{purchase.id}', 2.99)]
+    # The administrator trying the card checkout isn't a customer
+    own = Car(garage_id=1, registration='191C999', make='Skoda', model='Octavia', year=2019)
+    _db.session.add(own)
+    _db.session.flush()
+    _db.session.add(MileageLog(car_id=own.id, date=date(2026, 12, 1), mileage=90000))
+    _db.session.commit()
+    page = client.get(f'/cars/{own.id}/reports/order/valuation?card=1').get_data(as_text=True)
+    assert 'Pay €2.99' in page and 'data-ga-submit' not in page and _events(page) == []

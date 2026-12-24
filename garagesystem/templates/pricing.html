@@ -41,8 +41,8 @@
                             <input class="form-check-input" type="checkbox" id="agree-{{ t.key }}" name="agree" value="1" required>
                             <label class="form-check-label" for="agree-{{ t.key }}">Start straight away. I understand there's no refund once anything is fetched for my cars.</label>
                         </div>
-                        <button type="submit" name="interval" value="year" class="btn btn-primary">{{ euro(t.year_cents) }} a year</button>
-                        <button type="submit" name="interval" value="month" class="btn btn-outline-primary">{{ euro(t.month_cents) }} a month</button>
+                        <button type="submit" name="interval" value="year" class="btn btn-primary"{% if checkout_events[t.key ~ '-year'] %} data-ga-submit='{{ checkout_events[t.key ~ '-year'] | tojson }}'{% endif %}>{{ euro(t.year_cents) }} a year</button>
+                        <button type="submit" name="interval" value="month" class="btn btn-outline-primary"{% if checkout_events[t.key ~ '-month'] %} data-ga-submit='{{ checkout_events[t.key ~ '-month'] | tojson }}'{% endif %}>{{ euro(t.month_cents) }} a month</button>
                     </form>
                 {% elif on_sale and not current_user.is_authenticated %}
                     <a class="btn btn-outline-primary w-100" href="{{ url_for('users.register') }}">Create a free account first</a>
