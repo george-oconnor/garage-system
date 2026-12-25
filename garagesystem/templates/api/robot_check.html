@@ -10,7 +10,8 @@
 <title>Robot check</title>
 <style>
   html, body { margin: 0; padding: 0; background: transparent; }
-  body { display: flex; justify-content: center; }
+  /* The check's box is as wide as the room the app gives it, to sit square in the app's own card. */
+  #check { width: 100%; }
 </style>
 </head>
 <body>
@@ -64,6 +65,7 @@
       sitekey: {{ site_key|tojson }},
       appearance: 'interaction-only',
       theme: 'dark',
+      size: 'flexible',
       callback: function (token) { clearTimeout(watching); lastError = null; tell({ token: token }); },
       'expired-callback': function () { tell({ token: null }); watch(); },
       'error-callback': function (code) {
@@ -72,7 +74,9 @@
         // A key or a hostname the check won't have is not going to mend itself: say so at once.
         if (/^(110[12]|400)/.test(lastError)) { report('refused to run'); }
       },
-      'timeout-callback': function () { lastError = 'timeout'; tell({ token: null, error: lastError }); watch(); },
+      // Nobody tapped it in time. That is not trouble: an answer is fetched ahead of time, and
+      // the app keeps the box out of sight until someone is waiting on it. Start afresh, quietly.
+      'timeout-callback': function () { tell({ token: null, asking: false }); build(); },
       'unsupported-callback': function () { lastError = 'unsupported'; tell({ token: null, error: lastError }); report('unsupported'); },
       // While it waits for a tap there is nothing stuck: the wait is the person's.
       'before-interactive-callback': function () { clearTimeout(watching); tell({ asking: true }); },

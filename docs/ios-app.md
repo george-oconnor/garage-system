@@ -36,8 +36,11 @@ size (all but transparent will do): a web view that is in no window, or has
 no size, is out of sight to iOS, which slows its timers until the check
 never finishes. The page posts `{"token": "..."}`
 when it has an answer, `{"token": null}` when that answer has expired, and
-`{"asking": true}` / `{"asking": false}` around the rare times it wants a
-tap, which is when the app makes room to show it. Send the latest token as
+`{"asking": true}` / `{"asking": false}` around the times it wants a
+tap. The app shows the box only when it is asking and someone is waiting on
+the answer: an answer is fetched ahead of time, and a box nobody has a use
+for yet is left out of sight (one not tapped in time starts afresh by
+itself). The box is as wide as the web view. Send the latest token as
 `robot` with each call below. A token is good for one call: afterwards run
 `again()` in the page for a fresh one. A missing or refused token is answered
 with 403 `robot`.
