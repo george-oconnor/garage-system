@@ -267,6 +267,22 @@ def set_tier(garage_id):
     return redirect(url_for('main.settings'))
 
 
+@main.route('/settings/stock-photo/<int:photo_id>/wrong', methods=['POST'])
+@login_required
+def wrong_stock_photo(photo_id):
+    """This stock photo is the wrong car (Admin page): take it down for good."""
+    if not current_user.is_admin:
+        abort(403)
+    from garagesystem import db
+    from garagesystem.cars import photos
+    from garagesystem.models import StockPhoto
+    photo = db.session.get(StockPhoto, photo_id) or abort(404)
+    if not photo.wrong:
+        photos.take_down(photo)
+    flash('That picture is taken down and won\'t be used again.', 'success')
+    return redirect(url_for('main.settings') + '#stock-photos')
+
+
 @main.route('/settings/finance')
 @login_required
 def finance():

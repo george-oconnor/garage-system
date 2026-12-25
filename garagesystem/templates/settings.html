@@ -199,6 +199,23 @@
             </div>
         </div>
 
+        {% if stock_photos %}
+        <div class="cp-card cp-pad" id="stock-photos">
+            <div class="cp-head"><h2>Stock Photos</h2><span class="cp-src">{{ stock_photos | length }} showing</span></div>
+            <div class="adm-photos">
+                {% for p in stock_photos %}
+                <form method="POST" action="{{ url_for('main.wrong_stock_photo', photo_id=p.id) }}" class="adm-photo">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <img src="{{ p.url }}" alt="{{ p.what }}" loading="lazy">
+                    <p class="cp-title mb-0">{{ p.what }}</p>
+                    <p class="cp-meta mb-2">{{ day(p.when) }}</p>
+                    <button type="submit" class="cp-quiet">Wrong Car</button>
+                </form>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
         <div class="cp-card cp-pad">
             <div class="cp-head"><h2>Reports Bought</h2>{% if spend.failed %}<span class="cp-pill cp-pill-red">{{ spend.failed }} failed</span>{% endif %}</div>
             {% if spend.recent %}
