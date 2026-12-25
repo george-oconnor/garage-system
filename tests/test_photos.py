@@ -151,3 +151,59 @@ def test_a_visitor_sees_the_stock_photo_and_their_new_car_keeps_it_for_the_week(
     assert car.image_url == LINK and car.image_until == photos.until_of(LINK)
     free = car_from(1, '201-D-1235', found, None, 'https://example.org/free.jpg')
     assert free.image_until is None
+
+
+FOCUS = {'success': True, 'result': [
+    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': 'Saloon', 'manufactured_year': '2019',
+     'image_ids': {'front_right': 'sal-1'}, 'colour_desc_list': ['Moondust Silver']},
+    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': '5 Door Hatchback', 'manufactured_year': '2019',
+     'image_ids': {'front_right': 'hat-silver'}, 'colour_desc_list': ['Moondust Silver']},
+    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': '5 Door Hatchback', 'manufactured_year': '2019',
+     'image_ids': {'front_right': 'hat-red'}, 'colour_desc_list': ['Frozen White', 'Race Red']}]}
+
+
+def test_the_picture_is_of_the_cars_own_body_and_one_that_comes_in_its_colour(app, images):
+    # The lookup's own answer says what shape the car is
+    assert photos.body_in('{"success": true, "result": {"body_type_desc": "HATCHBACK"}}') == 'HATCHBACK'
+    assert photos.body_in({'result': {'body_type_desc': ' Estate '}}) == 'Estate'
+    assert photos.body_in('{"result": {}}') == photos.body_in('not json') == photos.body_in(None) == photos.body_in('[]') == ''
+    # A red hatchback isn't shown the saloon that happens to come first, nor the hatchback with no red
+    images['answers'] = [Answer(FOCUS), Answer(IMAGE)]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Red', body='HATCHBACK') == LINK
+    assert images['calls'][1][1]['image_id'] == 'hat-red' and images['calls'][1][1]['generic_colour_desc'] == 'Red'
+    # The saloon gets its own, not the link the hatchback was given
+    images['answers'] = [Answer(FOCUS), Answer({'success': True, 'result': {'image_url': LINK + 'saloon'}})]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Red', body='Saloon') == LINK + 'saloon'
+    assert images['calls'][3][1]['image_id'] == 'sal-1'
+    # And each is shared with the next car of the same shape
+    assert photos.stock_photo('Ford', 'Focus', 2019, 'red', body='hatchback') == LINK and len(images['calls']) == 4
+
+
+def test_no_picture_of_that_body_means_a_free_one_not_another_shape(app, images):
+    images['answers'] = [Answer(FOCUS)]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Red', body='ESTATE') is None and len(images['calls']) == 1
+    images['answers'] = [Answer(FOCUS)]
+    assert photos.first_picture('FORD', 'FOCUS', 2019, 'Red', body='ESTATE') == 'https://example.org/free.jpg'
+    assert StockPhoto.query.count() == 0
+    # A service that names no bodies, or a car whose body isn't known, takes what there is
+    bare = {'success': True, 'result': [{'image_ids': {'front': 'any-1'}}]}
+    images['answers'] = [Answer(bare), Answer(IMAGE)]
+    assert photos.stock_photo('FORD', 'KA', 2019, body='HATCHBACK') == LINK
+    images['answers'] = [Answer(FOCUS), Answer({'success': True, 'result': {'image_url': LINK + 'any'}})]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Silver') == LINK + 'any'
+    assert images['calls'][-1][1]['image_id'] == 'sal-1'
+
+
+def test_a_looked_up_car_is_pictured_in_the_body_the_lookup_gave(app, images, monkeypatch):
+    app.config.update(REGISTRATION_OPEN=True, VEHICLE_LOOKUP_PROVIDER='oneauto', VISITOR_LOOKUPS_PER_DAY=50)
+    found = {'make': 'FORD', 'model': 'FOCUS', 'variant': 'ST-LINE', 'colour': 'Red', 'fuel_type': 'PETROL',
+             'engine_size': '1.0', 'transmission': 'MANUAL', 'year': '2019', 'vin': '', 'description': 'Ford Focus'}
+    raw = '{"success": true, "result": {"body_type_desc": "HATCHBACK"}}'
+    monkeypatch.setattr('garagesystem.cars.lookup.lookup_vehicle_api', lambda reg: (dict(found), None, raw))
+    # On the site's front page
+    images['answers'] = [Answer(FOCUS), Answer(IMAGE)]
+    page = app.test_client().post('/lookup', data={'registration': '191-LH-1798'}, follow_redirects=True).get_data(as_text=True)
+    assert LINK.replace('&', '&amp;') in page and images['calls'][1][1]['image_id'] == 'hat-red'
+    # And for the app, which is handed the same link without asking the image service again
+    sent = app.test_client().post('/api/v1/lookup', json={'registration': '191-LH-1798'})
+    assert sent.status_code == 200 and sent.json['car']['picture'] == LINK and len(images['calls']) == 2

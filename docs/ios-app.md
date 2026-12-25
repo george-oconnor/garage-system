@@ -11,19 +11,23 @@ Where this brief and the code disagree, the code wins: the interface lives in
 ## Starting with a plate
 
 Someone with no account starts in the app the way they do on the front page:
-with their car's registration. The app's own screens do it, over four calls
+with their car's registration. The app's own screens do it, over five calls
 that answer without a key. They keep the pages' limits and the same robot
 check, and are tested in `tests/test_visitor_lookup.py`.
 
 `GET /api/v1/start` says what can be offered:
 
 ```json
-{"sign_up": true, "lookup": true, "robot_check": "https://toomanycars.ie/api/v1/robot-check"}
+{"sign_up": true, "lookup": true, "robot_check": "https://toomanycars.ie/api/v1/robot-check",
+ "reports": [{"key": "history_check", "name": "History Check", "about": "...", "price": 19.99},
+             {"key": "valuation", "name": "Valuation", "about": "...", "price": 4.99}]}
 ```
 
 `sign_up` false means no new accounts just now; `lookup` false means an
 account can be made but a plate can't be looked up first. `robot_check` is
-null when the site asks for no robot check.
+null when the site asks for no robot check. `reports` is what someone with
+no account can buy for a car they have looked up, and is empty when nothing
+is being sold (see "A report before an account" below).
 
 **The robot check.** `robot_check` is a page that holds the site's robot
 check and nothing else. Load it in a `WKWebView` with a script message
@@ -49,6 +53,23 @@ car, or the day's look-ups are used up); `year` and `county` are still read
 from the plate where they can be. Show the facts in the order given. 400
 `invalid` (field `registration`) for something that isn't a plate, 403
 `closed` when look-ups are off, 429 when one phone asks too often.
+
+**A report before an account.** Someone who looked a car up doesn't have
+to make an account to get a report on it: they pay first and make the
+account to read it, as on the website (`shop.check`, `shop.valuation`).
+`POST /api/v1/lookup/order` with `{"registration": "201D12345", "report":
+"history_check", "purchase_token": "..."}` answers `{"url": "...",
+"expires_in": 60}`: an address to open at once in the app's browser, which
+lands on that report's order page for that car. `report` is a `key` from
+`reports` in `/start`; anything else is a 404. The car must have been looked
+up a moment ago (404 with `field` `registration` otherwise): nothing is
+looked up here, so no robot check is asked for. The link signs nobody in.
+What is bought in that browser is the app's sale, reported to Apple against
+`purchase_token`, so the selling rules below apply in full: show Apple's
+notice first, and offer nothing where the app may not sell. The site's own
+page then has them make an account, or log in to one, to read the report;
+after that they sign in to the app and find it under Reports. Tested in
+`tests/test_checks.py`.
 
 `POST /api/v1/register` with `first_name`, `last_name`, `email`, `password`
 (8 to 72 characters), `accept_terms` true, `robot`, and `registration` when a

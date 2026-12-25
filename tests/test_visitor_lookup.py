@@ -330,12 +330,12 @@ def robot(app, monkeypatch):
 
 def test_the_app_is_told_what_its_welcome_can_offer(app, anon, provider):
     r = anon.get('/api/v1/start')                          # no key: there is nobody to have one yet
-    assert r.status_code == 200 and r.json == {'sign_up': True, 'lookup': True, 'robot_check': None}
+    assert r.status_code == 200 and r.json == {'sign_up': True, 'lookup': True, 'reports': [], 'robot_check': None}
     assert anon.get('/api/v1/robot-check').status_code == 404
     app.config['VISITOR_LOOKUPS_PER_DAY'] = 0
-    assert anon.get('/api/v1/start').json == {'sign_up': True, 'lookup': False, 'robot_check': None}
+    assert anon.get('/api/v1/start').json == {'sign_up': True, 'lookup': False, 'reports': [], 'robot_check': None}
     app.config['REGISTRATION_OPEN'] = False
-    assert anon.get('/api/v1/start').json == {'sign_up': False, 'lookup': False, 'robot_check': None}
+    assert anon.get('/api/v1/start').json == {'sign_up': False, 'lookup': False, 'reports': [], 'robot_check': None}
     assert anon.post('/api/v1/lookup', json={'registration': '201D12345'}).json['error']['code'] == 'closed'
     assert anon.post('/api/v1/register', json=SIGN_UP).json['error']['code'] == 'closed'
     assert provider == [] and User.query.filter_by(email='mary@example.com').count() == 0

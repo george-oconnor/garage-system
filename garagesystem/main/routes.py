@@ -59,11 +59,13 @@ def visitor_lookup():
     if not turnstile_passed():
         flash("We couldn't confirm you're not a robot. Please try again.", 'danger')
         return redirect(back)
-    data = lookup_for_visitor(reg, client_ip()).data
+    looked_up = lookup_for_visitor(reg, client_ip())
+    data = looked_up.data
     image = None
     if data and data.get('make') and data.get('model'):
         # A picture is a nicety: first_picture never loses the lookup over one.
-        image = photos.first_picture(data['make'], data['model'], data.get('year') or None, data.get('colour'), same_age=True)
+        image = photos.first_picture(data['make'], data['model'], data.get('year') or None, data.get('colour'),
+                                     body=photos.body_in(looked_up.raw), same_age=True)
     from datetime import datetime
     session['visitor_car'] = {'registration': reg, 'image': image, 'at': datetime.utcnow().isoformat()}
     if for_check and data:

@@ -156,13 +156,14 @@ def _robot_passed(sent):
     return turnstile_passed(sent.get('robot') if isinstance(sent.get('robot'), str) else '')
 
 
-def _picture_for(data):
-    """A picture of a looked-up car. A nicety: first_picture never raises."""
+def _picture_for(data, raw=None):
+    """A picture of a looked-up car, in the body the lookup's own answer
+    (raw) gives it. A nicety: first_picture never raises."""
     from garagesystem.cars import photos
     if not (data and data.get('make') and data.get('model')):
         return None
     return photos.first_picture(data['make'], data['model'], data.get('year') or None, data.get('colour'),
-                                same_age=True)
+                                body=photos.body_in(raw), same_age=True)
 
 
 @api.route('/start')
@@ -170,8 +171,20 @@ def start():
     """What the welcome can offer: a look-up by plate, an account, and the
     page that holds the robot check when one is asked for."""
     from garagesystem.users.utils import turnstile_enabled
-    return jsonify(sign_up=_sign_up_open(), lookup=_lookups_open(),
+    return jsonify(sign_up=_sign_up_open(), lookup=_lookups_open(), reports=_visitor_reports(),
                    robot_check=url_for('api.robot_check', _external=True) if turnstile_enabled() else None)
+
+
+def _visitor_reports():
+    """The reports someone with no account can buy for a car they have
+    looked up: paid for first, then an account made to read it (checks.py)."""
+    from garagesystem import checks
+    from garagesystem.cars import reports
+    if not (_lookups_open() and checks.open_to(None)):
+        return []
+    kinds = [reports.KINDS[key] for key in (checks.KIND, checks.VALUATION) if key in reports.KINDS]
+    return [{'key': kind.key, 'name': kind.name, 'about': kind.blurb, 'price': checks.price_cents(None, kind.key) / 100}
+            for kind in kinds]
 
 
 @api.route('/robot-check')
@@ -201,8 +214,32 @@ def lookup():
         raise ApiError(400, 'invalid', 'Enter your registration, like 12-D-12345.', 'registration')
     if not _robot_passed(sent):
         raise ApiError(403, 'robot', ROBOT)
-    data = lookup_for_visitor(reg, client_ip()).data
-    return jsonify(car=shapes.visitor_car(visitor_teaser(reg), _picture_for(data)))
+    looked_up = lookup_for_visitor(reg, client_ip())
+    return jsonify(car=shapes.visitor_car(visitor_teaser(reg), _picture_for(looked_up.data, looked_up.raw)))
+
+
+@api.route('/lookup/order', methods=['POST'])
+@limiter.limit('20 per hour')
+def lookup_order():
+    """An address that opens a report's order page in the app's browser,
+    for someone with no account and the car they have just looked up. Only
+    for a car that was looked up a moment ago: nothing is looked up here."""
+    from garagesystem import inapp
+    from garagesystem.cars.lookup import known, normalise_registration, visitor_teaser
+    sent = _sent()
+    want = sent.get('report')
+    if want not in [r['key'] for r in _visitor_reports()]:
+        raise ApiError(404, 'not_found', "That isn't on offer just now.")
+    reg = normalise_registration(sent.get('registration') if isinstance(sent.get('registration'), str) else '')
+    found = known(reg) if reg else None
+    if not found or not visitor_teaser(reg)['found']:
+        raise ApiError(404, 'not_found', 'Look the car up first.', 'registration')
+    token = None
+    if sent.get('purchase_token'):
+        token = inapp.keep_token(None, sent.get('purchase_token'))
+        if token is None:
+            raise ApiError(400, 'invalid', "That isn't a purchase token.", 'purchase_token')
+    return jsonify(url=inapp.visitor_link(reg, _picture_for(found[0], found[1]), want, token), expires_in=inapp.LINK_LASTS)
 
 
 @api.route('/register', methods=['POST'])
@@ -260,7 +297,7 @@ def register():
         if found:
             # Only a car that was looked up a moment ago: the picture is found again here,
             # so the app can't hand in an address of its own.
-            add_visitor_car(user, user.garage.id, registration, _picture_for(found[0]))
+            add_visitor_car(user, user.garage.id, registration, _picture_for(found[0], found[1]))
         send_verification_email(user, from_app=True)   # confirming hands them back to the app
         db.session.commit()
     return jsonify(email=email), 201
@@ -456,7 +493,8 @@ def add_car():
     found.current_mileage = _km(sent)
     looked_up = known(found.registration)       # what the register said, if it was asked a moment ago
     found.lookup_data = looked_up[1] if looked_up else None
-    found.image_url = photos.first_picture(found.make, found.model, found.year, found.color)
+    found.image_url = photos.first_picture(found.make, found.model, found.year, found.color,
+                                           body=photos.body_in(found.lookup_data))
     found.image_until = photos.until_of(found.image_url)
     db.session.add(found)
     db.session.flush()
