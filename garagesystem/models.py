@@ -8,6 +8,13 @@ def load_user(user_id):
     return db.session.get(User, int(user_id))
 
 
+def _in_app(what):
+    """Whether what is being saved is being bought in the phone app's
+    browser (garagesystem/inapp.py): asked when the row is made."""
+    from garagesystem import inapp
+    return getattr(inapp, what)()
+
+
 class User(db.Model, UserMixin):
     id = db.Column(db.Integer, primary_key=True)
     # The email address is what people log in with; there is no username.
@@ -128,6 +135,10 @@ class Garage(db.Model):
     sub_interval = db.Column(db.String(5), nullable=True)           # 'month' or 'year'
     sub_renews_at = db.Column(db.DateTime, nullable=True)           # end of the period paid for
     sub_ending = db.Column(db.Boolean, nullable=True)               # cancelled: stops at sub_renews_at
+    # 'ios' while the membership is one that was started in the phone app:
+    # each of its payments is owed Apple's commission (garagesystem/inapp.py).
+    sub_channel = db.Column(db.String(10), nullable=True)
+    sub_apple_token_id = db.Column(db.Integer, nullable=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     members = db.relationship(
@@ -333,6 +344,10 @@ class Purchase(db.Model):
     paid_at = db.Column(db.DateTime, nullable=True)
     done_at = db.Column(db.DateTime, nullable=True)                 # delivered or refunded
     fee_cents = db.Column(db.Integer, nullable=True)                # what Stripe kept; None until it is read
+    # 'ios' when it was bought in the phone app, where Apple is owed a commission
+    # and told of the sale against the buyer's AppleToken; blank for the website.
+    channel = db.Column(db.String(10), nullable=True, index=True, default=lambda: _in_app('channel'))
+    apple_token_id = db.Column(db.Integer, nullable=True, default=lambda: _in_app('token_id'))
 
 
 class MembershipPayment(db.Model):
@@ -345,6 +360,8 @@ class MembershipPayment(db.Model):
     amount_cents = db.Column(db.Integer, nullable=False)            # less anything refunded
     fee_cents = db.Column(db.Integer, nullable=True)                # what Stripe kept; None until it is known
     tier = db.Column(db.String(10), nullable=True)                  # the garage's tier when it was first seen
+    channel = db.Column(db.String(10), nullable=True, index=True)   # 'ios': the membership was started in the app
+    apple_token_id = db.Column(db.Integer, nullable=True)
     live = db.Column(db.Boolean, nullable=False, default=False)     # False: Stripe's test keys
     paid_at = db.Column(db.DateTime, nullable=False, index=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
@@ -790,8 +807,28 @@ class Device(db.Model):
     push_token = db.Column(db.String(200), nullable=True, index=True)
     # A build run from Xcode gets its notifications from Apple's test service.
     push_sandbox = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # The one link to the site this phone's app has out just now (inapp.web_link).
+    web_nonce = db.Column(db.String(32), nullable=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     last_seen = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     def __repr__(self):
         return f'Device({self.id}, user={self.user_id})'
+
+
+class AppleToken(db.Model):
+    """An external purchase token Apple gave the app for one of its users.
+    Every sale made in the app is reported to Apple against the buyer's
+    token, and so is a token that never bought anything. Kept when the
+    account goes, since the report still has to be made."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
+    external_purchase_id = db.Column(db.String(80), nullable=False, unique=True)
+    token_type = db.Column(db.String(20), nullable=True)
+    sandbox = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    created_at = db.Column(db.DateTime, nullable=True)      # Apple's dates, from the token itself
+    expires_at = db.Column(db.DateTime, nullable=True)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return f'AppleToken({self.id}, {self.token_type})'

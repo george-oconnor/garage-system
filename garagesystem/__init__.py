@@ -220,13 +220,14 @@ def create_app():
     def inject_globals():
         from datetime import datetime
         from flask_wtf.csrf import generate_csrf
-        from garagesystem import tiers
+        from garagesystem import inapp, tiers
         return {
             'now': datetime.utcnow(),
             'app_name': app.config.get('APP_NAME', 'Too Many Cars'),
             'app_tagline': app.config.get('APP_TAGLINE', ''),
             'csrf_token': generate_csrf,
             'pricing_open': tiers.pricing_open,
+            'in_app': inapp.in_app(),      # the phone app's own browser: it has its own way round
             'check_open': _check_open,
             'can_register': _can_register,
             'report_price': _report_price,
@@ -268,6 +269,8 @@ def create_app():
     app.register_blueprint(people)
     from garagesystem.api import api as app_api
     app.register_blueprint(app_api)
+    from garagesystem.api.pages import app_pages
+    app.register_blueprint(app_pages)
 
     @app.cli.command('read-certificates')
     @click.option('--garage', type=int, default=None, help='Only this garage.')
