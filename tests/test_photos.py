@@ -48,7 +48,8 @@ def test_a_stock_photo_is_found_in_the_cars_colour_and_shared_while_it_lasts(app
     assert search == ('/vehicleimagery/imagesearch/', {'manufacturer_desc': 'SKODA', 'model_range_desc': 'OCTAVIA',
                                                        'manufactured_year': 2020})
     assert image[0] == '/vehicleimagery/imagefromid/' and image[1]['image_id'] == 'hat-2'        # the same body, from the front corner
-    assert image[1]['generic_colour_desc'] == 'Grey'
+    assert 'colour_desc' not in image[1] and 'generic_colour_desc' not in image[1]               # it has no grey paint to ask for
+    assert StockPhoto.query.one().image_id == 'hat-2'                                              # which picture was bought is kept
     # The next car alike is shown the same link: nothing more is asked or spent
     assert photos.stock_photo('Skoda', 'Octavia', '2020', 'Grey') == LINK and len(images['calls']) == 2
     until = photos.until_of(LINK)
@@ -61,10 +62,28 @@ def test_a_stock_photo_is_found_in_the_cars_colour_and_shared_while_it_lasts(app
     assert photos.stock_photo('SKODA', 'OCTAVIA', 2020, 'grey') == LINK + '2'
 
 
-def test_a_colour_the_service_does_not_know_is_left_to_it(app, images):
-    images['answers'] = [Answer(FOUND), Answer({'success': False, 'error': 'Unknown colour'}, 400), Answer(IMAGE)]
-    assert photos.stock_photo('SKODA', 'OCTAVIA', 2020, 'Aubergine') == LINK
-    assert 'generic_colour_desc' not in images['calls'][2][1]
+REFUSED = {'success': False, 'result': {'error': {
+    'message': "Unable to return the requested image. The reasons for this are listed in issue_list.",
+    'issue_list': ['Requested color not found for this car — ignore to fall back to the default color.']}}}
+
+
+def test_the_car_is_painted_by_the_services_own_name_for_its_colour(app, images, caplog):
+    # The service lists a make's paints by name and takes one of those names; a plain 'Red' it refuses
+    names = ['Silver Blue Metallic', 'Candy Red #2', 'Race Red', 'Ruby Red Metallic', 'Red Rock', 'Redfire', 'Abyss Gray Metallic',
+             'Magnetic Grey', 'Silver', 'Frozen White']
+    assert photos._paint(names, 'Red') == 'Race Red'                 # the plainest red, not a word in passing
+    assert photos._paint(names, 'SILVER') == 'Silver'                # not the blue with silver in its name
+    assert photos._paint(names, 'grey') == 'Magnetic Grey' and photos._paint(names[:7], 'Grey') == 'Abyss Gray Metallic'
+    assert photos._paint(names, 'Aubergine') is None and photos._paint(None, 'Red') is None and photos._paint(names, '') is None
+    images['answers'] = [Answer(FOCUS), Answer(IMAGE)]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Red', body='HATCHBACK') == LINK
+    assert images['calls'][1][1]['colour_desc'] == 'Race Red' and 'generic_colour_desc' not in images['calls'][1][1]
+    # A paint it won't use after all: it says why without charging, and the car comes in its own colour
+    images['answers'] = [Answer(FOCUS), Answer(REFUSED, 206), Answer({'success': True, 'result': {'image_url': LINK + 'own', 'issue_list': []}})]
+    with caplog.at_level('WARNING'):
+        assert photos.stock_photo('FORD', 'FOCUS', 2019, 'White', body='HATCHBACK') == LINK + 'own'
+    assert images['calls'][-2][1]['colour_desc'] == 'Frozen White' and 'colour_desc' not in images['calls'][-1][1]
+    assert 'Requested color not found' in caplog.text                # and the log says what it said
 
 
 def test_no_picture_no_limit_left_or_switched_off_falls_back_to_a_free_one(app, images):
@@ -138,14 +157,14 @@ def test_the_daily_number_is_set_on_the_admin_page(client, user, app, images):
 
 def test_a_visitor_sees_the_stock_photo_and_their_new_car_keeps_it_for_the_week(app, images, monkeypatch):
     app.config.update(REGISTRATION_OPEN=True, VEHICLE_LOOKUP_PROVIDER='oneauto', VISITOR_LOOKUPS_PER_DAY=50)
-    found = {'make': 'SKODA', 'model': 'OCTAVIA', 'variant': '1.6 TDI', 'colour': 'Grey', 'fuel_type': 'DIESEL',
+    found = {'make': 'SKODA', 'model': 'OCTAVIA', 'variant': '1.6 TDI', 'colour': 'Silver', 'fuel_type': 'DIESEL',
              'engine_size': '1.6', 'transmission': 'MANUAL', 'year': '2020', 'vin': '', 'description': 'Skoda Octavia'}
     monkeypatch.setattr('garagesystem.cars.lookup.lookup_vehicle_api', lambda reg: (dict(found), None, '{"result": {}}'))
     images['answers'] = [Answer(FOUND), Answer(IMAGE)]
     anon = app.test_client()
     page = anon.post('/lookup', data={'registration': '201-D-1234'}, follow_redirects=True).get_data(as_text=True)
     assert LINK.replace('&', '&amp;') in page and 'class="cp-stock"' in page
-    assert images['calls'][1][1]['generic_colour_desc'] == 'Grey'
+    assert images['calls'][1][1]['colour_desc'] == 'Brilliant Silver'
     from garagesystem.cars.lookup import car_from
     car = car_from(1, '201-D-1234', found, None, LINK)
     assert car.image_url == LINK and car.image_until == photos.until_of(LINK)
@@ -153,13 +172,18 @@ def test_a_visitor_sees_the_stock_photo_and_their_new_car_keeps_it_for_the_week(
     assert free.image_until is None
 
 
+# As the service answers: every picture of a make lists the make's paints, a saloon is a 'Sedan', and each says its years.
+PAINTS = ['Frozen White', 'Moondust Silver', 'Race Red']
 FOCUS = {'success': True, 'result': [
-    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': 'Saloon', 'manufactured_year': '2019',
-     'image_ids': {'front_right': 'sal-1'}, 'colour_desc_list': ['Moondust Silver']},
-    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': '5 Door Hatchback', 'manufactured_year': '2019',
-     'image_ids': {'front_right': 'hat-silver'}, 'colour_desc_list': ['Moondust Silver']},
-    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': '5 Door Hatchback', 'manufactured_year': '2019',
-     'image_ids': {'front_right': 'hat-red'}, 'colour_desc_list': ['Frozen White', 'Race Red']}]}
+    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': 'Sedan', 'derivative_desc': 'Titanium',
+     'manufactured_year': '2019', 'image_valid_from_year': 2018, 'image_valid_to_year': None,
+     'image_ids': {'front_right': 'sal-2'}, 'colour_desc_list': PAINTS},
+    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': 'Hatchback', 'derivative_desc': 'Trend',
+     'manufactured_year': '2019', 'image_valid_from_year': 2018, 'image_valid_to_year': None,
+     'image_ids': {'front': 'trend-1', 'front_right': 'trend-2'}, 'colour_desc_list': PAINTS},
+    {'manufacturer_desc': 'Ford', 'model_range_desc': 'Focus', 'body_type_desc': 'Hatchback', 'derivative_desc': 'Titanium',
+     'manufactured_year': '2019', 'image_valid_from_year': 2018, 'image_valid_to_year': None,
+     'image_ids': {'front': 'titanium-1', 'front_right': 'titanium-2'}, 'colour_desc_list': PAINTS}]}
 
 
 def test_the_picture_is_of_the_cars_own_body_and_one_that_comes_in_its_colour(app, images):
@@ -167,14 +191,14 @@ def test_the_picture_is_of_the_cars_own_body_and_one_that_comes_in_its_colour(ap
     assert photos.body_in('{"success": true, "result": {"body_type_desc": "HATCHBACK"}}') == 'HATCHBACK'
     assert photos.body_in({'result': {'body_type_desc': ' Estate '}}) == 'Estate'
     assert photos.body_in('{"result": {}}') == photos.body_in('not json') == photos.body_in(None) == photos.body_in('[]') == ''
-    # A red hatchback isn't shown the saloon that happens to come first, nor the hatchback with no red
+    # A red hatchback isn't shown the saloon that happens to come first
     images['answers'] = [Answer(FOCUS), Answer(IMAGE)]
     assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Red', body='HATCHBACK') == LINK
-    assert images['calls'][1][1]['image_id'] == 'hat-red' and images['calls'][1][1]['generic_colour_desc'] == 'Red'
-    # The saloon gets its own, not the link the hatchback was given
+    assert images['calls'][1][1]['image_id'] == 'trend-2' and images['calls'][1][1]['colour_desc'] == 'Race Red'
+    # The saloon gets its own, not the link the hatchback was given: the register's SALOON is the service's Sedan
     images['answers'] = [Answer(FOCUS), Answer({'success': True, 'result': {'image_url': LINK + 'saloon'}})]
     assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Red', body='Saloon') == LINK + 'saloon'
-    assert images['calls'][3][1]['image_id'] == 'sal-1'
+    assert images['calls'][3][1]['image_id'] == 'sal-2'
     # And each is shared with the next car of the same shape
     assert photos.stock_photo('Ford', 'Focus', 2019, 'red', body='hatchback') == LINK and len(images['calls']) == 4
 
@@ -191,7 +215,7 @@ def test_no_picture_of_that_body_means_a_free_one_not_another_shape(app, images)
     assert photos.stock_photo('FORD', 'KA', 2019, body='HATCHBACK') == LINK
     images['answers'] = [Answer(FOCUS), Answer({'success': True, 'result': {'image_url': LINK + 'any'}})]
     assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Silver') == LINK + 'any'
-    assert images['calls'][-1][1]['image_id'] == 'sal-1'
+    assert images['calls'][-1][1]['image_id'] == 'sal-2'
 
 
 def test_a_looked_up_car_is_pictured_in_the_body_the_lookup_gave(app, images, monkeypatch):
@@ -203,7 +227,65 @@ def test_a_looked_up_car_is_pictured_in_the_body_the_lookup_gave(app, images, mo
     # On the site's front page
     images['answers'] = [Answer(FOCUS), Answer(IMAGE)]
     page = app.test_client().post('/lookup', data={'registration': '191-LH-1798'}, follow_redirects=True).get_data(as_text=True)
-    assert LINK.replace('&', '&amp;') in page and images['calls'][1][1]['image_id'] == 'hat-red'
+    assert LINK.replace('&', '&amp;') in page and images['calls'][1][1]['image_id'] == 'trend-2'
     # And for the app, which is handed the same link without asking the image service again
     sent = app.test_client().post('/api/v1/lookup', json={'registration': '191-LH-1798'})
     assert sent.status_code == 200 and sent.json['car']['picture'] == LINK and len(images['calls']) == 2
+
+
+def test_the_picture_is_of_the_shape_sold_that_year_and_bodies_are_matched_by_meaning(app, images):
+    old = {'body_type_desc': 'Sedan', 'image_valid_from_year': 2014, 'image_valid_to_year': 2017, 'image_ids': {'front_right': 'old-2'}}
+    new = {'body_type_desc': 'Sedan', 'image_valid_from_year': '2018', 'image_valid_to_year': None, 'image_ids': {'front_right': 'new-2'}}
+    bare = {'body_type_desc': 'Sedan', 'image_ids': {'front_right': 'bare-2'}}
+    assert photos._in_year([old, new, bare], 2019) == [new, bare] and photos._in_year([old, new, bare], '2016') == [old, bare]
+    assert photos._in_year([old, new], None) == [old, new]
+    # Asked for a body, the service will leave the year to find one. That isn't this car.
+    images['answers'] = [Answer({'success': True, 'result': [old]})]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, body='SALOON') is None and len(images['calls']) == 1
+    # The register's words and the service's, for one shape
+    def kept(body, *theirs):
+        return [f['body_type_desc'] for f in photos._same_body([{'body_type_desc': t} for t in theirs], body)]
+    assert kept('SALOON', 'Sedan', 'Hatchback', 'Estate') == ['Sedan']
+    assert kept('ESTATE', 'Wagon', 'Estate', 'Sedan') == ['Wagon', 'Estate']
+    assert kept('HATCHBACK', 'Liftback', '5 Door Hatchback', 'SUV') == ['Liftback', '5 Door Hatchback']
+    assert kept('CONVERTIBLE', 'Roadster', 'Coupe') == ['Roadster'] and kept('MPV', 'SUV', 'Van') == []
+
+
+def test_a_picture_that_is_the_wrong_car_is_taken_down_and_the_next_one_used(client, user, app, images):
+    from tests.factories import make_car
+    user.is_admin = True
+    # The first hatchback the service offers is bought, and a car is shown it
+    images['answers'] = [Answer(FOCUS), Answer(IMAGE)]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Red', body='HATCHBACK') == LINK
+    car = make_car(registration='191LH1', year=2019, color='Red', image_url=LINK, image_until=photos.until_of(LINK),
+                   lookup_data='{"result": {"body_type_desc": "HATCHBACK"}}')
+    car.make, car.model = 'FORD', 'FOCUS'
+    _db.session.commit()
+    bought = StockPhoto.query.one()
+    assert bought.image_id == 'trend-2' and not bought.wrong
+    # It is on the Admin page, with the way to say it is the wrong car
+    page = client.get('/settings').get_data(as_text=True)
+    assert 'Stock Photos' in page and 'Ford Focus 2019 Red Hatchback' in page and f'/settings/stock-photo/{bought.id}/wrong' in page
+    # Said so: it goes for good, and the car gets the next hatchback the service has, in red
+    better = LINK + 'titanium'
+    images['answers'] = [Answer(FOCUS), Answer({'success': True, 'result': {'image_url': better, 'issue_list': []}})]
+    assert client.post(f'/settings/stock-photo/{bought.id}/wrong').status_code == 302
+    _db.session.refresh(bought)
+    assert bought.wrong and bought.url == ''
+    assert images['calls'][-1][1]['image_id'] == 'titanium-2' and images['calls'][-1][1]['colour_desc'] == 'Race Red'
+    assert Car.query.filter_by(registration='191LH1').one().image_url == better
+    # The next car alike shares the good one, and the wrong one is not offered again
+    asked = len(images['calls'])
+    assert photos.stock_photo('Ford', 'Focus', 2019, 'red', body='hatchback') == better and len(images['calls']) == asked
+    page = client.get('/settings').get_data(as_text=True)
+    assert f'/settings/stock-photo/{bought.id}/wrong' not in page and 'Stock Photos' in page
+    # Every view of that picture is refused, so with both hatchbacks gone there is none to buy
+    StockPhoto.query.filter_by(url=better).one().wrong = True
+    _db.session.commit()
+    images['answers'] = [Answer(FOCUS)]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Blue', body='HATCHBACK') is None
+    # Only an administrator can
+    user.is_admin = False
+    _db.session.commit()
+    assert client.post(f'/settings/stock-photo/{bought.id}/wrong').status_code == 403
+

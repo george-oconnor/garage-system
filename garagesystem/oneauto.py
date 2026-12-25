@@ -49,6 +49,10 @@ def ask(path, params, waits=()):
     if response.status_code in (200, 206) and result and body.get('success') is not False:
         return result, None
     detail = str(body.get('error') or '')[:200] if isinstance(body, dict) else ''
+    if not detail and isinstance(result, dict) and isinstance(result.get('error'), dict):
+        # The image service puts its reasons here: {"error": {"message": ..., "issue_list": [...]}}
+        said = result['error']
+        detail = '; '.join(str(x) for x in (said.get('issue_list') or [said.get('message') or '']))[:200]
     current_app.logger.warning(f'oneauto {path}: HTTP {response.status_code}: {detail}')
     if response.status_code in (200, 206, 404) or 'not found' in detail.lower() or 'no data' in detail.lower():
         return None, 'nothing'

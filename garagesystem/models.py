@@ -641,11 +641,15 @@ class StockPhoto(db.Model):
     """A link to a stock photo of a model in a colour, issued by the image
     service (garagesystem/cars/photos.py). Kept for the seven days the link
     may be used, so cars alike share one. After that the link is blanked
-    and the row kept, as a record of what was paid for."""
+    and the row kept, as a record of what was paid for. One an administrator
+    calls the wrong car is blanked at once and marked, and the service is
+    never asked for that picture again."""
     id = db.Column(db.Integer, primary_key=True)
-    key = db.Column(db.String(200), nullable=False, index=True)      # make|model|year|colour
+    key = db.Column(db.String(200), nullable=False, index=True)      # make|model|year|colour, and the body when known
     url = db.Column(db.Text, nullable=False)
     issued_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+    image_id = db.Column(db.String(80), nullable=True)               # the service's id for the picture and view
+    wrong = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
 
 class VehicleLookup(db.Model):
