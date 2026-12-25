@@ -129,6 +129,7 @@ def _forget_other_mode(garage):
             garage.tier = 'free'
         garage.stripe_customer_id = garage.stripe_subscription_id = None
         garage.sub_status = garage.sub_interval = garage.sub_renews_at = garage.sub_ending = None
+        garage.sub_channel = garage.sub_apple_token_id = None
         db.session.commit()
 
 
@@ -149,7 +150,12 @@ def start(garage, user, tier, interval, return_url, cancel_url):
     """The address of a Stripe payment page for this tier. return_url gets
     ?session_id=... added by Stripe."""
     customer = _customer(garage, user)
+    from garagesystem import inapp
+    # Started in the phone app: the subscription says so, and so does every payment it takes.
+    from_app = {'subscription_data[metadata][channel]': inapp.IOS,
+                'subscription_data[metadata][apple_token]': str(inapp.token_id() or '')} if inapp.in_app() else {}
     session = open_page({
+        **from_app,
         'mode': 'subscription',
         'customer': customer,
         'client_reference_id': f'garage-{garage.id}',
@@ -200,12 +206,16 @@ def apply(garage, subscription):
         garage.sub_interval = (price.get('recurring') or {}).get('interval')
         garage.sub_renews_at = datetime.utcfromtimestamp(ends) if ends else None
         garage.sub_ending = bool(subscription.get('cancel_at_period_end') or subscription.get('cancel_at'))
+        about = subscription.get('metadata') or {}
+        garage.sub_channel = about.get('channel') or None
+        garage.sub_apple_token_id = int(about['apple_token']) if str(about.get('apple_token') or '').isdigit() else None
     elif status in OVER and garage.stripe_subscription_id == subscription.get('id'):
         # Only the subscription the garage is on can end its membership: a
         # late word about an old one changes nothing.
         garage.tier = 'free'
         garage.stripe_subscription_id = None
         garage.sub_status = garage.sub_interval = garage.sub_renews_at = garage.sub_ending = None
+        garage.sub_channel = garage.sub_apple_token_id = None
     db.session.commit()
     return garage
 
@@ -242,7 +252,8 @@ def record_payments(garage):
         payment = MembershipPayment.query.filter_by(stripe_charge_id=charge['id']).first()
         if payment is None:
             payment = MembershipPayment(stripe_charge_id=charge['id'], garage_id=garage.id, tier=garage.tier,
-                                        live=bool(garage.stripe_live), paid_at=datetime.utcfromtimestamp(charge['created']))
+                                        live=bool(garage.stripe_live), paid_at=datetime.utcfromtimestamp(charge['created']),
+                                        channel=garage.sub_channel, apple_token_id=garage.sub_apple_token_id)
             db.session.add(payment)
             new += 1
         payment.amount_cents = int(charge.get('amount') or 0) - int(charge.get('amount_refunded') or 0)

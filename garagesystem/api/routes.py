@@ -391,6 +391,63 @@ def _keep_receipt(pdf, garage_id, event_id):
     return filename
 
 
+# ── Selling ─────────────────────────────────────────────────
+
+@api.route('/shop')
+def shop():
+    """What can be bought, and what has been. The app shows the list and
+    opens each thing's own page on the site (web_link) to buy it."""
+    from garagesystem.cars import reports
+    place = current_garage()
+    selling = payments.open_to(current_user)
+    plans = []
+    if memberships.open_to(current_user):
+        now = tiers.of(place)
+        plans = [{'key': t.key, 'name': t.name, 'month': t.month_cents / 100, 'year': t.year_cents / 100,
+                  'cars': t.cars, 'current': t.key == now.key, 'includes': [words for words, _ in t.includes]}
+                 for t in tiers.TIERS.values() if t.month_cents]
+    on_sale = []
+    if selling:
+        for found in sorted(place.cars, key=lambda c: (c.watching, c.id)):
+            for kind in reports.on_offer(current_user, found):
+                price = reports.customer_price(kind, place)
+                if price is None:
+                    continue
+                have = reports.latest(found, kind.key)
+                on_sale.append({
+                    'car_id': found.id, 'key': kind.key, 'name': kind.name, 'about': kind.blurb, 'price': price / 100,
+                    'needs': reports.missing_for(found, kind),
+                    'have': f'/cars/{found.id}/reports/{have.id}' if have else None,
+                    'path': f'/cars/{found.id}/reports/order/{kind.key}'})
+    bought = []
+    for row in payments.purchases_of(current_user):
+        p = row['purchase']
+        path = row['link'] or (f'/cars/{p.car_id}/reports/{p.report_id}' if p.car_id and p.report_id else None)
+        bought.append({'id': p.id, 'name': row['name'], 'car_id': p.car_id, 'date': shapes.day(p.date_added.date()),
+                       'price': p.amount_cents / 100, 'status': p.status, 'path': path if p.status == 'delivered' else None})
+    return jsonify(selling=bool(selling or plans), plans=plans, plans_path='/pricing', reports=on_sale, bought=bought)
+
+
+@api.route('/web-link', methods=['POST'])
+@limiter.limit('120 per hour')
+def web_link():
+    """An address that opens a page of the site in the app's browser, signed
+    in, once. Whatever is bought there counts as bought in the app, against
+    the Apple purchase token the app sends along."""
+    from garagesystem import inapp
+    from garagesystem.users.utils import safe_next
+    sent = _sent()
+    path = safe_next(sent.get('path') if isinstance(sent.get('path'), str) else '', None)
+    if path is None or path.startswith('/api/'):
+        raise ApiError(400, 'invalid', 'path must be a page on this site, like /pricing.', 'path')
+    token = None
+    if sent.get('purchase_token'):
+        token = inapp.keep_token(current_user, sent.get('purchase_token'))
+        if token is None:
+            raise ApiError(400, 'invalid', "That isn't a purchase token.", 'purchase_token')
+    return jsonify(url=inapp.web_link(g.device, path[:500], token), expires_in=inapp.LINK_LASTS)
+
+
 # ── The account ─────────────────────────────────────────────
 
 @api.route('/account', methods=['DELETE'])

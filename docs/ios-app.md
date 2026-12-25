@@ -288,7 +288,9 @@ key, so ask for a link:
 
 Open `url` in the in-app browser at once. It works once, signs that browser
 in as the person and goes to `path`. Anything bought in that browser session
-is recorded as bought in the app. `path` must be a path on the site.
+is recorded as bought in the app. `path` must be a path on the site. In
+that browser the site hides its own navigation bar, footer and cookie
+question, so give the browser a Done button of the app's own.
 
 **What to offer.** `GET /shop` lists it, with the path of each page:
 
@@ -297,11 +299,17 @@ is recorded as bought in the app. `path` must be a path on the site.
  "plans":   [{"key": "few", "name": "A Few", "month": 3.99, "year": 35.0, "cars": 5, "current": false,
               "includes": ["Up to five cars", "..."]}],
  "plans_path": "/pricing",
- "reports": [{"car_id": 7, "key": "valuation", "name": "Valuation", "price": 2.99,
-              "path": "/cars/7/reports/order/valuation"}],
- "bought":  [{"id": 4, "name": "Valuation", "car_id": 7, "date": "2026-12-24", "status": "delivered",
-              "path": "/cars/7/reports/9"}]}
+ "reports": [{"car_id": 7, "key": "valuation", "name": "Valuation", "about": "What the car is worth today.",
+              "price": 2.99, "needs": null, "have": null, "path": "/cars/7/reports/order/valuation"}],
+ "bought":  [{"id": 4, "name": "Valuation", "car_id": 7, "date": "2026-12-24", "price": 2.99,
+              "status": "delivered", "path": "/cars/7/reports/9"}]}
 ```
+
+- `needs` is a sentence when something is missing before it can be ordered
+  (a VIN, a mileage reading); the site's page says the same and how to fix it.
+- `have` is the path of the newest one already held for that car, if any.
+- `bought[].status` is `paid` (being fetched), `delivered`, `refunded` or
+  `refund_due`; `path` is there once it is delivered.
 
 `selling` false means the site isn't selling just now: show what was bought
 and nothing to buy. Show prices from this list, never hard-coded ones.
@@ -346,7 +354,6 @@ on Cloudflare for `/api/`, which George makes.
 
 ## Not yet live
 
-When this brief was written, sign-in, the garage, logging, photos, phones
-and account deletion were built. `/shop`, `/web-link` and the sending of
-notifications follow in later changes to the site; `GET /status` tells you
-the site is reachable, and a `404` from one of those means it hasn't landed.
+When this brief was last updated, everything above was built except the
+sending of notifications (the app can register its token already). A `404`
+from a route here means that change hasn't been deployed yet.

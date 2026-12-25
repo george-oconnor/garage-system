@@ -502,3 +502,7 @@ footer {
 .cookie-banner-text a { color: #fff; }
 .cookie-banner-actions { display: flex; gap: 0.5rem; flex: 0 0 auto; }
 .cookie-banner-actions .btn { min-width: 8.5rem; }
+
+/* Inside the phone app's browser the app has its own way round, so the
+   site's bar, footer and cookie question stay out of it. */
+.in-app .gs-navbar, .in-app .gs-footer, .in-app .cookie-banner { display: none !important; }
