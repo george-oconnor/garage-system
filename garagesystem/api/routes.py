@@ -164,6 +164,25 @@ def this_device():
     return jsonify(device=shapes.device(device, device))
 
 
+@api.route('/device/test', methods=['POST'])
+@limiter.limit('10 per hour')
+def test_notification():
+    """Send this phone a notification, to prove the whole chain works."""
+    from garagesystem import push
+    if not g.device.push_token:
+        raise ApiError(409, 'no_token', "This phone hasn't said where its notifications go.")
+    try:
+        outcome = push.test(g.device)
+    except push.PushError as e:
+        current_app.logger.error(f'push test: {e}')
+        outcome = 'failed'
+    if outcome == 'off':
+        raise ApiError(503, 'not_set_up', "The site can't send notifications yet.")
+    if outcome != 'sent':
+        raise ApiError(502, 'not_sent', "Apple didn't take it." if outcome == 'failed' else "Apple says this phone no longer takes them.")
+    return jsonify(sent=True)
+
+
 @api.route('/devices')
 def devices():
     return jsonify(devices=[shapes.device(d, g.device) for d in current_user.devices])
