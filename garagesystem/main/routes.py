@@ -219,6 +219,25 @@ def robots():
     return response
 
 
+# The phone app as Apple names it: the developer team's id, a dot, the app's
+# bundle id. Neither is a secret; the settings of the same names win if set.
+APP_TEAM_ID = 'R24JGBG8AK'
+APP_BUNDLE_ID = 'com.georgeoc.toomanycars'
+
+
+@main.route('/.well-known/apple-app-site-association')
+def app_site_association():
+    """Tells Apple that the phone app and this site are the same account, so a
+    password saved for one is offered in the other, and one typed into the app
+    is saved under the site's name. Apple fetches this itself, not the phone,
+    and wants JSON at exactly this address with no redirect on the way."""
+    cfg = current_app.config
+    app_id = f"{cfg.get('APPLE_TEAM_ID') or APP_TEAM_ID}.{cfg.get('APPLE_BUNDLE_ID') or APP_BUNDLE_ID}"
+    response = current_app.json.response({'webcredentials': {'apps': [app_id]}})
+    response.headers['Cache-Control'] = 'public, max-age=3600'
+    return response
+
+
 @main.route('/sitemap.xml')
 def sitemap():
     from garagesystem.seo import sitemap_xml
