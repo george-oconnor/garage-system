@@ -27,7 +27,8 @@ VERSION = 1
 KEY_PREFIX = 'tmc_'
 # Routes that answer without a key: signing in, and what the app's welcome
 # offers someone who has no account yet.
-OPEN = ('api.status', 'api.login', 'api.start', 'api.robot_check', 'api.lookup', 'api.lookup_order', 'api.register')
+OPEN = ('api.status', 'api.login', 'api.start', 'api.robot_check', 'api.lookup', 'api.lookup_order', 'api.lookup_wrong_picture',
+        'api.register')
 # last_seen is for the Account page's list, so it needn't be written every request.
 SEEN_EVERY = timedelta(minutes=30)
 

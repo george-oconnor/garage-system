@@ -273,6 +273,7 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
 .pl-q:hover, .pl-q:focus-visible { background: #002041; border-color: #002041; color: #fff; outline: none; }
 .pl-marked li { margin-bottom: 8px; }
 .adm-photo .cp-quiet { padding: 6px 12px; font-size: .875rem; }
+.adm-photo .cp-pill { margin-left: 4px; }
 
 /* ---------- Tax history squares, and joined tables in the full report ---------- */
 .pl-years span.pl-x-full, i.pl-x-full { background: #0f766e; color: #fff; }

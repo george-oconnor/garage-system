@@ -201,15 +201,16 @@
 
         {% if stock_photos %}
         <div class="cp-card cp-pad" id="stock-photos">
-            <div class="cp-head"><h2>Stock Photos</h2><span class="cp-src">{{ stock_photos | length }} showing</span></div>
+            <div class="cp-head"><h2>Stock Photos</h2>{% set reported = stock_photos | selectattr('reports') | list | length %}{% if reported %}<span class="cp-pill cp-pill-red">{{ reported }} reported</span>{% else %}<span class="cp-src">{{ stock_photos | length }} showing</span>{% endif %}</div>
             <div class="adm-photos">
                 {% for p in stock_photos %}
                 <form method="POST" action="{{ url_for('main.wrong_stock_photo', photo_id=p.id) }}" class="adm-photo">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <img src="{{ p.url }}" alt="{{ p.what }}" loading="lazy">
                     <p class="cp-title mb-0">{{ p.what }}</p>
-                    <p class="cp-meta mb-2">{{ day(p.when) }}</p>
+                    <p class="cp-meta mb-2">{{ day(p.when) }}{% if p.reports %} <span class="cp-pill cp-pill-red">Reported by {{ p.reports }}</span>{% endif %}</p>
                     <button type="submit" class="cp-quiet">Wrong Car</button>
+                    {% if p.reports %}<button type="submit" class="cp-quiet" formaction="{{ url_for('main.right_stock_photo', photo_id=p.id) }}">Right Car</button>{% endif %}
                 </form>
                 {% endfor %}
             </div>

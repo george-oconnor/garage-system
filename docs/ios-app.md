@@ -48,6 +48,14 @@ answers with as much of the car as a visitor is shown:
          "facts": [{"label": "Colour", "value": "Grey"}, {"label": "NCT due", "value": "March 2031"}]}}
 ```
 
+`stock_picture` is true when the picture is a stock photo of the model
+rather than anything of this car. Put a small "Wrong car?" on such a
+picture: `POST /api/v1/lookup/picture/wrong` with `{"registration":
+"201D12345", "picture": "<the link shown>"}` notes it and answers
+`{"picture": "https://..." or null, "stock_picture": false}`, the picture to
+show instead. 404 `not_found` if the link isn't a stock photo on show, 429
+when one phone asks too often.
+
 `found` is false, with no facts, when there was nothing to show (no such
 car, or the day's look-ups are used up); `year` and `county` are still read
 from the plate where they can be. Show the facts in the order given. 400
@@ -233,6 +241,10 @@ another phone out.
 - `picture` may be a link to the site (send the key to fetch it) or to
   somewhere else (don't send the key). It can be `null`. A picture from
   elsewhere can stop working after a few days, so don't keep it forever.
+- `stock_picture` is true when the picture is a stock photo of the model,
+  on loan for a few days. Put a small "Wrong car?" on such a picture:
+  `POST /cars/<id>/picture/wrong` takes it off the car at once, notes it,
+  and answers `{"car": {...}}` with the picture to show instead (maybe `null`).
 - `watching` cars are ones the person is thinking of buying: show them
   apart, with nothing due.
 

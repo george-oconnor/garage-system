@@ -289,3 +289,96 @@ def test_a_picture_that_is_the_wrong_car_is_taken_down_and_the_next_one_used(cli
     _db.session.commit()
     assert client.post(f'/settings/stock-photo/{bought.id}/wrong').status_code == 403
 
+
+
+# ── Anyone shown a stock photo can say it is the wrong car ──────────────
+
+def _focus_with_stock_photo(images, registration='191LH1'):
+    from tests.factories import make_car
+    images['answers'] = [Answer(FOCUS), Answer(IMAGE)]
+    assert photos.stock_photo('FORD', 'FOCUS', 2019, 'Red', body='HATCHBACK') == LINK
+    car = make_car(registration=registration, year=2019, color='Red', image_url=LINK, image_until=photos.until_of(LINK),
+                   lookup_data='{"result": {"body_type_desc": "HATCHBACK"}}')
+    car.make, car.model = 'FORD', 'FOCUS'
+    _db.session.commit()
+    return car
+
+
+def test_an_owner_says_the_picture_is_the_wrong_car(client, user, app, images):
+    from garagesystem.models import StockPhotoReport
+    car, second = _focus_with_stock_photo(images), _focus_with_stock_photo(images, '191LH2')
+    photo = StockPhoto.query.one()
+    page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert f'action="/cars/{car.id}/wrong-photo"' in page and 'Wrong car?' in page
+    # Their own car loses it at once, for a free picture, and nothing more is bought
+    asked = len(images['calls'])
+    assert client.post(f'/cars/{car.id}/wrong-photo').headers['Location'].endswith(f'/cars/{car.id}')
+    car = _db.session.get(Car, car.id)
+    assert car.image_url == 'https://example.org/free.jpg' and car.image_until is None and len(images['calls']) == asked
+    page = client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'wrong-photo' not in page and 'Add your own photo' not in page
+    # It takes nothing down for anyone else: the picture is still shared, and one person counts once
+    assert not photo.wrong and photos.stock_photo('Ford', 'Focus', 2019, 'red', body='hatchback') == LINK
+    client.post(f'/cars/{second.id}/wrong-photo')
+    client.post(f'/cars/{car.id}/wrong-photo')                       # not a stock photo any more: nothing to say
+    assert [r.who for r in StockPhotoReport.query.all()] == [f'u{user.id}']
+    # The administrator sees it first, and decides
+    user.is_admin = True
+    _db.session.commit()
+    page = client.get('/settings').get_data(as_text=True)
+    assert 'Reported by 1' in page and '1 reported' in page and f'/settings/stock-photo/{photo.id}/right' in page
+    assert client.post(f'/settings/stock-photo/{photo.id}/right').status_code == 302
+    page = client.get('/settings').get_data(as_text=True)
+    assert StockPhotoReport.query.count() == 0 and 'Reported by' not in page and 'Stock Photos' in page
+    assert not _db.session.get(StockPhoto, photo.id).wrong
+    # Only an administrator can
+    user.is_admin = False
+    _db.session.commit()
+    assert client.post(f'/settings/stock-photo/{photo.id}/right').status_code == 403
+
+
+def test_a_visitor_says_the_picture_is_the_wrong_car(app, images, monkeypatch):
+    from garagesystem.models import StockPhotoReport
+    app.config.update(REGISTRATION_OPEN=True, VEHICLE_LOOKUP_PROVIDER='oneauto', VISITOR_LOOKUPS_PER_DAY=50)
+    found = {'make': 'FORD', 'model': 'FOCUS', 'variant': 'ST-LINE', 'colour': 'Red', 'fuel_type': 'PETROL',
+             'engine_size': '1.0', 'transmission': 'MANUAL', 'year': '2019', 'vin': '', 'description': 'Ford Focus'}
+    raw = '{"success": true, "result": {"body_type_desc": "HATCHBACK"}}'
+    monkeypatch.setattr('garagesystem.cars.lookup.lookup_vehicle_api', lambda reg: (dict(found), None, raw))
+    images['answers'] = [Answer(FOCUS), Answer(IMAGE)]
+    anon = app.test_client()
+    page = anon.post('/lookup', data={'registration': '191-LH-1798'}, follow_redirects=True).get_data(as_text=True)
+    assert LINK.replace('&', '&amp;') in page and 'action="/your-car/wrong-photo"' in page
+    page = anon.post('/your-car/wrong-photo', follow_redirects=True).get_data(as_text=True)
+    assert 'https://example.org/free.jpg' in page and 'wrong-photo' not in page and LINK.replace('&', '&amp;') not in page
+    report = StockPhotoReport.query.one()
+    assert report.who.startswith('v') and len(report.who) == 25      # a made-up name: nothing of the visitor is kept
+    anon.post('/your-car/wrong-photo')                                # with no stock photo on show any more: nothing
+    with anon.session_transaction() as sess:                          # and shown it again, the same browser counts once
+        sess['visitor_car'] = dict(sess['visitor_car'], image=LINK)
+    anon.post('/your-car/wrong-photo')
+    assert StockPhotoReport.query.count() == 1
+    assert app.test_client().post('/your-car/wrong-photo').status_code == 302          # nobody's lookup: back to the front page
+    # The app's visitor does the same by naming the picture it was shown
+    sent = app.test_client().post('/api/v1/lookup', json={'registration': '191-LH-1798'})
+    assert sent.json['car']['picture'] == LINK and sent.json['car']['stock_picture'] is True
+    said = app.test_client().post('/api/v1/lookup/picture/wrong', json={'registration': '191-LH-1798', 'picture': LINK})
+    assert said.status_code == 200 and said.json == {'picture': 'https://example.org/free.jpg', 'stock_picture': False}
+    assert StockPhotoReport.query.count() == 2
+    assert app.test_client().post('/api/v1/lookup/picture/wrong', json={'picture': 'https://example.org/free.jpg'}).status_code == 404
+    assert app.test_client().post('/api/v1/lookup/picture/wrong', json={}).status_code == 404
+
+
+def test_the_app_is_told_which_pictures_are_stock_and_can_report_one(app, user, images):
+    from garagesystem.api import sign_in
+    from garagesystem.models import StockPhotoReport
+    car = _focus_with_stock_photo(images)
+    headers = {'Authorization': f'Bearer {sign_in(user, "A phone")[1]}'}
+    _db.session.commit()
+    phone = app.test_client()
+    shown = phone.get(f'/api/v1/cars/{car.id}', headers=headers).json['car']
+    assert shown['picture'] == LINK and shown['stock_picture'] is True and shown['own_picture'] is False
+    said = phone.post(f'/api/v1/cars/{car.id}/picture/wrong', headers=headers)
+    assert said.status_code == 200 and said.json['car']['picture'] == 'https://example.org/free.jpg'
+    assert said.json['car']['stock_picture'] is False
+    assert [r.who for r in StockPhotoReport.query.all()] == [f'u{user.id}']
+    assert phone.post(f'/api/v1/cars/{car.id}/picture/wrong').status_code == 401          # with no key: signed out

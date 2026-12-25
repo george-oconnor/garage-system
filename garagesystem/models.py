@@ -651,6 +651,21 @@ class StockPhoto(db.Model):
     image_id = db.Column(db.String(80), nullable=True)               # the service's id for the picture and view
     wrong = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
+    reports = db.relationship('StockPhotoReport', backref='photo', lazy=True, cascade='all, delete-orphan')
+
+
+class StockPhotoReport(db.Model):
+    """Someone shown a stock photo said it is the wrong car. One a person,
+    for an administrator to weigh on the Admin page: a report takes nothing
+    down by itself."""
+    __table_args__ = (db.UniqueConstraint('stock_photo_id', 'who', name='uq_stock_photo_report_once'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    stock_photo_id = db.Column(db.Integer, db.ForeignKey('stock_photo.id', ondelete='CASCADE'), nullable=False, index=True)
+    # 'u12' for an account; for a visitor a made-up name that says nothing of them (photos.visitor).
+    who = db.Column(db.String(40), nullable=False)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
 
 class VehicleLookup(db.Model):
     """One call to the paid registration lookup provider. Counts towards the
