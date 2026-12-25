@@ -161,8 +161,9 @@ def robots_txt():
     if current_app.config.get('SYSTEM') == 'DEVELOPMENT':
         return 'User-agent: *\nDisallow: /\n'
     # The check's address is allowed exactly: under it are the private pages people collect their checks from.
+    # The sitemap is allowed by name: Google won't read one that robots.txt keeps it out of.
     allowed = (['/$'] + [url_for(e) + ('$' if e == 'shop.check' else '') for e in listed_endpoints() if e != 'main.index']
-               + ['/static/'])
+               + ['/sitemap.xml$', '/static/'])
     lines = ['User-agent: *'] + [f'Allow: {path}' for path in allowed] + ['Disallow: /', '']
     lines.append(f'Sitemap: {base_url()}/sitemap.xml')
     return '\n'.join(lines) + '\n'
