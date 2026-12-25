@@ -617,3 +617,74 @@ def test_a_watched_car_is_left_out_of_reminders_and_the_whiteboard(app, member, 
     # and adding it as your own while it's being looked at is caught, not a crash
     shop = login(app.test_client(), member)
     assert shop.get('/check?registration=201D12345').status_code == 302
+
+
+# ── From the phone app, with no account ─────────────────────
+
+def _apple_token(purchase_id='11111111-2222-3333-4444-555555555555'):
+    import base64
+    import json
+    fields = {'appAppleId': 1234567890, 'bundleId': 'ie.toomanycars.app', 'tokenCreationDate': 1750896000000,
+              'externalPurchaseId': purchase_id, 'tokenType': 'IN_APP', 'tokenExpirationDate': 1782432000000}
+    return base64.urlsafe_b64encode(json.dumps(fields).encode()).decode().rstrip('=')
+
+
+def test_the_app_is_told_what_a_visitor_can_buy(app, anon, world):
+    offered = anon.get('/api/v1/start').json['reports']
+    assert [(r['key'], r['name']) for r in offered] == [('history_check', 'History Check'), ('valuation', 'Valuation')]
+    assert offered[0]['price'] == checks.price_cents() / 100 and offered[0]['about']
+    assert offered[1]['price'] == checks.price_cents(None, checks.VALUATION) / 100
+    # Nothing when reports aren't being sold
+    app.config['REPORT_SALES_OPEN'] = False
+    assert anon.get('/api/v1/start').json['reports'] == []
+    assert anon.post('/api/v1/lookup/order', json={'registration': '201D12345', 'report': 'history_check'}).status_code == 404
+
+
+def test_a_visitor_in_the_app_orders_a_check_for_the_car_they_looked_up(app, anon, world):
+    from garagesystem.models import AppleToken
+    phone, browser = app.test_client(), anon
+    # Only for a car that was looked up, and only for what is on offer
+    r = phone.post('/api/v1/lookup/order', json={'registration': '201D12345', 'report': 'history_check'})
+    assert r.status_code == 404 and r.json['error']['field'] == 'registration' and world['lookups'] == []
+    assert phone.post('/api/v1/lookup', json={'registration': '201-D-12345'}).json['car']['found'] is True
+    assert phone.post('/api/v1/lookup/order', json={'registration': '201D12345', 'report': 'dealer_history'}).status_code == 404
+    r = phone.post('/api/v1/lookup/order', json={'registration': '201D12345', 'report': 'history_check',
+                                                 'purchase_token': 'not one'})
+    assert r.status_code == 400 and r.json['error']['field'] == 'purchase_token'
+    r = phone.post('/api/v1/lookup/order', json={'registration': '201-d-12345', 'report': 'history_check',
+                                                 'purchase_token': _apple_token()})
+    assert r.status_code == 200 and r.json['expires_in'] == 60 and world['lookups'] == ['201D12345']    # not looked up again
+    token = AppleToken.query.one()
+    assert token.user_id is None
+    # The link takes the app's browser straight to the order page for that car, signed in as nobody
+    url = r.json['url'].replace('http://localhost', '')
+    opened = browser.get(url)
+    assert opened.status_code == 302 and opened.headers['Location'] == '/check'
+    page = browser.get('/check').get_data(as_text=True)
+    assert 'Skoda Octavia' in page and '<body class="in-app">' in page
+    # Paid for there, it is the app's sale, against the token the app sent
+    r = browser.post('/check', data=ORDER)
+    assert r.status_code == 303 and r.headers['Location'].startswith('https://checkout.stripe.test/')
+    bought = Purchase.query.one()
+    assert (bought.channel, bought.apple_token_id, bought.user_id) == ('ios', token.id, None)
+    # Then an account to read it, as on the website
+    _pay(world, bought)
+    page = browser.get(f'/check/{bought.token}').get_data(as_text=True)
+    assert 'name="confirm_password"' in page and 'Skoda Octavia' in page
+    # A made-up or stale link opens nothing
+    stranger = app.test_client()
+    assert stranger.get('/app/order/nonsense').headers['Location'] == '/'
+    assert stranger.get('/check').get_data(as_text=True).count('Skoda Octavia') == 0
+
+
+def test_a_visitor_in_the_app_orders_a_valuation(app, anon, world):
+    phone = app.test_client()
+    phone.post('/api/v1/lookup', json={'registration': '201D12345'})
+    r = phone.post('/api/v1/lookup/order', json={'registration': '201D12345', 'report': 'valuation'})
+    opened = anon.get(r.json['url'].replace('http://localhost', ''))
+    assert opened.status_code == 302 and opened.headers['Location'] == '/valuation'
+    assert 'Skoda Octavia' in anon.get('/valuation').get_data(as_text=True)
+    # Without a purchase token it is still marked as bought in the app
+    world['answers'] = []
+    r = anon.post('/valuation', data=ORDER)
+    assert r.status_code == 303 and Purchase.query.one().channel == 'ios' and Purchase.query.one().apple_token_id is None

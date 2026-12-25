@@ -64,8 +64,9 @@ def read_token(value):
 
 
 def keep_token(user, value):
-    """Remember the token the app was given for this person. Returns the
-    AppleToken, or None when what was sent isn't one (or is another app's)."""
+    """Remember the token the app was given for this person, or for someone
+    who has no account yet (user is None). Returns the AppleToken, or None
+    when what was sent isn't one (or is another app's)."""
     found = read_token(value)
     if found is None:
         return None
@@ -74,7 +75,7 @@ def keep_token(user, value):
         return None
     token = AppleToken.query.filter_by(external_purchase_id=found['externalPurchaseId']).first()
     if token is None:
-        token = AppleToken(external_purchase_id=found['externalPurchaseId'], user_id=user.id,
+        token = AppleToken(external_purchase_id=found['externalPurchaseId'], user_id=user.id if user is not None else None,
                            token_type=str(found.get('tokenType') or '')[:20] or None,
                            sandbox=found['externalPurchaseId'].startswith('SANDBOX'),
                            created_at=_moment(found.get('tokenCreationDate')),
@@ -112,3 +113,31 @@ def take_link(signed):
     device.web_nonce = None
     db.session.commit()
     return device, found.get('p') or '/', found.get('t')
+
+
+# ── The link for someone with no account ────────────────────
+
+_VISITOR_SALT = 'app-visitor'
+WANTS = ('history_check', 'valuation', 'forecast')
+
+
+def visitor_link(registration, image, want, token=None):
+    """An address that opens a report's order page in the app's browser for
+    someone with no account, for the car they looked up in the app. It signs
+    nobody in: it only tells that browser which car was looked up, as the
+    front page's own plate box would have. Good for a minute."""
+    signed = URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt=_VISITOR_SALT).dumps(
+        {'r': registration, 'i': image, 'w': want, 't': token.id if token else None})
+    return url_for('app_pages.open_visitor_link', token=signed, _external=True)
+
+
+def take_visitor_link(signed):
+    """(registration, picture, what is wanted, AppleToken id) for a link
+    that is still good; None for one that is stale or made up."""
+    try:
+        found = URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt=_VISITOR_SALT).loads(signed, max_age=LINK_LASTS)
+    except BadData:
+        return None
+    if not isinstance(found, dict) or not found.get('r') or found.get('w') not in WANTS:
+        return None
+    return found['r'], found.get('i'), found['w'], found.get('t')

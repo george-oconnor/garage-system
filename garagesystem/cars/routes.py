@@ -210,7 +210,8 @@ def add_car_details():
     form = AddCarForm(data=prefill)
 
     if form.validate_on_submit():
-        picture = photos.first_picture(form.make.data.strip(), form.model.data.strip(), form.year.data, form.color.data)
+        picture = photos.first_picture(form.make.data.strip(), form.model.data.strip(), form.year.data, form.color.data,
+                                       body=photos.body_in(prefill.get('lookup_data')))
         car = Car(
             garage_id=garage_id(),
             registration=form.registration.data.upper().strip(),

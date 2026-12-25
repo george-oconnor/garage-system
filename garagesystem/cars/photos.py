@@ -13,9 +13,11 @@ picture is free; each link costs 18c, so one is reused for every car of
 the same model, year and colour while it lasts, and the site makes no more
 than STOCK_PHOTOS_PER_DAY of them in a day (0 is off).
 """
+import json
 from datetime import datetime, timedelta
 
 from flask import current_app
+from sqlalchemy import or_
 
 from garagesystem import db, oneauto
 from garagesystem.models import Car, StockPhoto
@@ -39,19 +41,70 @@ def made_today(now=None):
     return StockPhoto.query.filter(StockPhoto.issued_at >= (now or datetime.utcnow()) - timedelta(days=1)).count()
 
 
-def _key(make, model, year, colour):
-    return '|'.join(' '.join(str(x or '').lower().split()) for x in (make, model, year, colour))[:200]
+def _key(make, model, year, colour, body=None):
+    # The body is only in the key when it is known, so a hatchback is never
+    # handed the link that was issued for a saloon.
+    parts = (make, model, year, colour) + ((body,) if body else ())
+    return '|'.join(' '.join(str(x or '').lower().split()) for x in parts)[:200]
+
+
+def body_in(raw):
+    """The body a lookup's own answer gives the car ('HATCHBACK'), or ''.
+    raw is the provider's answer as it was kept, text or already read."""
+    try:
+        answer = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        result = answer.get('result') or {}
+        return str(result.get('body_type_desc') or '').strip()
+    except (ValueError, AttributeError, TypeError):
+        return ''
+
+
+def _same_body(found, body):
+    """The pictures of this body. A model comes as a hatchback, a saloon and
+    an estate, and the wrong one looks like the wrong car, so when the body
+    is known and the service names bodies, only a matching one will do
+    (none at all is better: a free picture is found instead). The two
+    services don't always word a body alike ('Hatchback', '5 Door
+    Hatchback'), so one naming the other is a match."""
+    want = ' '.join(str(body or '').lower().split())
+    if not want:
+        return found
+    named = [f for f in found if str(f.get('body_type_desc') or '').strip()]
+    if not named:
+        return found
+
+    def alike(f):
+        has = ' '.join(str(f.get('body_type_desc')).lower().split())
+        return has == want or has in want or want in has
+    return [f for f in named if alike(f)]
+
+
+def _in_colour(found, colour):
+    """The same pictures, those that come in this colour first: the service
+    lists each one's own paints ('Race Red'), and one it has no red for is
+    drawn in whatever it does have."""
+    want = str(colour or '').strip().lower()
+    if not want:
+        return found
+
+    def has(f):
+        return any(want in str(c).lower() for c in (f.get('colour_desc_list') or []))
+    return sorted(found, key=lambda f: not has(f))
 
 
 def stock_photo(make, model, year, colour=None, body=None, now=None):
-    """A link to a picture of this model in this colour, or None: from the
-    ones already issued while they last, otherwise a new one if there is a
-    picture and the day's limit allows."""
+    """A link to a picture of this model in this colour and body, or None:
+    from the ones already issued while they last, otherwise a new one if
+    there is a picture and the day's limit allows."""
     if not (on() and make and model and year):
         return None
     now = now or datetime.utcnow()
-    key = _key(make, model, year, colour)
-    held = (StockPhoto.query.filter(StockPhoto.key == key, StockPhoto.issued_at > now - LASTS + SPARE)
+    key = _key(make, model, year, colour, body)
+    # A car whose body isn't known takes a link issued for any body of the model, as it would a new one.
+    alike = StockPhoto.key == key
+    if not body:
+        alike = or_(alike, StockPhoto.key.startswith(key + '|', autoescape=True))
+    held = (StockPhoto.query.filter(alike, StockPhoto.issued_at > now - LASTS + SPARE)
             .order_by(StockPhoto.issued_at.desc()).first())
     if held is not None:
         return held.url
@@ -61,8 +114,10 @@ def stock_photo(make, model, year, colour=None, body=None, now=None):
     found = [f for f in found if isinstance(f, dict) and f.get('image_ids')] if isinstance(found, list) else []
     if not found:
         return None
-    same_body = [f for f in found if body and str(f.get('body_type_desc') or '').lower() == str(body).lower()]
-    ids = (same_body or found)[0]['image_ids']
+    found = _in_colour(_same_body(found, body), colour)
+    if not found:
+        return None
+    ids = found[0]['image_ids']
     image_id = next((ids[v] for v in VIEWS if ids.get(v)), None)
     if not image_id:
         return None
@@ -92,7 +147,8 @@ def until_of(url):
 
 def first_picture(make, model, year, colour=None, body=None, same_age=False):
     """The picture a car starts with: a stock photo if there is one, else a
-    free one. Never raises: a picture is a nicety."""
+    free one. body is the lookup's own word for the car's shape where there
+    was a lookup (body_in). Never raises: a picture is a nicety."""
     from garagesystem.cars.utils import fetch_car_image
     try:
         url = stock_photo(make, model, year, colour, body)
