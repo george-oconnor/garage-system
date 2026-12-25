@@ -666,6 +666,18 @@ class ReportVoucher(db.Model):
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
+class ReportGift(db.Model):
+    """A free report set aside for an email address with no account yet. It
+    becomes a ReportVoucher, and this row goes, when someone signs up with
+    the address and confirms it (vouchers.hand_over)."""
+    __table_args__ = (db.UniqueConstraint('email', 'kind', name='uq_report_gift_once'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120), nullable=False)               # in lower case
+    kind = db.Column(db.String(30), nullable=False)                 # a key of reports.KINDS
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
 class StockPhotoReport(db.Model):
     """Someone shown a stock photo said it is the wrong car. One a person,
     for an administrator to weigh on the Admin page: a report takes nothing

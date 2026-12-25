@@ -282,7 +282,7 @@ def overview(now=None):
                      .group_by(VehicleLookup.user_id).all())
     garage_of = dict(db.session.query(GarageMember.user_id, GarageMember.garage_id).filter(GarageMember.role == 'owner').all())
     tier_of = dict(db.session.query(Garage.id, Garage.tier).all())
-    from garagesystem.models import ReportVoucher
+    from garagesystem.models import ReportGift, ReportVoucher
     free_check = {uid for (uid,) in db.session.query(ReportVoucher.user_id).filter_by(kind='history_check', used_at=None)}
     accounts = [{'user': u, 'free_check': u.id in free_check, 'cars': cars_in.get(garage_of.get(u.id), 0), 'events': events_in.get(garage_of.get(u.id), 0),
                  'lookups': looked_up.get(u.id, 0), 'garage_id': garage_of.get(u.id),
@@ -330,6 +330,9 @@ def overview(now=None):
                   'failed': count(CarReport, CarReport.status == 'failed')},
         'accounts': accounts, 'signup': signup(), 'services': services(now), 'providers': PROVIDERS,
         'stock_photos': stock_photos(now),
+        'gifts': [{'id': g.id, 'email': g.email, 'when': g.date_added, 'what': reports.KINDS[g.kind].name if g.kind in reports.KINDS else g.kind}
+                  for g in ReportGift.query.order_by(ReportGift.id.desc())],
+        'gift_kinds': [(key, reports.KINDS[key].name) for key in reports.PRICE_CENTS],
         'tiers': [tiers.TIERS[k] for k in tiers.ORDER],
         'site': [('Run by', cfg.get('LEGAL_OPERATOR')), ('Contact', cfg.get('LEGAL_CONTACT_EMAIL')),
                  ('Address', cfg.get('CANONICAL_HOST')), ('Hosting', cfg.get('LEGAL_HOSTING')),

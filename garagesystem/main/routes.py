@@ -321,6 +321,50 @@ def free_check(user_id):
     return redirect(url_for('main.settings'))
 
 
+@main.route('/settings/free-report', methods=['POST'])
+@login_required
+def set_aside_report():
+    """Give a free report to an email address, whether or not it has an account yet (Admin page)."""
+    if not current_user.is_admin:
+        abort(403)
+    from email_validator import EmailNotValidError, validate_email
+    from garagesystem import vouchers
+    from garagesystem.cars import reports
+    kind = request.form.get('kind')
+    if kind not in reports.PRICE_CENTS:
+        abort(400)
+    back, name = redirect(url_for('main.settings') + '#accounts'), reports.KINDS[kind].name
+    try:
+        email = validate_email(request.form.get('email', '').strip()[:120], check_deliverability=False).normalized.lower()
+    except EmailNotValidError:
+        flash("That email address doesn't look right.", 'warning')
+        return back
+    user = vouchers.set_aside(email, kind)
+    if user is None:
+        flash(f'{email} gets a free {name} once they sign up and confirm their email.', 'success')
+    elif user.is_admin:
+        flash(f"{user.display_name} is an administrator and doesn't need one.", 'warning')
+    else:
+        flash(f'{user.display_name} already has an account, and has a free {name}.', 'success')
+    return back
+
+
+@main.route('/settings/free-report/<int:gift_id>/take-back', methods=['POST'])
+@login_required
+def take_back_gift(gift_id):
+    """Someone who hasn't signed up yet is no longer to have a free report (Admin page)."""
+    if not current_user.is_admin:
+        abort(403)
+    from garagesystem import db
+    from garagesystem.models import ReportGift
+    gift = db.session.get(ReportGift, gift_id) or abort(404)
+    email = gift.email
+    db.session.delete(gift)
+    db.session.commit()
+    flash(f'{email} no longer has a free report waiting.', 'success')
+    return redirect(url_for('main.settings') + '#accounts')
+
+
 @main.route('/settings/stock-photo/<int:photo_id>/wrong', methods=['POST'])
 @login_required
 def wrong_stock_photo(photo_id):
