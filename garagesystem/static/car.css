@@ -272,6 +272,7 @@ a.cp-row:hover { text-decoration: none; background: #f7f9fb; }
     border: 1px solid #b9c5d2; background: #fff; color: #33475b; font-size: .6875rem; font-weight: 700; line-height: 1; cursor: help; vertical-align: 1px; }
 .pl-q:hover, .pl-q:focus-visible { background: #002041; border-color: #002041; color: #fff; outline: none; }
 .pl-marked li { margin-bottom: 8px; }
+.adm-photo .cp-quiet { padding: 6px 12px; font-size: .875rem; }
 
 /* ---------- Tax history squares, and joined tables in the full report ---------- */
 .pl-years span.pl-x-full, i.pl-x-full { background: #0f766e; color: #fff; }
@@ -351,6 +352,8 @@ i.pl-x-none { background: #dfe5ec; }
     .cp-tile a.cp-corner { white-space: normal; }
 }
 .adm-plan { min-width: 7.5rem; }
+.adm-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 18px 16px; }
+.adm-photo img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: #f3f6f9; border-radius: 10px; margin-bottom: 8px; }
 
 /* ---------- Valuation page: two headline figures, then all six along the coloured line ---------- */
 .vl-card { container-type: inline-size; }

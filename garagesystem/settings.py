@@ -235,6 +235,18 @@ def other_spend(since=None, until=None):
     return rows
 
 
+def stock_photos(now=None):
+    """The stock photos being shown, for the Admin page: [{'id', 'url',
+    'what', 'when'}], newest first. 'what' is the car it was bought for."""
+    from garagesystem.cars import photos
+    from garagesystem.cars.status import tidy_caps
+
+    def what(key):                                   # 'ford|focus|2019|red|hatchback'
+        make, model, *rest = (key.split('|') + ['', ''])[:5]
+        return ' '.join(x for x in [tidy_caps(make.upper()), tidy_caps(model.upper())] + [r.title() for r in rest] if x)
+    return [{'id': p.id, 'url': p.url, 'when': p.issued_at, 'what': what(p.key)} for p in photos.in_use(now)]
+
+
 def overview(now=None):
     """Everything the Admin page draws."""
     from garagesystem import tiers
@@ -304,6 +316,7 @@ def overview(now=None):
                   'ever': spent() + others_ever, 'by_kind': by_kind, 'recent': recent,
                   'failed': count(CarReport, CarReport.status == 'failed')},
         'accounts': accounts, 'signup': signup(), 'services': services(now), 'providers': PROVIDERS,
+        'stock_photos': stock_photos(now),
         'tiers': [tiers.TIERS[k] for k in tiers.ORDER],
         'site': [('Run by', cfg.get('LEGAL_OPERATOR')), ('Contact', cfg.get('LEGAL_CONTACT_EMAIL')),
                  ('Address', cfg.get('CANONICAL_HOST')), ('Hosting', cfg.get('LEGAL_HOSTING')),

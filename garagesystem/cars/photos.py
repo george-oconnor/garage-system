@@ -12,8 +12,14 @@ or re-hosted, so it is always shown straight from the link. Finding a
 picture is free; each link costs 18c, so one is reused for every car of
 the same model, year and colour while it lasts, and the site makes no more
 than STOCK_PHOTOS_PER_DAY of them in a day (0 is off).
+
+The service files its pictures by body and trim, and some are filed wrong
+(its 2018-on Focus 'Trend' is a saloon of the shape before). Nothing in its
+answer says so, so a picture an administrator calls the wrong car is taken
+down, never asked for again, and the next one of that model is used.
 """
 import json
+import re
 from datetime import datetime, timedelta
 
 from flask import current_app
@@ -59,13 +65,23 @@ def body_in(raw):
         return ''
 
 
+# The register and the image service word a body differently. Each line is one shape.
+BODIES = (('saloon', 'sedan'), ('estate', 'wagon', 'touring', 'tourer'), ('hatchback', 'liftback', 'hatch'),
+          ('convertible', 'cabriolet', 'roadster', 'cabrio'), ('coupe', 'coup\u00e9'), ('suv', 'jeep', 'crossover'),
+          ('van', 'panel van'))
+# What a paint's name says of its finish, not of its colour.
+FINISHES = {'metallic', 'pearl', 'pearlescent', 'mica', 'effect', 'matt', 'matte', 'solid', 'tricoat', 'crystal', 'premium'}
+SPELT = {'grey': ('grey', 'gray'), 'gray': ('grey', 'gray')}
+
+
 def _same_body(found, body):
     """The pictures of this body. A model comes as a hatchback, a saloon and
     an estate, and the wrong one looks like the wrong car, so when the body
     is known and the service names bodies, only a matching one will do
     (none at all is better: a free picture is found instead). The two
-    services don't always word a body alike ('Hatchback', '5 Door
-    Hatchback'), so one naming the other is a match."""
+    services don't word a body alike ('SALOON' and 'Sedan', 'ESTATE' and
+    'Wagon', 'Hatchback' and '5 Door Hatchback'): one naming the other, or
+    both being words for one shape, is a match."""
     want = ' '.join(str(body or '').lower().split())
     if not want:
         return found
@@ -73,23 +89,65 @@ def _same_body(found, body):
     if not named:
         return found
 
+    def shape(words):
+        return next((group for group in BODIES if any(word in words for word in group)), None)
+
     def alike(f):
         has = ' '.join(str(f.get('body_type_desc')).lower().split())
-        return has == want or has in want or want in has
+        return has == want or has in want or want in has or (shape(has) is not None and shape(has) == shape(want))
     return [f for f in named if alike(f)]
 
 
-def _in_colour(found, colour):
-    """The same pictures, those that come in this colour first: the service
-    lists each one's own paints ('Race Red'), and one it has no red for is
-    drawn in whatever it does have."""
-    want = str(colour or '').strip().lower()
-    if not want:
+def _in_year(found, year):
+    """The pictures of the shape sold that year. Each says the years it
+    stands for (image_valid_from_year, image_valid_to_year, the second empty
+    while the shape is current); one that says neither is kept."""
+    try:
+        year = int(year)
+    except (TypeError, ValueError):
         return found
 
-    def has(f):
-        return any(want in str(c).lower() for c in (f.get('colour_desc_list') or []))
-    return sorted(found, key=lambda f: not has(f))
+    def covers(f):
+        try:
+            first, last = f.get('image_valid_from_year'), f.get('image_valid_to_year')
+            return (first is None or int(first) <= year) and (last is None or year <= int(last))
+        except (TypeError, ValueError):
+            return True
+    return [f for f in found if covers(f)]
+
+
+def _paint(names, colour):
+    """The service's own name for a paint of this colour ('Race Red' for
+    red), or None. It lists a make's paints by name and paints the car in
+    one that is asked for by that name; a plain 'Red' it refuses. The colour
+    has to be what the paint is, not a word in passing ('Silver Blue
+    Metallic' is a blue), and the plainest name is taken."""
+    want = str(colour or '').strip().lower()
+    if not want or not isinstance(names, (list, tuple)):
+        return None
+    wanted = SPELT.get(want, (want,))
+    best = None
+    for name in names:
+        words = [w for w in re.findall(r'[a-z]+', str(name).lower()) if w not in FINISHES]
+        if not words or words[-1] not in wanted:
+            continue
+        rank = (len(words), len(str(name)), str(name))
+        if best is None or rank < best[0]:
+            best = (rank, str(name))
+    return best[1] if best else None
+
+
+def _of(image_id):
+    """The picture an image id is a view of: the id without its view number
+    ('…-2' is the front right of '…')."""
+    head, _, view = str(image_id or '').rpartition('-')
+    return head if head and view.isdigit() else str(image_id or '')
+
+
+def _refused():
+    """The pictures an administrator has called the wrong car."""
+    rows = StockPhoto.query.filter(StockPhoto.wrong.is_(True), StockPhoto.image_id.isnot(None)).all()
+    return {_of(row.image_id) for row in rows}
 
 
 def stock_photo(make, model, year, colour=None, body=None, now=None):
@@ -104,36 +162,60 @@ def stock_photo(make, model, year, colour=None, body=None, now=None):
     alike = StockPhoto.key == key
     if not body:
         alike = or_(alike, StockPhoto.key.startswith(key + '|', autoescape=True))
-    held = (StockPhoto.query.filter(alike, StockPhoto.issued_at > now - LASTS + SPARE)
+    held = (StockPhoto.query.filter(alike, StockPhoto.wrong.is_(False), StockPhoto.issued_at > now - LASTS + SPARE)
             .order_by(StockPhoto.issued_at.desc()).first())
     if held is not None:
         return held.url
     if made_today(now) >= daily_cap():
         return None
     found, _ = oneauto.ask(SEARCH, {'manufacturer_desc': make, 'model_range_desc': model, 'manufactured_year': year})
-    found = [f for f in found if isinstance(f, dict) and f.get('image_ids')] if isinstance(found, list) else []
-    if not found:
+    found = [f for f in found if isinstance(f, dict) and isinstance(f.get('image_ids'), dict)] if isinstance(found, list) else []
+    found = _same_body(_in_year(found, year), body)
+    refused = _refused()
+    picked = next(((f, f['image_ids'][v]) for f in found for v in VIEWS
+                   if f['image_ids'].get(v) and _of(f['image_ids'][v]) not in refused), None)
+    if picked is None:
         return None
-    found = _in_colour(_same_body(found, body), colour)
-    if not found:
-        return None
-    ids = found[0]['image_ids']
-    image_id = next((ids[v] for v in VIEWS if ids.get(v)), None)
-    if not image_id:
-        return None
+    hit, image_id = picked
     ask = {'image_id': image_id, 'image_background': 'Transparent', 'image_width_px': 800, 'image_format': 'webp',
            'include_shadow': 'true'}
     answer = None
-    if colour:
-        answer, _ = oneauto.ask(IMAGE, {**ask, 'generic_colour_desc': str(colour).title()})
+    paint = _paint(hit.get('colour_desc_list'), colour)
+    if paint:
+        answer, _ = oneauto.ask(IMAGE, {**ask, 'colour_desc': paint})
     if not isinstance(answer, dict):
-        answer, _ = oneauto.ask(IMAGE, ask)     # a colour it doesn't know isn't charged for; take its own
+        # No paint of that colour, or one it wouldn't use: it says so without charging, and the car comes in its own.
+        answer, _ = oneauto.ask(IMAGE, ask)
     url = str(answer.get('image_url') or '') if isinstance(answer, dict) else ''
     if not url.startswith('https://'):
         return None
-    db.session.add(StockPhoto(key=key, url=url, issued_at=now))
+    db.session.add(StockPhoto(key=key, url=url, issued_at=now, image_id=str(image_id)[:80]))
     db.session.commit()
     return url
+
+
+def in_use(now=None):
+    """The stock photos being shown now, newest first: for the Admin page,
+    where one that is the wrong car is taken down."""
+    now = now or datetime.utcnow()
+    return (StockPhoto.query.filter(StockPhoto.url != '', StockPhoto.wrong.is_(False), StockPhoto.issued_at > now - LASTS)
+            .order_by(StockPhoto.issued_at.desc()).all())
+
+
+def take_down(photo):
+    """This picture is the wrong car. It stops being shown, is never asked
+    for again, and each car that had it gets the next picture of its model
+    (or a free one). Returns how many cars changed."""
+    url = photo.url
+    photo.wrong, photo.url = True, ''
+    db.session.commit()
+    changed = 0
+    for car in (Car.query.filter(Car.image_url == url).all() if url else []):
+        car.image_url = first_picture(car.make, car.model, car.year, car.color, body_in(car.lookup_data))
+        car.image_until = until_of(car.image_url)
+        changed += 1
+    db.session.commit()
+    return changed
 
 
 def until_of(url):
