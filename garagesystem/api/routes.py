@@ -1,6 +1,6 @@
 """The routes of the app's data interface. See garagesystem/api/__init__.py."""
 import os
-from datetime import date as _date
+from datetime import date as _date, datetime
 
 from flask import current_app, g, jsonify, request
 from flask_login import current_user
@@ -9,9 +9,10 @@ from garagesystem import db, limiter, memberships, payments, reminders, tiers, u
 from garagesystem.account import delete_account, deletion_blocker
 from garagesystem.api import ApiError, VERSION, api, shapes, sign_in
 from garagesystem.cars.utils import convert_mileage_to_km
-from garagesystem.models import Device, FuelLog, MileageLog, ServiceEvent, User
-from garagesystem.tenancy import (current_garage, get_car_or_404, get_event_or_404, get_fuel_log_or_404,
-                                  get_mileage_log_or_404)
+from garagesystem.models import Device, EventLineItem, FuelLog, MileageLog, ServiceEvent, StockItem, User
+from garagesystem.shelf.forms import STOCK_CATEGORIES, STOCK_UNITS
+from garagesystem.tenancy import (current_garage, events_query, garage_id, get_car_or_404, get_event_or_404,
+                                  get_fuel_log_or_404, get_mileage_log_or_404, get_stock_or_404, stock_query)
 
 EVENT_TYPES = ('Service', 'Repair', 'Maintenance', 'NCT', 'Tax', 'Insurance', 'Inspection', 'Modification',
                'Purchase', 'Other')
@@ -215,6 +216,17 @@ def garage():
 @api.route('/cars/<int:car_id>')
 def car(car_id):
     return jsonify(car=shapes.car_in_full(get_car_or_404(car_id)))
+
+
+@api.route('/events')
+def events():
+    """Every car's events as one list, newest first: what was done across the
+    garage. `limit` (100, at most 300) and `offset` page through it."""
+    limit = min(max(request.args.get('limit', default=100, type=int) or 100, 1), 300)
+    offset = max(request.args.get('offset', default=0, type=int) or 0, 0)
+    found = events_query()
+    rows = found.order_by(ServiceEvent.date.desc(), ServiceEvent.id.desc()).offset(offset).limit(limit).all()
+    return jsonify(events=[shapes.event(e) for e in rows], in_all=found.count())
 
 
 @api.route('/cars/<int:car_id>/picture')
@@ -443,8 +455,24 @@ def shop():
         p = row['purchase']
         path = row['link'] or (f'/cars/{p.car_id}/reports/{p.report_id}' if p.car_id and p.report_id else None)
         bought.append({'id': p.id, 'name': row['name'], 'car_id': p.car_id, 'date': shapes.day(p.date_added.date()),
-                       'price': p.amount_cents / 100, 'status': p.status, 'path': path if p.status == 'delivered' else None})
-    return jsonify(selling=bool(selling or plans), plans=plans, plans_path='/pricing', reports=on_sale, bought=bought)
+                       'price': p.amount_cents / 100, 'status': p.status, 'report_id': p.report_id,
+                       'path': path if p.status == 'delivered' else None})
+    # Every report the garage's cars hold, however it was come by: paid for by
+    # this person or by someone else in the garage, or ordered without a
+    # payment. The car's own page lists the same (cars.view_car).
+    kept = []
+    for found in sorted(place.cars, key=lambda c: (c.watching, c.id)):
+        for r in sorted(found.reports, key=lambda r: (r.date_added, r.id), reverse=True):
+            kind = reports.KINDS.get(r.kind)
+            if kind is None:
+                continue
+            kept.append({'id': r.id, 'car_id': found.id, 'key': r.kind, 'name': kind.name,
+                         'date': shapes.day(r.date_added.date()), 'mileage': r.mileage,
+                         'says': reports.headline(r) or None, 'status': r.status,
+                         # One that failed, or whose answer is no longer held, has nothing to open.
+                         'path': f'/cars/{found.id}/reports/{r.id}' if r.status in ('ready', 'pending') else None})
+    return jsonify(selling=bool(selling or plans), plans=plans, plans_path='/pricing', reports=on_sale, bought=bought,
+                   kept=kept)
 
 
 @api.route('/web-link', methods=['POST'])
@@ -465,6 +493,94 @@ def web_link():
         if token is None:
             raise ApiError(400, 'invalid', "That isn't a purchase token.", 'purchase_token')
     return jsonify(url=inapp.web_link(g.device, path[:500], token), expires_in=inapp.LINK_LASTS)
+
+
+# ── The shelf ───────────────────────────────────────────────
+
+SHELF_CATEGORIES = [c for c, _ in STOCK_CATEGORIES]
+SHELF_UNITS = [u for u, _ in STOCK_UNITS]
+
+
+def _one_of(sent, name, allowed, default):
+    value = sent.get(name)
+    if value is None or value == '':
+        return default
+    if value not in allowed:
+        raise ApiError(400, 'invalid', f'{name} must be one of: {", ".join(allowed)}.', name)
+    return value
+
+
+def _fill_shelf_item(item, sent):
+    """The same fields, and the same limits, as the Shelf page's form."""
+    before = item.quantity
+    item.name = _text(sent, 'name', 200, required=True)
+    item.category = _one_of(sent, 'category', SHELF_CATEGORIES, 'Other')
+    item.part_number = _text(sent, 'part_number', 100)
+    item.quantity = _number(sent, 'quantity', required=True, most=1_000_000)
+    item.unit = _one_of(sent, 'unit', SHELF_UNITS, 'pcs')
+    item.unit_cost = _number(sent, 'cost_each', most=100000)
+    item.min_quantity = _number(sent, 'restock_at', most=1_000_000)
+    item.location = _text(sent, 'location', 100)
+    item.fits = _text(sent, 'fits', 200)
+    item.notes = _text(sent, 'notes', 300)
+    if before is None or item.quantity > before:
+        item.last_restocked = datetime.utcnow()
+
+
+@api.route('/shelf')
+def shelf():
+    """What's on the shelf, in the order the Shelf page lists it."""
+    items = stock_query().order_by(StockItem.name).all()
+    place = {c: n for n, c in enumerate(SHELF_CATEGORIES)}
+    items.sort(key=lambda i: place.get(i.category, len(place)))
+    return jsonify(items=[shapes.shelf_item(i) for i in items], categories=SHELF_CATEGORIES, units=SHELF_UNITS,
+                   worth=round(sum((i.unit_cost or 0) * i.quantity for i in items), 2))
+
+
+@api.route('/shelf', methods=['POST'])
+def add_shelf_item():
+    item = StockItem(garage_id=garage_id(), quantity=None)
+    _fill_shelf_item(item, _sent())
+    db.session.add(item)
+    db.session.commit()
+    return jsonify(item=shapes.shelf_item(item)), 201
+
+
+@api.route('/shelf/<int:stock_id>')
+def shelf_item(stock_id):
+    """One item, with the last twenty jobs that took some of it."""
+    item = get_stock_or_404(stock_id)
+    used = (EventLineItem.query.filter_by(stock_item_id=item.id)
+            .order_by(EventLineItem.date_added.desc()).limit(20).all())
+    return jsonify(item=shapes.shelf_item(item), used=[shapes.shelf_use(line) for line in used])
+
+
+@api.route('/shelf/<int:stock_id>', methods=['PUT'])
+def change_shelf_item(stock_id):
+    item = get_stock_or_404(stock_id)
+    _fill_shelf_item(item, _sent())
+    db.session.commit()
+    return jsonify(item=shapes.shelf_item(item))
+
+
+@api.route('/shelf/<int:stock_id>/adjust', methods=['POST'])
+def adjust_shelf_item(stock_id):
+    """One more or one fewer, as the page's + and - do. Never below nothing."""
+    from garagesystem.shelf.routes import adjust_quantity
+    item = get_stock_or_404(stock_id)
+    by = _number(_sent(), 'by', required=True, least=-1_000_000, most=1_000_000)
+    if by:
+        adjust_quantity(item, by)
+        db.session.commit()
+    return jsonify(item=shapes.shelf_item(item))
+
+
+@api.route('/shelf/<int:stock_id>', methods=['DELETE'])
+def delete_shelf_item(stock_id):
+    from garagesystem.shelf.routes import remove_item
+    remove_item(get_stock_or_404(stock_id))
+    db.session.commit()
+    return '', 204
 
 
 # ── The account ─────────────────────────────────────────────

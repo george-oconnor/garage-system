@@ -6,7 +6,7 @@ import pytest
 
 from garagesystem import bcrypt, db
 from garagesystem.api import sign_in
-from garagesystem.models import Car, Device, FuelLog, MileageLog, ServiceEvent, User
+from garagesystem.models import Car, Device, EventLineItem, FuelLog, MileageLog, ServiceEvent, StockItem, User
 from garagesystem.tenancy import create_user_with_garage
 from tests.factories import make_car, make_event
 
@@ -257,6 +257,103 @@ def test_a_photo_of_the_car(phone):
 
 
 # ── The account ─────────────────────────────────────────────
+
+def test_every_cars_events_as_one_list(phone):
+    client, key = phone
+    one, two = make_car(), make_car('231G4821')
+    old = make_event(one, date(2026, 3, 1), title='Full service')
+    new = make_event(two, date(2026, 11, 2), 'Repair', title='Front brake pads')
+    same_day = make_event(one, date(2026, 11, 2), 'Tax', title='Motor tax')
+    other = create_user_with_garage('other', 'other@example.com', 'x', verified=True)
+    db.session.flush()
+    make_event(make_car('191G1', garage_id=other.garage.id), date(2026, 12, 1), title='Not ours')
+    db.session.commit()
+    r = client.get('/api/v1/events', headers=key)
+    assert r.status_code == 200 and r.json['in_all'] == 3
+    assert [e['id'] for e in r.json['events']] == [same_day.id, new.id, old.id]       # newest first
+    assert r.json['events'][1]['car_id'] == two.id and r.json['events'][1]['type'] == 'Repair'
+    r = client.get('/api/v1/events?limit=1&offset=1', headers=key)
+    assert [e['id'] for e in r.json['events']] == [new.id] and r.json['in_all'] == 3
+    assert len(client.get('/api/v1/events?limit=lots&offset=-4', headers=key).json['events']) == 3
+
+
+# ── The shelf ───────────────────────────────────────────────
+
+def test_the_shelf_and_adding_to_it(phone):
+    client, key = phone
+    r = client.get('/api/v1/shelf', headers=key)
+    assert r.json['items'] == [] and r.json['worth'] == 0
+    assert r.json['categories'][0] == 'Oil' and 'L' in r.json['units']
+    r = client.post('/api/v1/shelf', headers=key, json={
+        'name': ' Wiper blades ', 'category': 'Wipers', 'quantity': 2, 'unit': 'pair', 'cost_each': 18.5,
+        'restock_at': 2, 'part_number': 'A950S', 'location': 'Top shelf', 'fits': 'Octavia', 'notes': 'Aero'})
+    assert r.status_code == 201
+    blades = r.json['item']
+    assert blades['name'] == 'Wiper blades' and blades['low'] is True and blades['restocked'].endswith('Z')
+    assert blades['cost_each'] == 18.5 and blades['restock_at'] == 2 and blades['location'] == 'Top shelf'
+    # Only a name and how many are needed; the rest falls back as the page's form does.
+    oil = client.post('/api/v1/shelf', headers=key, json={'name': '5W-30', 'category': 'Oil', 'quantity': 4.5,
+                                                          'unit': 'L', 'cost_each': 10}).json['item']
+    plain = client.post('/api/v1/shelf', headers=key, json={'name': 'Cable ties', 'quantity': 0}).json['item']
+    assert plain['category'] == 'Other' and plain['unit'] == 'pcs' and plain['low'] is False
+    assert plain['restocked'] and plain['cost_each'] is None          # new on the shelf counts as restocked, as on the page
+    r = client.get('/api/v1/shelf', headers=key)
+    assert [i['id'] for i in r.json['items']] == [oil['id'], blades['id'], plain['id']]     # by category, as the page
+    assert r.json['worth'] == 82.0
+    for bad in ({}, {'name': 'x'}, {'name': '', 'quantity': 1}, {'name': 'x', 'quantity': -1},
+                {'name': 'x', 'quantity': 'some'}, {'name': 'x', 'quantity': 1, 'unit': 'gallons'},
+                {'name': 'x', 'quantity': 1, 'category': 'Snacks'}, {'name': 'x', 'quantity': 1, 'cost_each': -2}):
+        r = client.post('/api/v1/shelf', headers=key, json=bad)
+        assert r.status_code == 400 and r.json['error']['field'], bad
+    assert StockItem.query.count() == 3
+
+
+def test_changing_counting_and_removing_a_shelf_item(phone):
+    client, key = phone
+    item = client.post('/api/v1/shelf', headers=key, json={'name': 'Oil filter', 'category': 'Filters',
+                                                           'quantity': 1, 'restock_at': 0}).json['item']
+    path = f"/api/v1/shelf/{item['id']}"
+    stock = StockItem.query.one()
+    stock.last_restocked = None
+    db.session.commit()
+    r = client.post(path + '/adjust', headers=key, json={'by': -1})
+    assert r.json['item']['quantity'] == 0 and r.json['item']['low'] is True and r.json['item']['restocked'] is None
+    assert client.post(path + '/adjust', headers=key, json={'by': -1}).json['item']['quantity'] == 0   # never below
+    r = client.post(path + '/adjust', headers=key, json={'by': 2})
+    assert r.json['item']['quantity'] == 2 and r.json['item']['restocked']
+    assert client.post(path + '/adjust', headers=key, json={}).json['error']['field'] == 'by'
+    r = client.put(path, headers=key, json={'name': 'Oil filter (Mann)', 'category': 'Filters', 'quantity': 3,
+                                            'location': 'Drawer 2'})
+    assert r.status_code == 200 and r.json['item']['name'] == 'Oil filter (Mann)'
+    assert r.json['item']['restock_at'] is None and r.json['item']['location'] == 'Drawer 2'    # all of it is replaced
+    assert client.put(path, headers=key, json={'quantity': 3}).json['error']['field'] == 'name'
+    # A job that used one: the item says so, and the job keeps its line when the item goes.
+    event = make_event(make_car(), date.today(), title='Oil change')
+    db.session.add(EventLineItem(event_id=event.id, description='Oil filter', quantity=1, stock_item_id=stock.id))
+    db.session.commit()
+    r = client.get(path, headers=key)
+    assert r.json['item']['quantity'] == 3
+    assert r.json['used'] == [{'event_id': event.id, 'car_id': event.car_id, 'title': 'Oil change',
+                               'date': date.today().isoformat(), 'car': 'Skoda Octavia', 'quantity': 1}]
+    assert client.delete(path, headers=key).status_code == 204
+    assert StockItem.query.count() == 0 and EventLineItem.query.one().stock_item_id is None
+    assert client.get(path, headers=key).status_code == 404
+
+
+def test_another_garages_shelf_is_not_there(phone):
+    client, key = phone
+    other = create_user_with_garage('other', 'other@example.com', 'x', verified=True)
+    db.session.flush()
+    theirs = StockItem(garage_id=other.garage.id, name='Secret oil', quantity=1)
+    db.session.add(theirs)
+    db.session.commit()
+    assert client.get('/api/v1/shelf', headers=key).json['items'] == []
+    for method, path, body in (('get', '', None), ('put', '', {'name': 'Mine now', 'quantity': 1}),
+                               ('post', '/adjust', {'by': 5}), ('delete', '', None)):
+        r = getattr(client, method)(f'/api/v1/shelf/{theirs.id}{path}', headers=key, json=body)
+        assert r.status_code == 404 and r.json['error']['code'] == 'not_found', (method, path)
+    assert StockItem.query.one().name == 'Secret oil' and StockItem.query.one().quantity == 1
+
 
 def test_deleting_the_account_from_the_app(app):
     person = create_user_with_garage('Sam', 'sam@example.com', bcrypt.generate_password_hash(PASSWORD).decode(),

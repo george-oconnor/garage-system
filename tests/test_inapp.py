@@ -161,4 +161,32 @@ def test_the_shop_lists_plans_reports_and_what_was_bought(app, phone, buyer, str
 def test_the_shop_when_nothing_is_for_sale(phone):
     client, key, _ = phone
     body = client.get('/api/v1/shop', headers=key).json
-    assert body == {'selling': False, 'plans': [], 'plans_path': '/pricing', 'reports': [], 'bought': []}
+    assert body == {'selling': False, 'plans': [], 'plans_path': '/pricing', 'reports': [], 'bought': [], 'kept': []}
+
+
+def test_the_shop_lists_every_report_the_cars_hold(phone, buyer):
+    """Paid for by this person or not: a report an administrator ordered, or
+    one somebody else in the garage bought, is the car's all the same."""
+    from datetime import datetime
+    from garagesystem.models import CarReport
+    client, key, _ = phone
+    check = {'result': {'report_details': {'report_summary': {'is_finance_outstanding': False, 'is_written_off': False}}}}
+    _db.session.add_all([
+        CarReport(car_id=buyer.car_id, kind='history_check', status='ready', mileage=80000,
+                  raw_response=json.dumps(check), date_added=datetime(2026, 11, 2, 9)),
+        CarReport(car_id=buyer.car_id, kind='valuation', status='pending', date_added=datetime(2026, 12, 1, 9)),
+        CarReport(car_id=buyer.car_id, kind='build_sheet', status='expired', date_added=datetime(2026, 10, 1, 9)),
+        CarReport(car_id=buyer.car_id, kind='schedule', status='failed', date_added=datetime(2026, 9, 1, 9)),
+        CarReport(car_id=buyer.car_id, kind='no_longer_a_kind', status='ready', date_added=datetime(2026, 8, 1, 9)),
+    ])
+    _db.session.commit()
+    body = client.get('/api/v1/shop', headers=key).json
+    assert body['bought'] == []                                                # nothing was paid for here
+    kept = body['kept']
+    assert [(k['key'], k['status']) for k in kept] == [('valuation', 'pending'), ('history_check', 'ready'),
+                                                        ('build_sheet', 'expired'), ('schedule', 'failed')]
+    check = kept[1]
+    assert check['name'] == 'History Check' and check['car_id'] == buyer.car_id and check['date'] == '2026-11-02'
+    assert check['mileage'] == 80000 and check['says'] == 'no finance owed · never written off'
+    assert check['path'] == f"/cars/{buyer.car_id}/reports/{check['id']}" and kept[0]['path']
+    assert kept[2]['path'] is None and kept[3]['path'] is None                 # nothing in them to open

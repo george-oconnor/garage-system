@@ -83,8 +83,8 @@ ARG_KIND = {'car_id': 'car', 'event_id': 'event', 'task_id': 'task', 'part_id': 
             'log_id': 'mileage', 'fuel_id': 'fuel', 'report_id': 'report', 'purchase_id': 'purchase',
             # Sharing: another garage's invitation, a person who isn't in ours, a garage we aren't in
             'invite_id': 'invite', 'user_id': 'user', 'garage_id': 'garage',
-            # The app: somebody else's signed-in phone
-            'device_id': 'device'}
+            # The app: somebody else's signed-in phone, and their shelf
+            'device_id': 'device', 'stock_id': 'stock'}
 
 
 def _kind(rule, arg):

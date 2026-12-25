@@ -166,6 +166,11 @@ another phone out.
 `reading` can be deleted on its own. A file's `url` needs the key. File kinds
 are `receipt`, `test_report` and `certificate`; all but some certificates are PDFs.
 
+`GET /events` → `{"events": [{...}], "in_all": 240}`: every car's events as
+one list, newest first, each in the same shape as a car's `events` (its
+`car_id` says whose it is). `?limit=` (100 by default, at most 300) and
+`?offset=` page through it; `in_all` is the real count.
+
 ### Logging
 
 Every one of these answers with what was made and the car as it now stands
@@ -217,6 +222,52 @@ own photo → `{"car": {...}}`.
 
 Editing or deleting an event isn't in the interface yet: open the site's
 page for it (see Selling for how to open a page signed in).
+
+### The shelf
+
+The parts kept in stock: oil, filters, bulbs. It belongs to the garage, so
+everyone in the garage sees the same shelf.
+
+`GET /shelf` →
+
+```json
+{"items": [{"id": 4, "name": "5W-30", "category": "Oil", "part_number": "229.51", "quantity": 4.5,
+            "unit": "L", "cost_each": 10.0, "restock_at": 2.0, "low": false, "location": "Top shelf",
+            "fits": "Octavia", "notes": null, "restocked": "2026-12-25T09:30:00Z"}],
+ "categories": ["Oil", "Filters", "Bulbs", "Fluids", "Brakes", "Wipers", "Fixings", "Other"],
+ "units": ["pcs", "L", "ml", "kg", "set", "pair"],
+ "worth": 45.0}
+```
+
+`items` come in the order to show them: by category in the order of
+`categories`, then by name. `low` is true when `quantity` is at or under
+`restock_at`; the site puts a card on the whiteboard for it. `worth` is what
+the shelf cost, in euro. Offer `categories` and `units` as the choices rather
+than a list of your own.
+
+`POST /shelf` → `201 {"item": {...}}` and `PUT /shelf/<id>` → `{"item": {...}}`
+take the same fields. `PUT` replaces all of them, so send the whole item.
+
+| Field | |
+|---|---|
+| `name` | needed |
+| `quantity` | needed; `0` is fine |
+| `category` | one of `categories`; default `Other` |
+| `unit` | one of `units`; default `pcs` |
+| `cost_each` | euro |
+| `restock_at` | at or under this it is `low` |
+| `part_number`, `location`, `fits`, `notes` | |
+
+`POST /shelf/<id>/adjust` `{"by": 1}` → `{"item": {...}}`. Adds to the
+quantity, or takes from it with a negative number; it never goes below `0`.
+
+`GET /shelf/<id>` → `{"item": {...}, "used": [{"event_id": 12, "car_id": 7, "title": "Oil change", "date": "2026-11-02", "car": "Skoda Octavia", "quantity": 1.0}]}`:
+the last twenty jobs that took some of it.
+
+`DELETE /shelf/<id>` → `204`. Jobs that used it keep their line.
+
+Taking something from the shelf while logging a job isn't in the interface
+yet: that is still done on the event's page on the site.
 
 ### The account
 
@@ -308,7 +359,10 @@ question, so give the browser a Done button of the app's own.
  "reports": [{"car_id": 7, "key": "valuation", "name": "Valuation", "about": "What the car is worth today.",
               "price": 2.99, "needs": null, "have": null, "path": "/cars/7/reports/order/valuation"}],
  "bought":  [{"id": 4, "name": "Valuation", "car_id": 7, "date": "2026-12-24", "price": 2.99,
-              "status": "delivered", "path": "/cars/7/reports/9"}]}
+              "status": "delivered", "report_id": 9, "path": "/cars/7/reports/9"}],
+ "kept":    [{"id": 9, "car_id": 7, "key": "valuation", "name": "Valuation", "date": "2026-12-24",
+              "mileage": 91000, "says": "€14,500 retail · €12,100 trade", "status": "ready",
+              "path": "/cars/7/reports/9"}]}
 ```
 
 - `needs` is a sentence when something is missing before it can be ordered
@@ -316,6 +370,14 @@ question, so give the browser a Done button of the app's own.
 - `have` is the path of the newest one already held for that car, if any.
 - `bought[].status` is `paid` (being fetched), `delivered`, `refunded` or
   `refund_due`; `path` is there once it is delivered.
+- `bought` is what this person paid for; `kept` is every report the garage's
+  cars hold, newest first within each car, however it was come by (paid for by
+  someone else in the garage, or ordered without a payment). **List reports
+  from `kept`**, as the car's page on the site does, and use `bought` for
+  payments that have no report to show (a refund, one still being fetched).
+  `kept[].status` is `ready`, `pending` (still being prepared), `failed` or
+  `expired` (shown for a day, no longer held); `path` is there for the first
+  two. `says` is one line on what it found.
 
 `selling` false means the site isn't selling just now: show what was bought
 and nothing to buy. Show prices from this list, never hard-coded ones.
