@@ -1,0 +1,352 @@
+# Too Many Cars for iPhone: the brief
+
+This is everything a session needs to build the iPhone app. The website
+(this repository, live at https://toomanycars.ie) is finished and stays the
+source of truth; the app is a companion that talks to it over the JSON
+interface described below.
+
+Where this brief and the code disagree, the code wins: the interface lives in
+`garagesystem/api/` and its tests in `tests/test_api.py`.
+
+## Decisions already made
+
+- A native app in Swift and SwiftUI, in its own repository, built on a Mac.
+- iPhone only for the first version. EU App Store storefronts only (see Selling).
+- People sign in with the email and password they use on the site. There is
+  no sign-up in the app for the first version: "Create an account" opens
+  https://toomanycars.ie/register in the browser.
+- Things are sold in the app through the site's own Stripe checkout, not
+  Apple In-App Purchase (see Selling). This fixes the minimum iOS version, so
+  read that section before setting the deployment target.
+
+## What the site is
+
+A service for keeping track of your cars: service history, mileage, fuel,
+what is due (NCT or commercial test, motor tax, insurance, the next service,
+a schedule of your own), documents, a whiteboard of jobs, and paid reports
+about a car (history check, valuation, service schedule and others).
+
+Plans: One Car (free, one car), A Few (five cars) and Too Many (no limit,
+shared garages). A garage belongs to one person and can have members.
+
+## The first version
+
+1. **Sign in.** Email and password. Keep the key in the Keychain.
+2. **Garage.** The cars, each with its picture, registration and the most
+   pressing thing due. A "Needs attention" list across all cars on top.
+3. **A car.** Everything tracked for it with dates and distances left,
+   recent events, mileage and fuel logs, fuel economy, its documents.
+4. **Log something in a few taps.** A mileage reading, a fill-up, or a job
+   (with photos of the receipt from the camera or the library).
+5. **Notifications.** Ask for permission after the first sign-in, register
+   the token with the site. The site sends the reminders.
+6. **Reports and plans.** A list of what can be bought, opening the site's
+   own pages inside the app (see Selling).
+7. **Account.** Name and email, the plan, sign out, and "Delete account"
+   (Apple requires this in the app). Deleting asks for the password again.
+
+Later, not now: adding a car in the app, scanning a plate or VIN with the
+camera, scanning an NCT certificate, a home-screen widget, the whiteboard.
+Until then "Add a car" opens the site's page for it inside the app.
+
+Tone: the site is plain and uncluttered. Short labels, no explanatory
+filler, title-case headings, no onboarding carousel.
+
+## The interface
+
+Base address: `https://toomanycars.ie/api/v1`. Always this exact host (no
+`www`). Everything is JSON unless a file is being sent or fetched.
+
+- Dates are `YYYY-MM-DD`; times are UTC, `2026-12-25T09:30:00Z`.
+- Distances are kilometres. Money is euro, as a decimal number.
+- Send `Authorization: Bearer <key>` on everything except `/status` and `/login`.
+- A failure is `{"error": {"code": "...", "message": "...", "field": "..."}}`
+  with a matching status. `message` is written for the person and can be
+  shown as it is. `field` is there when one input was at fault.
+- `401` with code `signed_out` means the key no longer works (signed out
+  from the site, password changed, account deleted): drop it and show sign-in.
+- Answers are private: don't cache them anywhere shared. Pictures of cars
+  may be cached on the phone.
+
+| Status | Codes |
+|---|---|
+| 400 | `missing`, `invalid` |
+| 401 | `wrong_login`, `signed_out` |
+| 403 | `unconfirmed`, `wrong_password`, `not_allowed` |
+| 404 | `not_found` (also for anything that belongs to another garage) |
+| 409 | `linked`, `cannot_delete` |
+| 413 | `too_big`, `storage_full` |
+| 429 | `slow_down` |
+| 503 | `try_again` |
+
+### Signing in
+
+`GET /status` → `{"name": "Too Many Cars", "api": 1}`. No key needed.
+
+`POST /login`
+
+```json
+{"email": "a@b.ie", "password": "...", "device_name": "iPhone", "device_model": "iPhone17,1", "app_version": "1.0"}
+```
+
+→ `201 {"key": "tmc_...", "device": {...}, "user": {...}, "garage": {...}}`
+
+The key is shown this once. `403 unconfirmed` means the address hasn't been
+confirmed yet; the site has just sent the link again. Ten tries a minute.
+
+`POST /logout` → `204`. The key stops working.
+
+`GET /me` → `{"user": {...}, "garage": {...}, "device": {...}}`
+
+```json
+"user":   {"id": 1, "first_name": "Sam", "last_name": "Byrne", "email": "a@b.ie"}
+"garage": {"id": 1, "name": "Sam's garage", "role": "owner", "cars": 2,
+           "plan": {"key": "few", "name": "A Few", "cars": 5, "renews": "2027-01-25T00:00:00Z", "ending": false}}
+"device": {"id": 3, "name": "iPhone", "model": "iPhone17,1", "app_version": "1.0", "notifications": true,
+           "signed_in": "...", "last_seen": "...", "this_phone": true}
+```
+
+`plan.cars` is how many cars the plan allows; `null` is no limit.
+
+### This phone
+
+`PUT /device` with any of `push_token` (hex string from APNs; empty to stop
+notifications), `sandbox` (true for a build run from Xcode, false for
+TestFlight and the App Store), `device_name`, `app_version` → `{"device": {...}}`.
+Send it at every launch once notifications are allowed: tokens change.
+
+`GET /devices` → `{"devices": [...]}`. `DELETE /devices/<id>` → `204` signs
+another phone out.
+
+### The garage
+
+`GET /garage` → the first screen in one call:
+
+```json
+{"garage": {...},
+ "cars": [{"id": 7, "registration": "201D12345", "make": "Skoda", "model": "Octavia", "variant": null,
+           "year": 2020, "colour": "Grey", "fuel_type": "Diesel", "transmission": "Manual",
+           "engine_size": "2.0", "mileage": 81234, "picture": "https://...", "own_picture": false,
+           "watching": false, "changed": "2026-12-20T10:00:00Z",
+           "due": [{"key": "tax:7|2026-01-31", "kind": "tax", "title": "Motor tax due", "car_id": 7,
+                    "stage": "soon", "due_date": "2026-01-31", "days_left": 37,
+                    "due_mileage": null, "km_left": null, "notes": null}]}],
+ "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ]}
+```
+
+- `due` is everything tracked for the car, most pressing first. `stage` is
+  `overdue`, `soon` or `later`. `kind` is `service`, `nct`, `tax`,
+  `insurance` or `schedule`. Something can be due by date, by distance, or both.
+- `attention` leaves out anything the person has dismissed on the site.
+- `picture` may be a link to the site (send the key to fetch it) or to
+  somewhere else (don't send the key). It can be `null`. A picture from
+  elsewhere can stop working after a few days, so don't keep it forever.
+- `watching` cars are ones the person is thinking of buying: show them
+  apart, with nothing due.
+
+`GET /cars/<id>` → `{"car": {...}}`: the same, plus `vin`, `notes`, `bought`,
+`events` (newest first, up to 100; `events_in_all` is the real count),
+`mileage_log`, `fuel_log`, `fuel`, `spent_on_upkeep`, `schedule`, `documents`.
+
+```json
+"events":      [{"id": 31, "car_id": 7, "title": "Front brake pads", "type": "Repair", "date": "2026-11-02",
+                 "mileage": 90100, "cost": 189.5, "done_by": "garage", "garage_name": "Main Street Motors",
+                 "notes": null, "expires": null, "result": null,
+                 "files": [{"kind": "receipt", "title": "Receipt", "pdf": true, "url": "https://.../files/receipt"}]}]
+"mileage_log": [{"id": 12, "date": "2026-11-02", "mileage": 90100, "notes": null, "from": "event"}]
+"fuel_log":    [{"id": 5, "date": "2026-12-01", "mileage": 91000, "litres": 41.2, "cost": 68.5,
+                 "full_tank": true, "station": "Circle K", "notes": null, "l_per_100km": 5.4}]
+"fuel":        {"average_l_per_100km": 5.6, "last_l_per_100km": 5.4, "spent": 812.4, "fills": 14}
+"schedule":    [{"id": 2, "name": "Timing belt", "every_km": 100000, "every_months": 60, "is_service": false}]
+"documents":   [{"kind": "receipt", "title": "Receipt", "pdf": true, "url": "...", "event_id": 31,
+                 "event_title": "Front brake pads", "date": "2026-11-02"}]
+```
+
+`from` on a reading is `reading`, `event`, `fuel` or `purchase`: only a plain
+`reading` can be deleted on its own. A file's `url` needs the key. File kinds
+are `receipt`, `test_report` and `certificate`; all but some certificates are PDFs.
+
+### Logging
+
+Every one of these answers with what was made and the car as it now stands
+(`"car": {...}`, the short shape), so the screen can update without another call.
+
+`POST /cars/<id>/mileage` `{"mileage": 91000, "unit": "km", "date": "2026-12-25", "notes": "..."}`
+→ `201 {"reading": {...}, "car": {...}}`. `unit` is `km` (default) or `miles`;
+`date` defaults to today and can't be in the future.
+
+`DELETE /cars/<id>/mileage/<log_id>` → `204`, or `409 linked` when the
+reading came from an event or a fill-up.
+
+`POST /cars/<id>/fuel` `{"litres": 41.2, "cost": 68.5, "mileage": 91000, "unit": "km", "full_tank": true, "station": "...", "date": "...", "notes": "..."}`
+→ `201 {"fill": {...}, "car": {...}}`. Only `litres` is needed. For an
+electric car `litres` holds kWh.
+
+`DELETE /cars/<id>/fuel/<fuel_id>` → `204`.
+
+`POST /cars/<id>/events` → `201 {"event": {...}, "car": {...}}`
+
+| Field | |
+|---|---|
+| `title` | needed |
+| `type` | `Service`, `Repair`, `Maintenance` (default), `NCT`, `Tax`, `Insurance`, `Inspection`, `Modification`, `Purchase`, `Other` |
+| `date` | default today |
+| `mileage`, `unit` | optional |
+| `cost` | euro |
+| `done_by` | `me` (default) or `garage` |
+| `garage_name` | implies `garage` |
+| `notes` | |
+| `expires` | for `Tax` and `Insurance`: when the cover runs out. This is what sets the next due date. |
+| `result`, `next_due` | for `NCT`: `Pass` or `Fail`, and the date on the certificate |
+| `schedule` | ids from the car's `schedule` that this job covers |
+| `receipt` | files; see below |
+
+Send JSON when there is no receipt. With a receipt, send
+`multipart/form-data` with the same fields as text parts and the receipt as
+one or more parts named `receipt`: either one PDF, or up to six photos (JPEG,
+PNG or WebP), which the site keeps as one PDF. **The whole request must be
+under 5 MB**, so shrink photos first: 2000 px on the long edge and JPEG
+quality around 0.7 is plenty. A `Service` event counts towards the car's
+service automatically.
+
+`PUT /events/<id>/receipt` (multipart, `receipt` parts) adds or replaces the
+receipt of an event already logged.
+
+`PUT /cars/<id>/picture` (multipart, one part named `photo`) sets the car's
+own photo → `{"car": {...}}`.
+
+Editing or deleting an event isn't in the interface yet: open the site's
+page for it (see Selling for how to open a page signed in).
+
+### The account
+
+`DELETE /account` `{"password": "..."}` → `204`. Deletes the account and, if
+nobody else is in it, the garage and everything in it, and cancels a paid
+plan. `403 wrong_password`; `409 cannot_delete` with the reason in `message`.
+Say plainly that it can't be undone before sending it.
+
+Changing the name, the password or the plan happens on the site.
+
+## Notifications
+
+The site sends them through Apple's push service; the app only has to
+register. After the first sign-in, ask for permission; with it, call
+`registerForRemoteNotifications`, turn the token into a hex string and
+`PUT /device` it, with `sandbox` true for a debug build.
+
+A notification carries `{"car_id": 7, "kind": "tax"}` beside the usual
+`aps` alert: open that car. The bundle identifier is the push topic, so tell
+George what it is; he adds the push key to the server.
+
+## Selling
+
+Apple's rules decide a lot here. Check them again before building, because
+they changed in 2026 and the documentation was still catching up when this
+was written (25 December 2026).
+
+**What Apple requires.** Things bought on the website may be used in the
+app only if they can also be bought in the app (App Review Guideline
+3.1.3(b)). In EU storefronts an app may meet that with its own payment
+provider inside the app instead of Apple In-App Purchase, at a lower
+commission (10% in the Small Business Program). That is the route chosen.
+Outside the EU this isn't allowed, so the app is offered in EU storefronts
+only.
+
+**What the app does.**
+
+1. Before anything else, check `AppStore.canMakePayments` and
+   `ExternalPurchaseCustomLink.isEligible`. If either is false, hide
+   everything that sells.
+2. Get the person's external purchase token for payments inside the app
+   (`ExternalPurchaseCustomLink.token(for: .withinApp)`) and send its
+   `value` to the site whenever it is new (see `purchase_token` below). The
+   site reports every sale to Apple against that token, and has to report
+   tokens that never bought anything too, so send it even if nothing is bought.
+3. When the person taps something that leads to paying, show Apple's notice
+   first (`ExternalPurchaseCustomLink.showNotice(for:)`, or the older
+   `showNotice(type: .withinApp)` where that is what the SDK has) and go on
+   only if they continue.
+4. Then open the site's own page for it inside the app, signed in (next
+   section). The page takes it from there: what it is, the price, Stripe's
+   payment page, the result.
+
+The entitlement is `com.apple.developer.storekit.custom-purchase-link.allowed-regions`,
+an array of lower-case country codes: the 27 EU countries (`ie`, `fr`, `de`,
+and so on). Apple grants it on request once the developer agreement of
+August 2026 is accepted.
+
+**Minimum iOS.** Apple's pages disagree: one says the entitlement needs iOS
+26.2 and the reporting interface 26.4; another says the in-app token type
+arrives in the EU with iOS 27.2. Settle this from the SDK in Xcode before
+choosing a deployment target, and tell George the answer.
+
+**Opening a page signed in.** The app's browser doesn't share the phone's
+key, so ask for a link:
+
+`POST /web-link` `{"path": "/pricing", "purchase_token": "<token value, if there is one>"}`
+→ `{"url": "https://toomanycars.ie/app/open/...", "expires_in": 60}`
+
+Open `url` in the in-app browser at once. It works once, signs that browser
+in as the person and goes to `path`. Anything bought in that browser session
+is recorded as bought in the app. `path` must be a path on the site.
+
+**What to offer.** `GET /shop` lists it, with the path of each page:
+
+```json
+{"selling": true,
+ "plans":   [{"key": "few", "name": "A Few", "month": 3.99, "year": 35.0, "cars": 5, "current": false,
+              "includes": ["Up to five cars", "..."]}],
+ "plans_path": "/pricing",
+ "reports": [{"car_id": 7, "key": "valuation", "name": "Valuation", "price": 2.99,
+              "path": "/cars/7/reports/order/valuation"}],
+ "bought":  [{"id": 4, "name": "Valuation", "car_id": 7, "date": "2026-12-24", "status": "delivered",
+              "path": "/cars/7/reports/9"}]}
+```
+
+`selling` false means the site isn't selling just now: show what was bought
+and nothing to buy. Show prices from this list, never hard-coded ones.
+After the browser closes, call `/shop` and `/garage` again.
+
+A report is a rich page (charts, timelines), so the first version shows
+reports in the in-app browser, not natively.
+
+**Review notes.** Apple shows its own "External Purchases" label on the
+store page. The App Store listing must not mention buying outside Apple. No
+offers to anyone under 13, and a parental gate for 13 to 17; how the app is
+meant to know someone's age isn't settled in Apple's pages, so raise it with
+George before submitting.
+
+## Needed from George
+
+- An Apple developer account, with the August 2026 agreement accepted.
+- Enrolment in the App Store Small Business Program.
+- The entitlement above, requested from Apple.
+- The app's bundle identifier and team id, sent back to the session working
+  on the site, with a push key (`.p8`) and an in-app purchase key added to
+  the server.
+- A test account on the site for App Review.
+
+## Trying it without the phone
+
+```bash
+curl -s https://toomanycars.ie/api/v1/status
+```
+
+```bash
+curl -s -X POST https://toomanycars.ie/api/v1/login -H 'Content-Type: application/json' -d '{"email":"you@example.com","password":"...","device_name":"curl"}'
+```
+
+```bash
+curl -s https://toomanycars.ie/api/v1/garage -H 'Authorization: Bearer tmc_...'
+```
+
+The site sits behind Cloudflare. If requests from the app are challenged or
+blocked while the same call works from a browser, say so: the fix is a rule
+on Cloudflare for `/api/`, which George makes.
+
+## Not yet live
+
+When this brief was written, sign-in, the garage, logging, photos, phones
+and account deletion were built. `/shop`, `/web-link` and the sending of
+notifications follow in later changes to the site; `GET /status` tells you
+the site is reachable, and a `404` from one of those means it hasn't landed.
