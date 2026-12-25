@@ -58,6 +58,8 @@ def other(app):
     _db.session.add(invite)
     _db.session.commit()
     ids['invite'] = invite.id
+    from garagesystem.api import sign_in
+    ids['device'] = sign_in(user, 'Their phone')[0].id
     return ids
 
 
@@ -80,7 +82,9 @@ ITEM_ID_KIND = {'shelf.': 'stock', 'upkeep.': 'schedule', 'events.': 'line'}
 ARG_KIND = {'car_id': 'car', 'event_id': 'event', 'task_id': 'task', 'part_id': 'part',
             'log_id': 'mileage', 'fuel_id': 'fuel', 'report_id': 'report', 'purchase_id': 'purchase',
             # Sharing: another garage's invitation, a person who isn't in ours, a garage we aren't in
-            'invite_id': 'invite', 'user_id': 'user', 'garage_id': 'garage'}
+            'invite_id': 'invite', 'user_id': 'user', 'garage_id': 'garage',
+            # The app: somebody else's signed-in phone
+            'device_id': 'device'}
 
 
 def _kind(rule, arg):
@@ -91,7 +95,7 @@ def _kind(rule, arg):
 
 def _rules_with_ids(app):
     for rule in app.url_map.iter_rules():
-        args = rule.arguments - {'filename', 'token', 'kind'}
+        args = rule.arguments - {'filename', 'token', 'kind', 'which', 'nowhere'}
         if rule.endpoint == 'static' or not args:
             continue
         if rule.endpoint == 'main.set_tier':
@@ -103,6 +107,10 @@ def test_every_route_refuses_another_garages_rows(app, client, mine, other):
     """Each route taking ids is tried with the other garage's ids, and (where
     it takes two) with our own parent and their child. All must 404 and leave
     the database exactly as it was."""
+    # The app's routes (/api/v1) go by a phone's key, not the cookie: send both.
+    from garagesystem.api import sign_in
+    from garagesystem.models import User
+    key = sign_in(User.query.filter_by(email='tester@example.com').one(), 'Our phone')[1]
     before = _snapshot()
     tried = 0
     for rule, args in _rules_with_ids(app):
@@ -114,13 +122,15 @@ def test_every_route_refuses_another_garages_rows(app, client, mine, other):
             combos.append({arg: (mine if arg == parent else other)[kind] for arg, kind in kinds.items()})
         for values in combos:
             url = rule.rule.replace('<kind>', 'schedule')   # which report to order: not an id
+            url = url.replace('<which>', 'receipt')         # which of an event's files
             for arg, value in values.items():
                 url = url.replace(f'<int:{arg}>', str(value))
             assert '<' not in url, url
             for method in sorted(rule.methods - {'HEAD', 'OPTIONS'}):
                 data = {'status': 'done', 'delta': '1', 'title': 'x', 'description': 'x', 'quantity': '1',
                         'name': 'x', 'date': TODAY.isoformat(), 'mileage': '1', 'litres': '1'}
-                r = client.open(url, method=method, data=data if method == 'POST' else None)
+                r = client.open(url, method=method, data=data if method == 'POST' else None,
+                                headers={'Authorization': f'Bearer {key}'})
                 assert r.status_code == 404, f'{method} {url} -> {r.status_code}'
                 tried += 1
     assert tried > 40          # the sweep really did find the routes

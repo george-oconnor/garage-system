@@ -266,6 +266,8 @@ def create_app():
     from garagesystem.shop.quick_routes import quick_pages
     app.register_blueprint(quick_pages)
     app.register_blueprint(people)
+    from garagesystem.api import api as app_api
+    app.register_blueprint(app_api)
 
     @app.cli.command('read-certificates')
     @click.option('--garage', type=int, default=None, help='Only this garage.')

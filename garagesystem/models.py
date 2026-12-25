@@ -39,6 +39,8 @@ class User(db.Model, UserMixin):
         cascade='all, delete-orphan', order_by='GarageMember.id'
     )
     reminders_sent = db.relationship('ReminderSent', backref='user', lazy=True, cascade='all, delete-orphan')
+    devices = db.relationship('Device', backref='user', lazy=True, cascade='all, delete-orphan',
+                              order_by='Device.id')
 
     def __repr__(self):
         return f'User({self.email})'
@@ -772,3 +774,24 @@ _cut_purchases(Car, 'car_id', also=('report_id',))
 _cut_purchases(CarReport, 'report_id')
 _cut_purchases(Garage, 'garage_id')
 _cut_purchases(User, 'user_id')
+
+
+class Device(db.Model):
+    """A phone signed in through the app (garagesystem/api). Signing in makes
+    one with a key of its own, so one phone can be signed out without the
+    others; only the key's hash is kept. Deleting the row signs it out."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    key_hash = db.Column(db.String(64), nullable=False, unique=True)
+    name = db.Column(db.String(100), nullable=False, default='', server_default='')     # "iPhone"
+    model = db.Column(db.String(50), nullable=True)                                     # "iPhone17,1"
+    app_version = db.Column(db.String(20), nullable=True)
+    # Where Apple delivers this phone's notifications, once it has allowed them.
+    push_token = db.Column(db.String(200), nullable=True, index=True)
+    # A build run from Xcode gets its notifications from Apple's test service.
+    push_sandbox = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    last_seen = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return f'Device({self.id}, user={self.user_id})'

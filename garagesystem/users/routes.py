@@ -277,6 +277,8 @@ def reset_token(token):
         # The link was sent to their address, so using it confirms the address too.
         if not user.is_verified:
             user.email_verified_at = datetime.utcnow()
+        from garagesystem.api import sign_out_everywhere
+        sign_out_everywhere(user)       # a phone signed in with the old password is signed out
         db.session.commit()
         send_password_changed_email(user)
         # Drop the current session so the new password takes effect immediately
@@ -335,6 +337,8 @@ def change_password():
             form.current_password.errors.append('That isn\'t your current password.')
         else:
             current_user.password = bcrypt.generate_password_hash(form.password.data).decode('utf-8')
+            from garagesystem.api import sign_out_everywhere
+            sign_out_everywhere(current_user)
             db.session.commit()
             send_password_changed_email(current_user)
             flash('Password changed.', 'success')
@@ -383,6 +387,18 @@ def delete_account_route():
             flash('Your account and its data have been deleted.', 'success')
             return redirect(url_for('users.login'))
     return _account_page(delete_form=form, status=400)
+
+
+@users.route('/account/phones/<int:device_id>/sign-out', methods=['POST'])
+@login_required
+def sign_phone_out(device_id):
+    """Take the app's key away from one phone (garagesystem/api)."""
+    from garagesystem.models import Device
+    device = Device.query.filter_by(id=device_id, user_id=current_user.id).first_or_404()
+    db.session.delete(device)
+    db.session.commit()
+    flash(f'{device.name or "That phone"} is signed out.', 'success')
+    return redirect(url_for('users.account'))
 
 
 # ── Reminder emails ─────────────────────────────────────────
