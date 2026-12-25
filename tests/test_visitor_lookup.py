@@ -473,6 +473,14 @@ def test_the_pages_robot_check_still_reads_its_form(app, anon, provider, robot):
     assert r.status_code == 200 and provider == ['201D12345'] and robot[-1] == 'human'
 
 
+def test_a_page_come_back_to_asks_for_a_fresh_robot_check(app, anon, provider, robot):
+    """Each answer is good once, and the browser's back button brings the page back with the spent one."""
+    page = anon.get('/').get_data(as_text=True)
+    assert 'id="plate-check" class="cf-turnstile' in page and 'data-expired-callback="tmcPlateGone"' in page
+    assert "addEventListener('pageshow'" in page and "turnstile.reset('#plate-check')" in page
+    assert "addEventListener('pageshow'" in anon.get('/register').get_data(as_text=True)
+
+
 def test_confirming_from_the_apps_link_goes_back_to_the_app(app, anon, provider):
     assert anon.post('/api/v1/register', json=SIGN_UP).status_code == 201
     link = re.search(r'https?://\S+/verify/\S+', mail.outbox[-1]['body']).group(0)
