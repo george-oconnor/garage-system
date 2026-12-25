@@ -417,7 +417,7 @@ def front_page_services():
     if more:
         cheapest = min(s['price'] for s in more)
         cards.append({'icon': 'car-front', 'title': 'For a car in your garage', 'price': None,
-                      'text': "The maker's service schedule, main dealer service history and factory build sheet, "
+                      'text': 'Main dealer service history and factory build sheet, '
                               f'from {euro(cheapest)} each. A garage with one car is free.',
                       'url': url_for('shop.services'), 'button': 'All services'})
     return cards

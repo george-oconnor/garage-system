@@ -29,7 +29,7 @@ PUBLIC_PAGES = {
                        'servicing for every car you own.'),
     'users.login': 'Log in to {app} to see what\'s due on your cars.',
     'main.pricing': ('What {app} costs: one car is free, A Few covers five cars and Too Many has no limit, '
-                     'with history checks, valuations and service schedules bought one at a time.'),
+                     'with history checks, valuations and factory build sheets bought one at a time.'),
     'main.privacy': 'What {app} stores about you and your cars, why, who else handles it, and how to delete it.',
     'main.terms': 'The terms for using {app}, the free car maintenance tracker.',
 }

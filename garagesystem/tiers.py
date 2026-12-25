@@ -54,7 +54,6 @@ TIERS = {t.key: t for t in (
         ('Up to five cars', True),
         ('Everything in One Car', True),
         ('History PDF to hand to a buyer', True),
-        ("Manufacturer's service schedule filled in for each car", 'extras'),
         ('NCT date re-checked twice a year', 'extras'),
         ("Each car's value checked once a year", 'extras'),
     )),
