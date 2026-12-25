@@ -1,6 +1,19 @@
 {% extends "layout.html" %}
 {% block page_width %}container-lg{% endblock %}
 {% block content %}
+{# What's on the clock, asked for as the car goes in. Leaving it empty stops nobody. #}
+{% macro mileage_box(id) %}
+<div class="mb-3">
+    <label class="form-label" for="{{ id }}">Current Mileage</label>
+    <div class="input-group">
+        <input class="form-control" id="{{ id }}" name="mileage" inputmode="numeric" maxlength="9" autocomplete="off" value="{{ request.form.get('mileage', '') }}">
+        <select class="form-select" name="unit" aria-label="Unit" style="max-width: 6.5rem">
+            <option value="km">km</option>
+            <option value="miles"{{ ' selected' if request.form.get('unit') == 'miles' }}>miles</option>
+        </select>
+    </div>
+</div>
+{% endmacro %}
 <div class="row g-4 justify-content-center mt-2 mb-5">
     <div class="col-lg-6">
         <div class="tmc-found">
@@ -55,6 +68,7 @@
 
             <div id="join"{{ ' hidden' if logging_in }}>
                 <form method="POST" action="{{ url_for('users.register') }}">
+                    {% if car.found %}{{ mileage_box('join-mileage') }}{% endif %}
                     {% set with_car = true %}
                     {% set first_account = false %}
                     {% set submit_label = 'Create free account' %}
@@ -68,6 +82,7 @@
             <div id="login"{{ ' hidden' if not logging_in }}>
                 <form method="POST" action="{{ url_for('users.login') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {% if car.found %}{{ mileage_box('login-mileage') }}{% endif %}
                     <div class="mb-3">
                         <label class="form-label" for="login-email">Email</label>
                         <input class="form-control" id="login-email" name="email" type="email" required maxlength="120"
@@ -109,6 +124,12 @@ document.querySelectorAll('[data-show]').forEach(function (link) {
     link.addEventListener('click', function (e) {
         e.preventDefault();
         ['join', 'login'].forEach(function (id) { document.getElementById(id).hidden = id !== link.dataset.show; });
+        // A mileage already typed goes with them to the other form
+        var other = link.dataset.show === 'join' ? '#login' : '#join';
+        ['mileage', 'unit'].forEach(function (name) {
+            var from = document.querySelector(other + ' [name=' + name + ']'), to = document.querySelector('#' + link.dataset.show + ' [name=' + name + ']');
+            if (from && to) to.value = from.value;
+        });
         var first = document.querySelector('#' + link.dataset.show + ' input:not([type=hidden])');
         if (first) first.focus();
     });

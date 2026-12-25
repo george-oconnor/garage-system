@@ -113,6 +113,12 @@ def car_stop(user, car):
     return url_for('cars.view_car', car_id=car.id)
 
 
+def _typed_km():
+    """The mileage typed beside the looked-up car, in km. It is asked for but
+    never insisted on: left empty, or not a reading, it is just not kept."""
+    return checks.to_km(request.form.get('mileage'), request.form.get('unit'))
+
+
 def _take_waiting_car(user):
     """After logging in: put the car this browser looked up on the front page
     into the person's garage and go to it. None if there is no such car."""
@@ -128,7 +134,7 @@ def _take_waiting_car(user):
             return redirect(car_stop(user, car))        # already theirs
     if not tiers.room_for_a_car(garage):
         return tiers.needs_upgrade('car', garage)
-    car = add_visitor_car(user, garage.id, reg, looked_up.get('image'))
+    car = add_visitor_car(user, garage.id, reg, looked_up.get('image'), km=_typed_km())
     if car is None:
         return None
     db.session.commit()
@@ -192,7 +198,8 @@ def register():
                 looked_up = session.pop('visitor_car', None)
                 if looked_up and not session.get(checks.SESSION_KEY):
                     from garagesystem.cars.lookup import add_visitor_car
-                    add_visitor_car(user, user.garage.id, looked_up.get('registration'), looked_up.get('image'))
+                    add_visitor_car(user, user.garage.id, looked_up.get('registration'), looked_up.get('image'),
+                                    km=_typed_km())
                 send_verification_email(user)
                 db.session.commit()
             return render_template('users/check_email.html', title='Check your email', email=email)

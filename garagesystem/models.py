@@ -46,6 +46,7 @@ class User(db.Model, UserMixin):
         cascade='all, delete-orphan', order_by='GarageMember.id'
     )
     reminders_sent = db.relationship('ReminderSent', backref='user', lazy=True, cascade='all, delete-orphan')
+    vouchers = db.relationship('ReportVoucher', backref='user', lazy=True, cascade='all, delete-orphan')
     devices = db.relationship('Device', backref='user', lazy=True, cascade='all, delete-orphan',
                               order_by='Device.id')
 
@@ -652,6 +653,17 @@ class StockPhoto(db.Model):
     wrong = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     reports = db.relationship('StockPhotoReport', backref='photo', lazy=True, cascade='all, delete-orphan')
+
+
+class ReportVoucher(db.Model):
+    """One free report, given to a person by an administrator
+    (garagesystem/vouchers.py). Unused until used_at is set."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    kind = db.Column(db.String(30), nullable=False)                 # a key of reports.KINDS
+    report_id = db.Column(db.Integer, db.ForeignKey('car_report.id', ondelete='SET NULL'), nullable=True, index=True)
+    used_at = db.Column(db.DateTime, nullable=True)
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class StockPhotoReport(db.Model):

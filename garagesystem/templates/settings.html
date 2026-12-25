@@ -168,7 +168,7 @@
             <div class="cp-head"><h2>Accounts</h2>{% if counts.accounts > accounts | length %}<span class="cp-src">Newest {{ accounts | length }} of {{ counts.accounts }}</span>{% endif %}</div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0 adm-table">
-                    <thead><tr><th>Who</th><th>Joined</th><th class="text-end">Cars</th><th class="text-end">Events</th><th class="text-end">Lookups, 30 days</th><th>Plan</th></tr></thead>
+                    <thead><tr><th>Who</th><th>Joined</th><th class="text-end">Cars</th><th class="text-end">Events</th><th class="text-end">Lookups, 30 days</th><th>Plan</th><th>Free History Check</th></tr></thead>
                     <tbody>
                         {% for a in accounts %}
                         <tr>
@@ -189,6 +189,14 @@
                                     <select class="form-select form-select-sm adm-plan" name="tier" aria-label="Plan for {{ a.user.display_name }}" onchange="this.form.submit()">
                                         {% for t in tiers %}<option value="{{ t.key }}"{{ ' selected' if a.tier == t.key }}>{{ t.name }}</option>{% endfor %}
                                     </select>
+                                </form>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if not a.user.is_admin %}
+                                <form method="POST" action="{{ url_for('main.free_check', user_id=a.user.id) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button class="btn btn-outline-secondary btn-sm text-nowrap" name="give" value="{{ '0' if a.free_check else '1' }}">{{ 'Take back' if a.free_check else 'Give one' }}</button>
                                 </form>
                                 {% endif %}
                             </td>

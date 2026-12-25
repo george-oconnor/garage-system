@@ -43,6 +43,7 @@ def export_data(user):
         ],
     }
     data['purchases'] = [_row(p) for p in Purchase.query.filter_by(user_id=user.id).order_by(Purchase.date_added)]
+    data['free_reports'] = [_row(v) for v in user.vouchers]
     data['reminder_emails_sent'] = [
         {'about': r.source_key, 'stage': r.stage, 'sent_at': r.sent_at.isoformat()} for r in user.reminders_sent
     ]

@@ -274,7 +274,9 @@ def overview(now=None):
                      .group_by(VehicleLookup.user_id).all())
     garage_of = dict(db.session.query(GarageMember.user_id, GarageMember.garage_id).filter(GarageMember.role == 'owner').all())
     tier_of = dict(db.session.query(Garage.id, Garage.tier).all())
-    accounts = [{'user': u, 'cars': cars_in.get(garage_of.get(u.id), 0), 'events': events_in.get(garage_of.get(u.id), 0),
+    from garagesystem.models import ReportVoucher
+    free_check = {uid for (uid,) in db.session.query(ReportVoucher.user_id).filter_by(kind='history_check', used_at=None)}
+    accounts = [{'user': u, 'free_check': u.id in free_check, 'cars': cars_in.get(garage_of.get(u.id), 0), 'events': events_in.get(garage_of.get(u.id), 0),
                  'lookups': looked_up.get(u.id, 0), 'garage_id': garage_of.get(u.id),
                  'tier': tier_of.get(garage_of.get(u.id), 'free')}
                 for u in User.query.order_by(User.date_added.desc()).limit(50)]

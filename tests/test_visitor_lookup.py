@@ -114,7 +114,7 @@ def test_teaser_shows_a_little_and_signing_up_keeps_the_car(app, anon, provider)
     assert provider == ['201D12345']
 
 
-def test_one_visitor_gets_a_couple_a_day_and_the_site_has_a_cap(app, anon, provider):
+def test_one_visitor_gets_so_many_a_day_and_the_site_has_a_cap(app, anon, provider):
     for n in range(VISITOR_PER_DAY):
         assert 'Skoda Octavia' in _look_up(anon, f'201D{n}')
     page = _look_up(anon, '191G77')
@@ -505,3 +505,36 @@ def test_the_pages_own_confirmation_link_is_as_it_was(app, anon, provider):
     assert r.status_code == 403 and r.json['error']['code'] == 'unconfirmed'
     assert mail.outbox[-1]['to'] == 'pat@example.com' and '?via=app' in mail.outbox[-1]['body']
 
+
+
+def _logged(car):
+    from garagesystem.models import MileageLog
+    return [log.mileage for log in MileageLog.query.filter_by(car_id=car.id)]
+
+
+def test_mileage_is_asked_for_beside_the_car_and_never_insisted_on(app, anon, client, user, provider):
+    page = _look_up(anon, '201D12345')
+    assert page.count('name="mileage"') == 2 and 'Current Mileage' in page          # signing up, and logging in
+    box = page[page.index('id="join-mileage"'):]
+    assert 'required' not in box[:box.index('>')] and 'optional' not in page.lower()
+    # A mistake elsewhere on the form doesn't lose it
+    page = anon.post('/register', data=dict(FORM, mileage='90,500', confirm_password='no')).get_data(as_text=True)
+    assert 'value="90,500"' in page
+    anon.post('/register', data=dict(FORM, mileage='90,500', unit='km'))
+    car = Car.query.filter_by(registration='201D12345').one()
+    assert car.latest_mileage == 90500 and _logged(car) == [90500]
+    # Left empty, or nonsense: the car still goes in
+    for n, typed in enumerate(('', 'lots')):
+        other = app.test_client()
+        _look_up(other, f'201D7{n}', environ_base={'REMOTE_ADDR': f'10.0.0.{20 + n}'})
+        other.post('/register', data=dict(FORM, email=f'p{n}@example.com', mileage=typed, unit='km'))
+        assert Car.query.filter_by(registration=f'201D7{n}').one().latest_mileage is None
+    # Logging in beside it, in miles
+    back = app.test_client()
+    _look_up(back, '201D99', environ_base={'REMOTE_ADDR': '10.0.0.30'})
+    user.password = bcrypt.generate_password_hash('password123').decode()
+    _db.session.commit()
+    back.post('/login', data={'email': 'tester@example.com', 'password': 'password123', 'mileage': '10000', 'unit': 'miles'})
+    assert Car.query.filter_by(registration='201D99').one().latest_mileage == 16093
+    # A car that wasn't found isn't asked about
+    assert 'name="mileage"' not in _look_up(app.test_client(), '00D1', environ_base={'REMOTE_ADDR': '10.0.0.31'})

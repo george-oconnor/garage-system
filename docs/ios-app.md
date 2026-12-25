@@ -102,7 +102,9 @@ after that they sign in to the app and find it under Reports. Tested in
 
 `POST /api/v1/register` with `first_name`, `last_name`, `email`, `password`
 (8 to 72 characters), `accept_terms` true, `robot`, and `registration` when a
-car was just looked up. It answers 201 `{"email": "..."}` and sends the
+car was just looked up. With a car, ask for its current mileage too and send
+it as `mileage` and `unit` (`km` or `miles`): ask as if an answer is
+expected, without calling it optional, but let it be left empty. It answers 201 `{"email": "..."}` and sends the
 confirmation email; a car that was found goes into the new garage. The answer
 is the same when the address already has an account (its owner is told by
 email), so show "check your email" either way. Nothing is signed in: the
@@ -266,6 +268,8 @@ another phone out.
 - `due` is everything tracked for the car, most pressing first. `stage` is
   `overdue`, `soon` or `later`. `kind` is `service`, `nct`, `tax`,
   `insurance` or `schedule`. Something can be due by date, by distance, or both.
+  A test with no date on record is `later` with no `due_date`: show its title
+  ("CVRT: none on record") and `notes`, and never call it overdue.
 - `attention` leaves out anything the person has dismissed on the site.
 - `picture` may be a link to the site (send the key to fetch it) or to
   somewhere else (don't send the key). It can be `null`. A picture from
@@ -326,7 +330,7 @@ everything logged against it.
 | `variant`, `year`, `colour`, `vin`, `engine_size`, `notes` | |
 | `fuel_type` | `Petrol`, `Diesel`, `Electric`, `Hybrid Petrol`, `Hybrid Diesel`, `Other` |
 | `transmission` | `Manual`, `Automatic`, `Semi-Automatic`, `Other` |
-| `mileage`, `unit` | what it reads today. Adding: kept as its first reading. Changing: left out, the car's reading stays as it is. |
+| `mileage`, `unit` | what it reads today. Adding: ask for it first, without calling it optional, but let it be left empty; kept as its first reading. Changing: left out, the car's reading stays as it is. |
 | `bought`, `paid`, `bought_mileage` | the day, the price in euro and the reading when it was bought |
 
 `PUT` replaces the car's details, so send every field: one left out is
@@ -584,6 +588,9 @@ question, so give the browser a Done button of the app's own.
 
 - `needs` is a sentence when something is missing before it can be ordered
   (a VIN, a mileage reading); the site's page says the same and how to fix it.
+- A `price` of 0 in `reports` is a free one this person has been given: show
+  "Free", and open its `path` as usual, without Apple's notice about paying
+  outside the app, since nothing is paid.
 - `have` is the path of the newest one already held for that car, if any.
 - `bought[].status` is `paid` (being fetched), `delivered`, `refunded` or
   `refund_due`; `path` is there once it is delivered.

@@ -8,7 +8,7 @@ from flask_login import current_user
 from garagesystem import db, limiter, memberships, payments, reminders, tiers, uploads
 from garagesystem.account import delete_account, deletion_blocker
 from garagesystem.api import ApiError, VERSION, api, shapes, sign_in
-from garagesystem.cars.utils import convert_mileage_to_km
+from garagesystem.cars.utils import change_reading, convert_mileage_to_km, first_reading
 from garagesystem.cars.forms import FUEL_TYPES, TRANSMISSIONS
 from garagesystem.models import (Car, CarReport, Device, EventLineItem, FuelLog, MaintenanceSchedule, MileageLog,
                                  ServiceEvent, StockItem, User)
@@ -231,7 +231,7 @@ def robot_check_trouble():
 
 
 @api.route('/lookup', methods=['POST'])
-@limiter.limit('10 per hour; 30 per day')
+@limiter.limit('30 per hour; 100 per day')
 def lookup():
     """Look a car up for someone with no account, as the front page's plate
     box does (main.routes.visitor_lookup). Answers with as much of the car as
@@ -304,6 +304,7 @@ def register():
     from werkzeug.datastructures import MultiDict
     from garagesystem import bcrypt
     from garagesystem.account import purge_stale_data
+    from garagesystem import checks
     from garagesystem.cars.lookup import add_visitor_car, known
     from garagesystem.tenancy import create_user_with_garage
     from garagesystem.users.forms import RegisterForm
@@ -321,6 +322,7 @@ def register():
             if form[name].errors:
                 raise ApiError(400, 'invalid', f'{form[name].label.text}: {form[name].errors[0]}', name)
         raise ApiError(400, 'invalid', "That can't be used to make an account.")
+    km = checks.to_km(sent.get('mileage'), sent.get('unit'))      # what's on the clock, if they said
     if not _yes(sent, 'accept_terms'):
         raise ApiError(400, 'invalid', 'Agree to the terms and privacy policy to create an account.', 'accept_terms')
     if not _robot_passed(sent):
@@ -347,7 +349,7 @@ def register():
         if found:
             # Only a car that was looked up a moment ago: the picture is found again here,
             # so the app can't hand in an address of its own.
-            add_visitor_car(user, user.garage.id, registration, _picture_for(found[0], found[1]))
+            add_visitor_car(user, user.garage.id, registration, _picture_for(found[0], found[1]), km=km)
         send_verification_email(user, from_app=True)   # confirming hands them back to the app
         db.session.commit()
     return jsonify(email=email), 201
@@ -549,8 +551,7 @@ def add_car():
     db.session.add(found)
     db.session.flush()
     _sync_purchase_mileage_log(found)
-    if found.current_mileage:
-        db.session.add(MileageLog(car_id=found.id, mileage=found.current_mileage, date=_date.today()))
+    first_reading(found, found.current_mileage)
     # Every car's schedule starts with its regular service (cars.routes.add_car_details).
     db.session.add(MaintenanceSchedule(car_id=found.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
                                        interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
@@ -569,7 +570,7 @@ def change_car(car_id):
     was = (found.make, found.model)
     _fill_car(found, sent)
     if sent.get('mileage') not in (None, ''):
-        found.current_mileage = _km(sent)
+        change_reading(found, _km(sent))
     _sync_purchase_mileage_log(found)
     if (found.make, found.model) != was or not found.image_url:
         found.image_url = fetch_car_image(found.make, found.model, found.year)
@@ -944,7 +945,7 @@ def _keep_receipt(pdf, garage_id, event_id):
 def shop():
     """What can be bought, and what has been. The app shows the list and
     opens each thing's own page on the site (web_link) to buy it."""
-    from garagesystem import checks
+    from garagesystem import checks, vouchers
     from garagesystem.cars import reports
     place = current_garage()
     selling = payments.open_to(current_user)
@@ -961,6 +962,8 @@ def shop():
                 price = reports.customer_price(kind, place)
                 if price is None:
                     continue
+                if vouchers.held(current_user, kind.key) is not None:
+                    price = 0
                 have = reports.latest(found, kind.key)
                 on_sale.append({
                     'car_id': found.id, 'key': kind.key, 'name': kind.name, 'about': kind.blurb, 'price': price / 100,

@@ -17,7 +17,7 @@ from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, Ad
 from garagesystem.cars.utils import (
     parse_irish_plate, normalize_fuel_type, normalize_transmission,
     fetch_car_image, convert_mileage_to_km, estimate_mileage_at_date, compute_car_insights,
-    schedule_item_status,
+    schedule_item_status, change_reading, first_reading,
 )
 from garagesystem.upkeep.forms import FuelLogForm, ScheduleForm, SCHEDULE_PRESETS
 from garagesystem.upkeep import history as pdf_history
@@ -235,6 +235,7 @@ def add_car_details():
         db.session.add(car)
         db.session.flush()  # assign car.id before creating related rows
         _sync_purchase_mileage_log(car)
+        first_reading(car, car.current_mileage)
         # Every car's schedule starts with its regular service, at a common
         # manufacturer-agnostic interval the owner can then adjust.
         db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
@@ -376,7 +377,7 @@ def edit_car(car_id):
             car.engine_size = form.engine_size.data or None
             car.fuel_type = form.fuel_type.data or None
             car.transmission = form.transmission.data or None
-            car.current_mileage = convert_mileage_to_km(form.current_mileage.data, form.current_mileage_unit.data)
+            change_reading(car, convert_mileage_to_km(form.current_mileage.data, form.current_mileage_unit.data))
             car.purchase_date = form.purchase_date.data
             car.purchase_price = form.purchase_price.data
             car.purchase_mileage = convert_mileage_to_km(form.purchase_mileage.data, form.purchase_mileage_unit.data)
@@ -478,9 +479,11 @@ def order_report(car_id, kind):
     or with ?card=1 pays like a customer, to try the checkout."""
     car = get_car_or_404(car_id)
     kind = reports.KINDS.get(kind)
-    if kind is None or kind not in reports.on_offer(current_user):
+    from garagesystem import vouchers
+    voucher = vouchers.held(current_user, kind.key) if kind is not None else None
+    if kind is None or (voucher is None and kind not in reports.on_offer(current_user)):
         abort(404)
-    card_price = reports.customer_price(kind, current_garage()) if payments.open_to(current_user) else None
+    card_price = reports.customer_price(kind, current_garage()) if payments.open_to(current_user) and voucher is None else None
     by_card = card_price is not None and (not current_user.is_admin or request.values.get('card') == '1')
     problem = reports.missing_for(car, kind)
     if request.method == 'POST' and not problem and by_card:
@@ -498,8 +501,11 @@ def order_report(car_id, kind):
                 current_app.logger.error(f'purchase {purchase.id}: {e}')
                 flash("Card payment isn't working just now. Nothing was charged.", 'danger')
     elif request.method == 'POST' and not problem:
-        annual_km = compute_car_insights(car).get('annual_mileage')
-        report, error = reports.order(car, kind, current_user, annual_km=annual_km)
+        if voucher is not None:
+            report, error = vouchers.use(voucher, car, kind, current_user)
+        else:
+            annual_km = compute_car_insights(car).get('annual_mileage')
+            report, error = reports.order(car, kind, current_user, annual_km=annual_km)
         if report is None:
             flash(error, 'danger')
             return redirect(url_for('cars.view_car', car_id=car.id))
@@ -519,7 +525,7 @@ def order_report(car_id, kind):
                            needs_mileage=kind.needs_mileage and not car.latest_mileage, today=date.today(),
                            checkout_event=checkout_event,
                            offer=reports.offer(car, kind), previous=reports.latest(car, kind.key),
-                           by_card=by_card, price=card_price if by_card else kind.cost_cents,
+                           by_card=by_card, price=card_price if by_card else kind.cost_cents, free=voucher is not None,
                            try_card=card_price is not None and not by_card, test_card=payments.test_mode())
 
 

@@ -369,6 +369,8 @@ def refund(purchase, reason):
 def report_failed(report):
     """A report that was still being prepared when it was paid for has come
     back failed: refund whoever bought it."""
+    from garagesystem import vouchers
+    vouchers.report_failed(report)          # had for nothing: the free one is theirs to use again
     purchase = Purchase.query.filter_by(report_id=report.id, status='delivered').first()
     if purchase is not None:
         refund(purchase, report.error or 'The report could not be prepared.')
