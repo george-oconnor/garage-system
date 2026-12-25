@@ -155,6 +155,26 @@
     </div>
     {% endif %}
 
+    {% if current_user.devices %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Phones</h2></div>
+        {% for d in current_user.devices %}
+        <div class="cp-row">
+            <div>
+                <p class="cp-title mb-0">{{ d.name or 'iPhone' }}</p>
+                <p class="cp-meta mb-0">Last used {{ d.last_seen.strftime('%d %b %Y') }}</p>
+            </div>
+            <div class="ac-end">
+                <form method="POST" action="{{ url_for('users.sign_phone_out', device_id=d.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="cp-quiet ac-sm">Sign out</button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
     <div class="cp-card cp-pad">
         <div class="cp-head"><h2>Reminder emails</h2></div>
         <p>An email when a service, NCT, motor tax, insurance or schedule item is coming up, and another if it goes overdue.</p>

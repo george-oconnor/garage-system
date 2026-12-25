@@ -1,0 +1,422 @@
+"""The routes of the app's data interface. See garagesystem/api/__init__.py."""
+import os
+from datetime import date as _date
+
+from flask import current_app, g, jsonify, request
+from flask_login import current_user
+
+from garagesystem import db, limiter, memberships, payments, reminders, tiers, uploads
+from garagesystem.account import delete_account, deletion_blocker
+from garagesystem.api import ApiError, VERSION, api, shapes, sign_in
+from garagesystem.cars.utils import convert_mileage_to_km
+from garagesystem.models import Device, FuelLog, MileageLog, ServiceEvent, User
+from garagesystem.tenancy import (current_garage, get_car_or_404, get_event_or_404, get_fuel_log_or_404,
+                                  get_mileage_log_or_404)
+
+EVENT_TYPES = ('Service', 'Repair', 'Maintenance', 'NCT', 'Tax', 'Insurance', 'Inspection', 'Modification',
+               'Purchase', 'Other')
+# A receipt's photos are shrunk to this before they're kept.
+RECEIPT_EDGE = 2000
+RECEIPT_PAGES = 6
+
+
+# ── Reading what the app sent ───────────────────────────────
+
+def _sent():
+    """The request's fields: a JSON body, or a form when a file comes too."""
+    if request.is_json:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise ApiError(400, 'invalid', "That isn't JSON.")
+        return body
+    return request.form.to_dict()
+
+
+def _text(sent, name, limit, required=False):
+    value = sent.get(name)
+    value = value.strip() if isinstance(value, str) else ''
+    if not value:
+        if required:
+            raise ApiError(400, 'missing', f'{name} is needed.', name)
+        return None
+    return value[:limit]
+
+
+def _number(sent, name, kind=float, required=False, least=0, most=None):
+    value = sent.get(name)
+    if value is None or value == '':
+        if required:
+            raise ApiError(400, 'missing', f'{name} is needed.', name)
+        return None
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        number = kind(float(value)) if kind is int else float(value)
+    except (TypeError, ValueError):
+        raise ApiError(400, 'invalid', f"{name} isn't a number.", name)
+    if number != number or number < least or (most is not None and number > most):
+        raise ApiError(400, 'invalid', f'{name} is out of range.', name)
+    return number
+
+
+def _day(sent, name, default=None, future=False):
+    value = sent.get(name)
+    if not value:
+        return default
+    try:
+        found = _date.fromisoformat(str(value)[:10])
+    except ValueError:
+        raise ApiError(400, 'invalid', f'{name} must be a date like 2026-12-25.', name)
+    if not future and found > _date.today():
+        raise ApiError(400, 'invalid', f"{name} can't be in the future.", name)
+    return found
+
+
+def _yes(sent, name, default=False):
+    value = sent.get(name)
+    if value is None or value == '':
+        return default
+    return value is True or str(value).lower() in ('1', 'true', 'yes', 'on')
+
+
+def _km(sent, name='mileage', required=False):
+    """An odometer reading in km, whichever unit it was typed in."""
+    number = _number(sent, name, int, required=required, least=0, most=2_000_000)
+    if number is None:
+        return None
+    unit = sent.get('unit') or 'km'
+    if unit not in ('km', 'miles'):
+        raise ApiError(400, 'invalid', 'unit must be km or miles.', 'unit')
+    return convert_mileage_to_km(number, 'mi' if unit == 'miles' else 'km')
+
+
+def _raise_mileage(car, km):
+    if km and (car.current_mileage is None or km > car.current_mileage):
+        car.current_mileage = km
+
+
+# ── Signing in and out ──────────────────────────────────────
+
+def _login_key():
+    sent = request.get_json(silent=True)
+    email = sent.get('email') if isinstance(sent, dict) else ''
+    return 'login:' + str(email or '').strip().lower()[:120]
+
+
+@api.route('/status')
+def status():
+    return jsonify(name=current_app.config.get('APP_NAME', 'Too Many Cars'), api=VERSION)
+
+
+@api.route('/login', methods=['POST'])
+@limiter.limit('10 per minute; 60 per hour')
+@limiter.limit('10 per 15 minutes', key_func=_login_key)
+def login():
+    from garagesystem.users.routes import _find_user, _password_matches
+    from garagesystem.users.utils import send_verification_email
+    sent = _sent()
+    user = _find_user(sent.get('email') if isinstance(sent.get('email'), str) else '')
+    if not _password_matches(user, str(sent.get('password') or '')):
+        raise ApiError(401, 'wrong_login', "That email and password don't match.")
+    if not user.is_verified:
+        send_verification_email(user)
+        db.session.commit()
+        raise ApiError(403, 'unconfirmed', f'Confirm your email address first. We have sent the link to {user.email}.')
+    device, key = sign_in(user, _text(sent, 'device_name', 100) or 'iPhone', _text(sent, 'device_model', 50),
+                          _text(sent, 'app_version', 20))
+    return jsonify(key=key, device=shapes.device(device, device), user=shapes.user(user),
+                   garage=shapes.garage(user.garage, user) if user.garage else None), 201
+
+
+@api.route('/logout', methods=['POST'])
+def logout():
+    db.session.delete(g.device)
+    db.session.commit()
+    return '', 204
+
+
+@api.route('/me')
+def me():
+    return jsonify(user=shapes.user(current_user), garage=shapes.garage(current_garage(), current_user),
+                   device=shapes.device(g.device, g.device))
+
+
+# ── This phone, and the others ──────────────────────────────
+
+@api.route('/device', methods=['PUT'])
+def this_device():
+    """What the phone tells us about itself: its name, the app's version and
+    where its notifications go. A blank push_token stops them."""
+    sent = _sent()
+    device = g.device
+    if 'push_token' in sent:
+        token = _text(sent, 'push_token', 200)
+        if token:
+            # A phone has one token; if an earlier sign-in on it still holds it, that one lets go.
+            Device.query.filter(Device.push_token == token, Device.id != device.id).update({'push_token': None})
+        device.push_token = token
+        device.push_sandbox = _yes(sent, 'sandbox')
+    if 'device_name' in sent:
+        device.name = _text(sent, 'device_name', 100) or device.name
+    if 'app_version' in sent:
+        device.app_version = _text(sent, 'app_version', 20)
+    db.session.commit()
+    return jsonify(device=shapes.device(device, device))
+
+
+@api.route('/devices')
+def devices():
+    return jsonify(devices=[shapes.device(d, g.device) for d in current_user.devices])
+
+
+@api.route('/devices/<int:device_id>', methods=['DELETE'])
+def sign_device_out(device_id):
+    device = Device.query.filter_by(id=device_id, user_id=current_user.id).first_or_404()
+    db.session.delete(device)
+    db.session.commit()
+    return '', 204
+
+
+# ── The garage ──────────────────────────────────────────────
+
+@api.route('/garage')
+def garage():
+    """Everything the first screen shows: the cars, and what needs doing."""
+    today = _date.today()
+    place = current_garage()
+    cars = sorted(place.cars, key=lambda c: (c.watching, c.id))
+    attention = [dict(shapes.due({'key': i['key'], 'source': i['key'].split(':')[0], 'title': i['title'],
+                                  'overdue': i['stage'] == 'overdue', 'due_soon': True, 'due_date': i['due_date'],
+                                  'due_mileage': i['due_mileage'], 'notes': i['notes']}, i['car'], today))
+                 for i in reminders.garage_due_items(place, today)]
+    return jsonify(garage=shapes.garage(place, current_user), cars=[shapes.car(c, today) for c in cars],
+                   attention=attention)
+
+
+@api.route('/cars/<int:car_id>')
+def car(car_id):
+    return jsonify(car=shapes.car_in_full(get_car_or_404(car_id)))
+
+
+@api.route('/cars/<int:car_id>/picture')
+def car_picture(car_id):
+    found = get_car_or_404(car_id)
+    if not found.image_custom:
+        raise ApiError(404, 'not_found', "That car has no photo of its own.")
+    return uploads.send_upload(found.garage_id, uploads.CAR_IMAGES, found.image_custom)
+
+
+@api.route('/cars/<int:car_id>/picture', methods=['PUT', 'POST'])
+def set_car_picture(car_id):
+    found = get_car_or_404(car_id)
+    upload = request.files.get('photo')
+    extension = uploads.image_extension(upload) if upload and upload.filename else None
+    if extension is None:
+        raise ApiError(400, 'invalid', 'The photo must be a JPEG, PNG or WebP image.', 'photo')
+    _room_for_uploads()
+    old = found.image_custom
+    found.image_custom = uploads.save_upload(upload, found.garage_id, uploads.CAR_IMAGES, f'car_{found.id}', extension)
+    db.session.commit()
+    if old:
+        uploads.delete_upload(found.garage_id, uploads.CAR_IMAGES, old)
+    return jsonify(car=shapes.car(found))
+
+
+# ── Logging ─────────────────────────────────────────────────
+
+@api.route('/cars/<int:car_id>/mileage', methods=['POST'])
+def add_mileage(car_id):
+    found = get_car_or_404(car_id)
+    sent = _sent()
+    log = MileageLog(car_id=found.id, mileage=_km(sent, required=True), date=_day(sent, 'date', _date.today()),
+                     notes=_text(sent, 'notes', 300))
+    db.session.add(log)
+    _raise_mileage(found, log.mileage)
+    db.session.commit()
+    return jsonify(reading=shapes.reading(log), car=shapes.car(found)), 201
+
+
+@api.route('/cars/<int:car_id>/mileage/<int:log_id>', methods=['DELETE'])
+def delete_mileage(car_id, log_id):
+    log = get_mileage_log_or_404(car_id, log_id)
+    if log.source_event_id or log.source_fuel_id or log.is_purchase_mileage:
+        raise ApiError(409, 'linked', 'That reading belongs to an event or a fill-up. Remove that instead.')
+    db.session.delete(log)
+    db.session.commit()
+    return '', 204
+
+
+@api.route('/cars/<int:car_id>/fuel', methods=['POST'])
+def add_fuel(car_id):
+    from garagesystem.upkeep.routes import _sync_fuel_mileage_log
+    found = get_car_or_404(car_id)
+    sent = _sent()
+    fuel = FuelLog(
+        car_id=found.id, date=_day(sent, 'date', _date.today()), mileage=_km(sent),
+        litres=_number(sent, 'litres', required=True, least=0.01, most=2000),
+        total_cost=_number(sent, 'cost', most=100000), full_tank=_yes(sent, 'full_tank', True),
+        station=_text(sent, 'station', 120), notes=_text(sent, 'notes', 300),
+    )
+    db.session.add(fuel)
+    db.session.flush()
+    _sync_fuel_mileage_log(found, fuel)
+    _raise_mileage(found, fuel.mileage)
+    db.session.commit()
+    stats = shapes.compute_fuel_stats(found.ordered_fuel_logs)
+    return jsonify(fill=shapes.fill(fuel, stats.get('per_log')), car=shapes.car(found)), 201
+
+
+@api.route('/cars/<int:car_id>/fuel/<int:fuel_id>', methods=['DELETE'])
+def delete_fuel(car_id, fuel_id):
+    fuel = get_fuel_log_or_404(car_id, fuel_id)
+    MileageLog.query.filter_by(source_fuel_id=fuel.id).delete()
+    db.session.delete(fuel)
+    db.session.commit()
+    return '', 204
+
+
+@api.route('/cars/<int:car_id>/events', methods=['POST'])
+def add_event(car_id):
+    """A job, a test or a renewal. Sent as a form when the receipt comes with
+    it: one PDF, or up to six photos, each in a part named `receipt`."""
+    from garagesystem.events.routes import RENEWAL_TYPES, _set_schedule_items, _sync_mileage_log
+    found = get_car_or_404(car_id)
+    sent = _sent()
+    kind = sent.get('type') or 'Maintenance'
+    if kind not in EVENT_TYPES:
+        raise ApiError(400, 'invalid', 'type must be one of: ' + ', '.join(EVENT_TYPES) + '.', 'type')
+    receipts = [f for f in request.files.getlist('receipt') if f and f.filename]
+    by_garage = sent.get('done_by') == 'garage' or kind == 'NCT' or bool(receipts) or bool(_text(sent, 'garage_name', 200))
+    result = sent.get('result') if kind == 'NCT' else None
+    if result not in (None, '', 'Pass', 'Fail'):
+        raise ApiError(400, 'invalid', 'result must be Pass or Fail.', 'result')
+    receipt = _receipt_pdf(receipts) if receipts else None      # checked before anything is saved
+    event = ServiceEvent(
+        car_id=found.id, title=_text(sent, 'title', 200, required=True), event_type=kind,
+        provider_type='ThirdParty' if by_garage else 'Self', date=_day(sent, 'date', _date.today()),
+        mileage_at_event=_km(sent), garage_name=_text(sent, 'garage_name', 200) if by_garage else None,
+        notes=_text(sent, 'notes', 5000), total_cost_override=_number(sent, 'cost', most=1_000_000),
+        nct_result=result or None,
+        nct_next_due=_day(sent, 'next_due', future=True) if result == 'Pass' else None,
+        expiry_date=_day(sent, 'expires', future=True) if kind in RENEWAL_TYPES else None,
+    )
+    ids = sent.get('schedule') if isinstance(sent.get('schedule'), list) else request.form.getlist('schedule')
+    _set_schedule_items(event, found, [int(i) for i in ids if str(i).isdigit()])
+    db.session.add(event)
+    _raise_mileage(found, event.mileage_at_event)
+    db.session.flush()
+    _sync_mileage_log(found, event)
+    if receipt is not None:
+        event.invoice_filename = _keep_receipt(receipt, found.garage_id, event.id)
+    db.session.commit()
+    return jsonify(event=shapes.event(event), car=shapes.car(found)), 201
+
+
+@api.route('/events/<int:event_id>/receipt', methods=['PUT', 'POST'])
+def set_receipt(event_id):
+    """Add the receipt to an event already logged, or replace it."""
+    event = get_event_or_404(event_id)
+    receipts = [f for f in request.files.getlist('receipt') if f and f.filename]
+    if not receipts:
+        raise ApiError(400, 'missing', 'receipt is needed.', 'receipt')
+    receipt = _receipt_pdf(receipts)
+    old = event.invoice_filename
+    event.invoice_filename = _keep_receipt(receipt, event.car.garage_id, event.id)
+    event.provider_type = 'ThirdParty'
+    db.session.commit()
+    if old:
+        uploads.delete_upload(event.car.garage_id, uploads.INVOICES, old)
+    return jsonify(event=shapes.event(event))
+
+
+@api.route('/events/<int:event_id>/files/<which>')
+def event_file(event_id, which):
+    event = get_event_or_404(event_id)
+    kind, name = {
+        'receipt': (uploads.INVOICES, event.invoice_filename),
+        'test_report': (uploads.NCT_CERTS, event.nct_cert_filename),
+        'certificate': (uploads.NCT_CERTS, event.certificate_filename),
+    }.get(which, (None, None))
+    if not name:
+        raise ApiError(404, 'not_found', "That isn't here.")
+    return uploads.send_upload(event.car.garage_id, kind, name)
+
+
+# ── Receipts ────────────────────────────────────────────────
+
+def _room_for_uploads():
+    """The same limit the pages keep: a garage's uploads stop at its plan's size."""
+    if not tiers.enforced():
+        return
+    place = current_garage()
+    tier = tiers.limits_for(current_user, place)
+    if tiers.storage_used(place.id) >= tier.upload_mb * tiers.MB:
+        size = f'{tier.upload_mb // 1024} GB' if tier.upload_mb >= 1024 else f'{tier.upload_mb} MB'
+        raise ApiError(413, 'storage_full', f'Your uploads have reached the {size} that comes with {tier.name}.')
+
+
+def _receipt_pdf(files):
+    """The receipt as one PDF's bytes: the PDF that was sent, or its photos
+    as pages. Events keep their receipt as a PDF, which is what the pages and
+    the History PDF expect."""
+    import io
+    _room_for_uploads()
+    if len(files) == 1 and uploads.is_pdf(files[0]):
+        return files[0].read()
+    if len(files) > RECEIPT_PAGES:
+        raise ApiError(400, 'invalid', f'A receipt can have up to {RECEIPT_PAGES} photos.', 'receipt')
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    pages = []
+    for upload in files:
+        if uploads.image_extension(upload) is None:
+            raise ApiError(400, 'invalid', 'A receipt is a PDF, or JPEG, PNG or WebP photos.', 'receipt')
+        try:
+            picture = ImageOps.exif_transpose(Image.open(upload.stream))
+            picture.thumbnail((RECEIPT_EDGE, RECEIPT_EDGE))
+            pages.append(picture.convert('RGB'))
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+            raise ApiError(400, 'invalid', "One of those photos couldn't be read.", 'receipt')
+    out = io.BytesIO()
+    pages[0].save(out, 'PDF', save_all=True, append_images=pages[1:], resolution=150)
+    return out.getvalue()
+
+
+def _keep_receipt(pdf, garage_id, event_id):
+    import uuid
+    filename = f'invoice_{event_id}_{uuid.uuid4().hex[:12]}.pdf'
+    path = uploads.upload_path(garage_id, uploads.INVOICES, filename)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as out:
+        out.write(pdf)
+    return filename
+
+
+# ── The account ─────────────────────────────────────────────
+
+@api.route('/account', methods=['DELETE'])
+@limiter.limit('10 per hour')
+def delete_my_account():
+    """Delete the account for good, as the Account page does. The password
+    is asked for again."""
+    from garagesystem.users.routes import _password_matches
+    sent = _sent()
+    blocker = deletion_blocker(current_user)
+    if blocker:
+        raise ApiError(409, 'cannot_delete', blocker)
+    if not _password_matches(current_user, str(sent.get('password') or '')):
+        raise ApiError(403, 'wrong_password', "That isn't your password.", 'password')
+    user = db.session.get(User, current_user.id)
+    try:
+        for membership in user.memberships:
+            if membership.role == 'owner':
+                memberships.cancel_now(membership.garage)
+    except payments.PaymentError as e:
+        current_app.logger.error(f'account deletion (app): membership not cancelled: {e}')
+        raise ApiError(503, 'try_again', "We couldn't cancel your membership just now, so nothing has been deleted.")
+    delete_account(user)
+    return '', 204
+
+
+@api.route('/<path:nowhere>', methods=['GET', 'POST', 'PUT', 'DELETE'])
+def nowhere(nowhere):
+    raise ApiError(404, 'not_found', "That isn't here.")
