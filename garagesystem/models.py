@@ -360,6 +360,7 @@ class MembershipPayment(db.Model):
     amount_cents = db.Column(db.Integer, nullable=False)            # less anything refunded
     fee_cents = db.Column(db.Integer, nullable=True)                # what Stripe kept; None until it is known
     tier = db.Column(db.String(10), nullable=True)                  # the garage's tier when it was first seen
+    subscription_id = db.Column(db.String(64), nullable=True)       # Stripe's subscription it was taken for
     channel = db.Column(db.String(10), nullable=True, index=True)   # 'ios': the membership was started in the app
     apple_token_id = db.Column(db.Integer, nullable=True)
     live = db.Column(db.Boolean, nullable=False, default=False)     # False: Stripe's test keys
@@ -829,6 +830,31 @@ class AppleToken(db.Model):
     created_at = db.Column(db.DateTime, nullable=True)      # Apple's dates, from the token itself
     expires_at = db.Column(db.DateTime, nullable=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    # The last report made of it to Apple (garagesystem/apple.py).
+    reported_at = db.Column(db.DateTime, nullable=True)
+    request_identifier = db.Column(db.String(36), nullable=True)
+    error = db.Column(db.String(500), nullable=True)
 
     def __repr__(self):
         return f'AppleToken({self.id}, {self.token_type})'
+
+
+class AppleLine(db.Model):
+    """One thing Apple is told about a sale made in the app: the sale, its
+    refund, or a payment for a membership (garagesystem/apple.py). The id
+    Apple knows it by is ours to make up and never changes."""
+    id = db.Column(db.Integer, primary_key=True)
+    line_item_id = db.Column(db.String(36), nullable=False, unique=True)
+    apple_token_id = db.Column(db.Integer, db.ForeignKey('apple_token.id'), nullable=False, index=True)
+    kind = db.Column(db.String(10), nullable=False)                 # 'buy', 'refund' or 'sub'
+    purchase_id = db.Column(db.Integer, nullable=True, index=True)
+    membership_payment_id = db.Column(db.Integer, nullable=True, index=True)
+    amount_cents = db.Column(db.Integer, nullable=False)
+    happened_at = db.Column(db.DateTime, nullable=False)
+    reported_at = db.Column(db.DateTime, nullable=True)             # when Apple accepted it
+    request_identifier = db.Column(db.String(36), nullable=True)    # the report it went in
+    error = db.Column(db.String(500), nullable=True)                # what Apple said, if it refused
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def __repr__(self):
+        return f'AppleLine({self.kind}, {self.line_item_id})'

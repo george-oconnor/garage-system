@@ -339,6 +339,13 @@ def create_app():
         from garagesystem import finance
         fees, taken = finance.catch_up(limit=200)
         print(f'==> Finance: {fees} Stripe fee(s) read, {taken} new membership payment(s)')
+        from garagesystem import apple
+        told = apple.run()
+        if told['due'] or told['orphans']:
+            print(f"==> Apple: {told['sent']} report(s) sent, {told['refused']} refused, of {told['due']} due"
+                  + (f"; not sent: {told['skipped']}" if 'skipped' in told else '')
+                  + (f"; {told['orphans']} in-app sale(s) with no Apple token" if told['orphans'] else ''))
+            failed += told['refused'] + (1 if 'skipped' in told and apple.configured() else 0)
         from garagesystem import extras
         got = extras.run()
         if 'skipped' in got:
@@ -364,6 +371,19 @@ def create_app():
         from garagesystem import finance
         fees, taken = finance.catch_up(limit=1000)
         print(f'==> Finance: {fees} Stripe fee(s) read, {taken} new membership payment(s)')
+
+    @app.cli.command('apple-report')
+    @click.option('--dry-run', is_flag=True, help='Show what would be sent, and send nothing.')
+    def apple_report(dry_run):
+        """Tell Apple of what was sold in the phone app (garagesystem/apple.py).
+        The nightly job does this."""
+        from garagesystem import apple
+        if dry_run:
+            print(apple.preview())
+            return
+        told = apple.run()
+        print(f"==> Apple: {told['made']} new line(s), {told['sent']} report(s) sent, {told['refused']} refused, of {told['due']} due"
+              + (f"; not sent: {told['skipped']}" if 'skipped' in told else ''))
 
     @app.cli.command('purge-stale')
     def purge_stale():

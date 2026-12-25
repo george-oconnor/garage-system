@@ -32,12 +32,16 @@ STARTS = {
     'STRIPE_SECRET_KEY': ('sk_live_', 'sk_test_', 'rk_live_', 'rk_test_'),
     'STRIPE_WEBHOOK_SECRET': ('whsec_',),
 }
-NO_RESTART = tuple(STARTS)
+# Settings for the phone app (garagesystem/apple.py). None is a secret in
+# itself, but they go in the same file; the key's .p8 file is put on the
+# server by hand and only its path is given here.
+APPLE = ('APPLE_BUNDLE_ID', 'APPLE_ISSUER_ID', 'APPLE_KEY_ID', 'APPLE_KEY_FILE')
+NO_RESTART = tuple(STARTS) + APPLE
 
 
 def problem(name, value, known):
     """Why this can't be saved, or None."""
-    if name not in known and name not in STARTS:
+    if name not in known and name not in STARTS and name not in APPLE:
         return f'{name} is not a setting in the file. Check the spelling.'
     if not value:
         return 'Nothing was entered. Nothing changed.'

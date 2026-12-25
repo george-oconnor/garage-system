@@ -25,7 +25,8 @@ EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'STRIPE_
 # Never shown or changed on the Admin page, but picked up from the file
 # without a restart when someone edits it by hand.
 RELOADED = ('STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_LIVE_SECRET_KEY', 'STRIPE_LIVE_WEBHOOK_SECRET',
-            'STRIPE_TEST_SECRET_KEY', 'STRIPE_TEST_WEBHOOK_SECRET')
+            'STRIPE_TEST_SECRET_KEY', 'STRIPE_TEST_WEBHOOK_SECRET',
+            'APPLE_BUNDLE_ID', 'APPLE_ISSUER_ID', 'APPLE_KEY_ID', 'APPLE_KEY_FILE', 'APPLE_COMMISSION_PERCENT')
 PROVIDERS = (('oneauto', 'One Auto API'), ('regcheck', 'RegCheck'), ('vehicledataglobal', 'VehicleDataGlobal'))
 
 

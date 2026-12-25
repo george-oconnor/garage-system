@@ -7,6 +7,8 @@ Worked out from what the site already records, nothing more:
            lookups, photos and things sold without a car that
            settings.other_spend adds up
            and the payments Stripe took for memberships (MembershipPayment)
+  apple    Apple's commission on what was sold in the phone app
+           (garagesystem/apple.py), at APPLE_COMMISSION_PERCENT
   fees     what Stripe kept from each payment, read from Stripe by
            catch_up; one not read yet is estimated at Stripe's standard
            rate for European cards. A refunded payment's fee still counts:
@@ -67,7 +69,7 @@ def _per(cents, people):
 
 def summary(now=None):
     """Everything the Finance page draws. Amounts are in cents."""
-    from garagesystem import memberships, quick, settings, tiers
+    from garagesystem import apple, memberships, quick, settings, tiers
     from garagesystem.cars import reports
     now = now or datetime.utcnow()
 
@@ -123,8 +125,12 @@ def summary(now=None):
         plans = total(PlanFetch.cost_cents, PlanFetch.date_added)
         accounts = db.session.query(func.count(User.id)).filter(*between(User.date_added)).scalar() or 0
         customers = sum(1 for when in first_bought.values() if within(when))
+        # What was sold in the phone app, and Apple's commission on it (garagesystem/apple.py).
+        in_app = sum(x.amount_cents for x in sold + paid if x.channel == apple.IOS)
+        cut = apple.commission(in_app)
         return {
-            'start': start, 'income': income, 'spend': spend, 'fees': fees, 'left': income - spend - fees,
+            'start': start, 'income': income, 'spend': spend, 'fees': fees, 'left': income - spend - fees - cut,
+            'in_app': in_app, 'apple': cut,
             'fees_guessed': any(guessed for _, guessed in fee_rows), 'memberships': subs,
             'sales': len(sold), 'accounts': accounts, 'customers': customers,
             'per_account': _per(given, accounts), 'per_customer': _per(given, customers),
@@ -133,15 +139,19 @@ def summary(now=None):
         }
 
     products = {}
+    def cut_of(x):
+        return apple.commission(x.amount_cents) if x.channel == apple.IOS else 0
+
     for p in sales:
         row = products.setdefault(p.kind, {'sold': 0, 'income': 0, 'cost': 0, 'fees': 0})
         row['sold'] += 1
         row['income'] += p.amount_cents
         row['cost'] += cost(p)
-        row['fees'] += fee(p)[0]
+        row['fees'] += fee(p)[0] + cut_of(p)
     if dues:
         # What a membership costs in data is what is fetched for it each night.
-        products['membership'] = {'sold': len(dues), 'income': sum(d.amount_cents for d in dues), 'fees': sum(fee(d)[0] for d in dues),
+        products['membership'] = {'sold': len(dues), 'income': sum(d.amount_cents for d in dues),
+                                  'fees': sum(fee(d)[0] + cut_of(d) for d in dues),
                                   'cost': db.session.query(func.coalesce(func.sum(PlanFetch.cost_cents), 0)).scalar() or 0}
     names = {**{k: v.name for k, v in reports.KINDS.items()}, **{k: v.name for k, v in quick.KINDS.items()},
              'model_value': 'Valuation by model', 'membership': 'Membership payments'}
@@ -168,4 +178,6 @@ def summary(now=None):
         'each': {'income': _per(ever['income'], len(first_bought)), 'spend': _per(ever['spend'], everyone),
                  'customers': len(first_bought), 'accounts': everyone},
         'card_percent': CARD_PERCENT, 'card_fixed': CARD_FIXED_CENTS,
+        # Shown once there is anything of the app's to show.
+        'app': {'percent': apple.percent(), **apple.standing()},
     }
