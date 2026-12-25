@@ -171,7 +171,7 @@
             <button type="submit" class="cp-do mt-3">Save settings</button>
         </form>
 
-        <div class="cp-card cp-pad">
+        <div class="cp-card cp-pad" id="accounts">
             <div class="cp-head"><h2>Accounts</h2>{% if counts.accounts > accounts | length %}<span class="cp-src">Newest {{ accounts | length }} of {{ counts.accounts }}</span>{% endif %}</div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0 adm-table">
@@ -211,6 +211,24 @@
                         {% endfor %}
                     </tbody>
                 </table>
+            </div>
+            <div class="adm-set border-top-0 pb-0">
+                <p class="cp-label">Free report for someone not signed up yet</p>
+                <form method="POST" action="{{ url_for('main.set_aside_report') }}" class="adm-gift">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input class="form-control" type="email" name="email" maxlength="120" required placeholder="Email" aria-label="Email">
+                    <select class="form-select" name="kind" aria-label="Report">
+                        {% for key, name in gift_kinds %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+                    </select>
+                    <button class="btn btn-primary">Give</button>
+                </form>
+                {% for g in gifts %}
+                <form method="POST" action="{{ url_for('main.take_back_gift', gift_id=g.id) }}" class="adm-gift-row">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <span><span class="cp-title">{{ g.email }}</span><br><span class="cp-meta">{{ g.what }} · {{ day(g.when) }}</span></span>
+                    <button class="btn btn-outline-secondary btn-sm text-nowrap">Take back</button>
+                </form>
+                {% endfor %}
             </div>
         </div>
 

@@ -232,13 +232,15 @@ def verify_email(token):
             return render_template('users/confirm_email.html', title='Confirm your email', email=user.email)
         user.email_verified_at = datetime.utcnow()
         db.session.commit()
+        from garagesystem import vouchers
+        free = vouchers.hand_over(user)         # a report set aside for them before they joined
         # Pressing the button in a link sent to their address is proof enough
         # to let them straight in, this once. The link does nothing more after.
         if not current_user.is_authenticated:
             login_user(user)
             if from_app:
                 return render_template('users/confirmed_app.html', title='Email confirmed')
-            flash('Email confirmed. Welcome!', 'success')
+            flash('Email confirmed. Welcome!' + (f" You have a free {' and a free '.join(free)}." if free else ''), 'success')
             held = checks.waiting_for(user, session)
             if held is not None:
                 return redirect(checks.collect_url(held))
@@ -291,6 +293,8 @@ def reset_token(token):
         # The link was sent to their address, so using it confirms the address too.
         if not user.is_verified:
             user.email_verified_at = datetime.utcnow()
+            from garagesystem import vouchers
+            vouchers.hand_over(user)
         from garagesystem.api import sign_out_everywhere
         sign_out_everywhere(user)       # a phone signed in with the old password is signed out
         db.session.commit()

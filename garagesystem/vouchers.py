@@ -9,7 +9,7 @@ from datetime import datetime
 from flask import current_app
 
 from garagesystem import db
-from garagesystem.models import ReportVoucher
+from garagesystem.models import ReportGift, ReportVoucher, User
 
 
 def held(user, key):
@@ -36,6 +36,38 @@ def give(user, key):
     db.session.add(voucher)
     db.session.commit()
     return voucher
+
+
+def set_aside(email, key):
+    """Give one to whoever has this address: straight away if they have an
+    account and have confirmed it, or else once they do. Returns the user
+    if it is theirs already, or None if it is waiting for them."""
+    email = email.strip().lower()
+    user = User.query.filter(db.func.lower(User.email) == email).first()
+    if user is not None and user.is_verified:
+        given = None if user.is_admin else give(user, key)
+        if given is not None:
+            tell(given)
+        return user
+    if ReportGift.query.filter_by(email=email, kind=key).first() is None:
+        db.session.add(ReportGift(email=email, kind=key))
+        db.session.commit()
+    return None
+
+
+def hand_over(user):
+    """This person has just confirmed their address: whatever was set aside
+    for it is theirs. Returns the names of the reports they now have free."""
+    from garagesystem.cars import reports
+    names = []
+    for gift in ReportGift.query.filter_by(email=user.email.strip().lower()).order_by(ReportGift.id).all():
+        if gift.kind in reports.KINDS:
+            names.append(reports.KINDS[gift.kind].name)
+            if held(user, gift.kind) is None:
+                db.session.add(ReportVoucher(user_id=user.id, kind=gift.kind))
+        db.session.delete(gift)
+    db.session.commit()
+    return names
 
 
 def tell(voucher):
