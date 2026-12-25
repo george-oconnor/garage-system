@@ -98,6 +98,7 @@ def _latest(car, kinds, statuses=('ready',)):
 
 def due(car, tier, now):
     """The kinds to fetch for this car tonight, cheapest first."""
+    from garagesystem.cars import reports
     kinds = []
 
     def wanted(kind, last, every):
@@ -114,7 +115,8 @@ def due(car, tier, now):
                _days(tier.recheck_months))
     if car.latest_mileage and not _latest(car, VALUES, ('pending',)):
         wanted('valuation', _latest(car, VALUES), _days(tier.value_months))
-    if (car.vin or '').strip() and not _latest(car, ('schedule',), ('ready', 'pending')):
+    # Only while it is sold: the plans don't promise it otherwise (reports.PRICE_CENTS).
+    if 'schedule' in reports.PRICE_CENTS and (car.vin or '').strip() and not _latest(car, ('schedule',), ('ready', 'pending')):
         wanted('schedule', None, None)
     return kinds
 

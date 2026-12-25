@@ -141,7 +141,7 @@ sends it), and shows the sign-in screen when the browser closes.
 A service for keeping track of your cars: service history, mileage, fuel,
 what is due (NCT or commercial test, motor tax, insurance, the next service,
 a schedule of your own), documents, a whiteboard of jobs, and paid reports
-about a car (history check, valuation, service schedule and others).
+about a car (history check, valuation, dealer service history and others).
 
 Plans: One Car (free, one car), A Few (five cars) and Too Many (no limit,
 shared garages). A garage belongs to one person and can have members.

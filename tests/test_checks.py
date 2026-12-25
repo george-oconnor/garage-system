@@ -312,8 +312,9 @@ def test_everything_sold_is_on_one_page(app, anon, world, member):
         assert f'<h3>{title}</h3><strong>{price}</strong>' in page, title
         assert f'<a href="{link}" class="btn btn-primary">' in page, link
     # ...and the ones that need the car in a garage, with theirs
-    for title, price in (('Dealer Service History', '€5.99'), ("Manufacturer&#39;s Service Schedule", '€4.99'), ('Factory Build Sheet', '€4.99')):
+    for title, price in (('Dealer Service History', '€5.99'), ('Factory Build Sheet', '€4.99')):
         assert f'<h3>{title}</h3><strong>{price}</strong>' in page, title
+    assert 'Service Schedule' not in page       # off sale: it came back empty for most cars
     assert 'Create a free garage' in page
     # ...and the two for a car with no plate to go by
     assert '<h3>VIN decoder</h3><strong>€1.99</strong>' in page and '<a href="/vin" class="btn btn-primary">Decode a VIN</a>' in page

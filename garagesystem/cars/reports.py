@@ -73,7 +73,11 @@ KINDS = {k.key: k for k in (
 # What each report is sold for, in cents (agreed 24 Dec 2026; no VAT applies).
 # Register Details isn't sold on its own. Nothing charges these yet: until
 # the site takes payments only administrators can order (see can_order).
-PRICE_CENTS = {'history_check': 1999, 'dealer_history': 599, 'schedule': 499, 'build_sheet': 499,
+# The Manufacturer's Service Schedule (499) is off sale since 25 Dec 2026: it
+# came back empty for five cars of the six tried, common ones included. Its
+# line on the plans (tiers.py) and the nightly fetch (extras.py) went with
+# it. Administrators can still order one, to see whether that has changed.
+PRICE_CENTS = {'history_check': 1999, 'dealer_history': 599, 'build_sheet': 499,
                'forecast': 399, 'valuation': 299}
 
 

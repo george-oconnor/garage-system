@@ -23,8 +23,11 @@ def _car(reg='251-D-561', vin='SJNFAAZE1U0000001', km=80000, added=NOW, **kw):
 
 
 @pytest.fixture
-def plan(app, api):
-    """Garage 1 on A Few, put there by hand, with fetching switched on."""
+def plan(app, api, monkeypatch):
+    """Garage 1 on A Few, put there by hand, with fetching switched on, and
+    the schedule on sale again: what the job does with one stays tested."""
+    from garagesystem.cars import reports
+    monkeypatch.setitem(reports.PRICE_CENTS, 'schedule', 499)
     app.config.update(PLAN_EXTRAS_ON=True, PLAN_EXTRAS_DAILY_CAP_EUR=5)
     _db.session.get(Garage, 1).tier = 'few'
     _db.session.commit()
@@ -33,6 +36,14 @@ def plan(app, api):
 
 def _kinds():
     return [(f.kind, f.status, f.cost_cents) for f in PlanFetch.query.order_by(PlanFetch.id)]
+
+
+def test_no_schedule_is_fetched_while_it_is_off_sale(app, plan, monkeypatch):
+    from garagesystem.cars import reports
+    monkeypatch.delitem(reports.PRICE_CENTS, 'schedule')
+    _car()
+    extras.run(NOW)
+    assert _kinds() and 'schedule' not in [kind for kind, *_ in _kinds()]
 
 
 def test_nothing_is_fetched_until_switched_on(app, plan):
@@ -167,4 +178,4 @@ def test_admin_page_has_the_switch_and_pricing_drops_soon(app, plan, client, use
     assert 'NCT date re-checked twice a year</span>' in pricing.replace('\n', '') or 'NCT date re-checked twice a year<' in pricing
     assert 'tmc-tier-tag">Soon' not in pricing
     app.config['PLAN_EXTRAS_ON'] = False
-    assert client.get('/pricing').get_data(as_text=True).count('tmc-tier-tag">Soon') == 5
+    assert client.get('/pricing').get_data(as_text=True).count('tmc-tier-tag">Soon') == 4

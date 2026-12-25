@@ -666,3 +666,15 @@ def test_the_app_is_told_of_a_gift_and_so_is_the_phone(app, shop, buyer, api, cl
     monkeypatch.setattr(push, 'send', refuse)
     page = give()
     assert 'has a free History Check.' in page and 'has been told' not in page and len(gifts()) == 1
+
+
+def test_the_service_schedule_is_off_sale_but_an_administrator_can_still_try_one(app, shop, buyer, stripe, api):
+    page = shop.get(f'/cars/{buyer.car_id}').get_data(as_text=True)
+    assert 'Dealer Service History' in page and 'Manufacturer&#39;s Service Schedule' not in page
+    assert 'reports/order/schedule' not in page                              # nor on the Schedule tab
+    assert shop.get(f'/cars/{buyer.car_id}/reports/order/schedule').status_code in (403, 404)
+    assert shop.post(f'/cars/{buyer.car_id}/reports/order/schedule').status_code in (403, 404)
+    assert Purchase.query.count() == 0 and api['calls'] == []
+    from garagesystem.cars import reports
+    from types import SimpleNamespace
+    assert 'schedule' in [k.key for k in reports.on_offer(SimpleNamespace(is_admin=True))]
