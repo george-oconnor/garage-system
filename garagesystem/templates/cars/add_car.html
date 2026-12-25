@@ -94,6 +94,15 @@
                     {{ form.registration(type="hidden") }}
                     {% endif %}
 
+                    {# The one thing a lookup can't know, so it is asked first. Leaving it empty stops nobody. #}
+                    <div class="mb-3">
+                        {{ form.current_mileage.label(class="form-label fw-semibold") }}
+                        <div class="input-group" style="max-width: 20rem;">
+                            {{ form.current_mileage(class="form-control", inputmode="numeric", autofocus=(prefill.lookup_success and not prefill.by_vin)) }}
+                            {{ form.current_mileage_unit(class="form-select", style="max-width:90px;") }}
+                        </div>
+                    </div>
+
                     <div class="row g-3">
                         <div class="col-md-6">
                             <div class="mb-3">
@@ -150,25 +159,16 @@
                     </div>
 
                     <div class="row g-3">
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <div class="mb-3">
                                 {{ form.engine_size.label(class="form-label") }}
                                 {{ form.engine_size(class="form-control", placeholder="e.g. 1.6") }}
                             </div>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <div class="mb-3">
                                 {{ form.vin.label(class="form-label") }}
                                 {{ form.vin(class="form-control", placeholder="17-character VIN") }}
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="mb-3">
-                                {{ form.current_mileage.label(class="form-label") }}
-                                <div class="input-group">
-                                    {{ form.current_mileage(class="form-control", placeholder="km") }}
-                                    {{ form.current_mileage_unit(class="form-select", style="max-width:90px;") }}
-                                </div>
                             </div>
                         </div>
                     </div>

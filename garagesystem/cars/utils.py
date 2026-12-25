@@ -374,7 +374,7 @@ def compute_car_insights(car, today=None):
             first_due = _date(car.year + first_at, 7, 1)
             insights['nct'] = {'status': 'first_due', 'due_date': first_due, 'overdue': first_due < today, 'estimated': True}
         else:
-            insights['nct'] = {'status': 'overdue_unknown', 'estimated': True}
+            insights['nct'] = {'status': 'unknown', 'estimated': True}     # old enough to need one; that's all we know
 
     if upcoming_ncts:
         booked_date = upcoming_ncts[0].date
@@ -550,6 +550,34 @@ def _image_words(make, model):
     words = [re.escape(w) for w in re.split(r'[\s\-]+', model_c) if w]
     pattern = r'(?<![a-z0-9])' + r'[\s\-_]*'.join(words) + r'(?![a-z0-9])' if words else None
     return f'{make_c.title()} {model_c.title()}', pattern
+
+
+def first_reading(car, km):
+    """What the clock says on the day the car is added: kept on the car and as
+    its first reading, so it counts beside the mileage it was bought at.
+    Nothing given, nothing kept. The caller has flushed the car and commits."""
+    from datetime import date
+    from garagesystem import db
+    from garagesystem.models import MileageLog
+    if km:
+        car.current_mileage = km
+        db.session.add(MileageLog(car_id=car.id, mileage=km, date=date.today()))
+
+
+def change_reading(car, km):
+    """The car's mileage changed on its edit page. What the site shows is the
+    highest reading logged, so the change has to reach the log: a mistyped
+    reading is put right where it stands, and a higher one is a new reading."""
+    from garagesystem.models import MileageLog
+    was, car.current_mileage = car.current_mileage, km
+    if not km or km == was:
+        return
+    typed = MileageLog.query.filter_by(car_id=car.id, mileage=was, source_event_id=None, source_fuel_id=None,
+                                       certificate_event_id=None, is_purchase_mileage=False).first() if was else None
+    if typed is not None and km < was:
+        typed.mileage = km
+    elif km > (car.latest_mileage or 0):
+        first_reading(car, km)
 
 
 # The word that finishes the name of a model known by a letter or a number.

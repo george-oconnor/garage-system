@@ -17,7 +17,7 @@ from garagesystem.cars.forms import PlateSearchForm, AddCarForm, EditCarForm, Ad
 from garagesystem.cars.utils import (
     parse_irish_plate, normalize_fuel_type, normalize_transmission,
     fetch_car_image, convert_mileage_to_km, estimate_mileage_at_date, compute_car_insights,
-    schedule_item_status,
+    schedule_item_status, change_reading, first_reading,
 )
 from garagesystem.upkeep.forms import FuelLogForm, ScheduleForm, SCHEDULE_PRESETS
 from garagesystem.upkeep import history as pdf_history
@@ -235,6 +235,7 @@ def add_car_details():
         db.session.add(car)
         db.session.flush()  # assign car.id before creating related rows
         _sync_purchase_mileage_log(car)
+        first_reading(car, car.current_mileage)
         # Every car's schedule starts with its regular service, at a common
         # manufacturer-agnostic interval the owner can then adjust.
         db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
@@ -376,7 +377,7 @@ def edit_car(car_id):
             car.engine_size = form.engine_size.data or None
             car.fuel_type = form.fuel_type.data or None
             car.transmission = form.transmission.data or None
-            car.current_mileage = convert_mileage_to_km(form.current_mileage.data, form.current_mileage_unit.data)
+            change_reading(car, convert_mileage_to_km(form.current_mileage.data, form.current_mileage_unit.data))
             car.purchase_date = form.purchase_date.data
             car.purchase_price = form.purchase_price.data
             car.purchase_mileage = convert_mileage_to_km(form.purchase_mileage.data, form.purchase_mileage_unit.data)

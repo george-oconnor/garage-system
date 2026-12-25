@@ -29,7 +29,7 @@ from garagesystem.models import VehicleLookup
 
 ALLOWANCE_DAYS = 30
 # Paid lookups one visitor without an account may make in a day.
-VISITOR_PER_DAY = 2
+VISITOR_PER_DAY = 10
 # How long the car a visitor looked up waits to be added when they log in.
 VISITOR_CAR_WAITS = timedelta(hours=2)
 
@@ -364,14 +364,13 @@ def car_from(garage_id, registration, data, raw=None, image_url=None, watching=F
     return car
 
 
-def add_visitor_car(user, garage_id, registration, image_url=None, now=None):
+def add_visitor_car(user, garage_id, registration, image_url=None, now=None, km=None):
     """Put the car a visitor looked up on the home page into the garage of
     the account they have just created, and make that lookup theirs (it is
-    the first one off their allowance). Returns the car, or None when there
-    is no lookup to build it from. The caller commits."""
-    from garagesystem.cars.routes import SERVICE_DEFAULT_KM, SERVICE_DEFAULT_MONTHS
-    from garagesystem.cars.utils import normalize_fuel_type, normalize_transmission
-    from garagesystem.models import Car, MaintenanceSchedule
+    the first one off their allowance). km is what they said is on the clock,
+    if they did. Returns the car, or None when there is no lookup to build it
+    from. The caller commits."""
+    from garagesystem.cars.utils import first_reading
 
     reg = normalise_registration(registration)
     hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
@@ -380,6 +379,7 @@ def add_visitor_car(user, garage_id, registration, image_url=None, now=None):
     car = car_from(garage_id, reg, _kept(hit), hit.raw_response, image_url)
     if car is None:
         return None
+    first_reading(car, km)
     if hit.user_id is None and hit.visitor_key:
         hit.user_id, hit.garage_id = user.id, garage_id
         user.lookups_made = (user.lookups_made or 0) + 1

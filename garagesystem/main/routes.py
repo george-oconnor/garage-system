@@ -31,7 +31,7 @@ def index():
 
 
 @main.route('/lookup', methods=['POST'])
-@limiter.limit('10 per hour; 30 per day')
+@limiter.limit('30 per hour; 100 per day')
 def visitor_lookup():
     """A plate box (the front page's, or the history check page's): look the
     car up for someone with no account yet, then show it beside the sign-up

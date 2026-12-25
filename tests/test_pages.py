@@ -137,6 +137,26 @@ def test_new_car_gets_a_service_item(client, db, app):
         ('Service', 10000, 12, True)]
 
 
+def test_add_car_asks_for_the_mileage_first_and_edit_can_correct_it(client, db):
+    from garagesystem.models import Car, MileageLog
+    fields = {'registration': '242D556', 'make': 'Ford', 'model': 'Focus',
+              'current_mileage_unit': 'km', 'purchase_mileage_unit': 'km'}
+    with client.session_transaction(base_url='https://localhost') as sess:
+        sess['new_car_prefill'] = dict(fields, lookup_success=True)
+    page = client.get('/cars/new/details', base_url='https://localhost').get_data(as_text=True)
+    assert page.index('name="current_mileage"') < page.index('name="make"') and page.count('name="current_mileage"') == 1
+    client.post('/cars/new/details', base_url='https://localhost', data=dict(
+        fields, current_mileage='900000', purchase_date='2020-01-01', purchase_mileage='20000'))
+    car = Car.query.filter_by(registration='242D556').one()
+    assert car.latest_mileage == 900000                                 # not the 20,000 it was bought at
+    for typed, reads in (('90000', 90000), ('95000', 95000), ('95000', 95000)):    # put right, driven on, saved again
+        client.post(f'/cars/{car.id}/edit', base_url='https://localhost', data=dict(
+            fields, current_mileage=typed, purchase_date='2020-01-01', purchase_mileage='20000'))
+        db.session.expire_all()
+        assert car.latest_mileage == reads and car.current_mileage == reads
+    assert sorted(l.mileage for l in MileageLog.query.filter_by(car_id=car.id)) == [20000, 90000, 95000]
+
+
 def test_car_page_lists_only_this_cars_jobs(client, db):
     car = _populated(db)
     page = client.get(f'/cars/{car.id}').get_data(as_text=True)
