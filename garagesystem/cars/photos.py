@@ -92,6 +92,7 @@ def body_in(raw):
 BODIES = (('saloon', 'sedan'), ('estate', 'wagon', 'touring', 'tourer'), ('hatchback', 'liftback', 'hatch'),
           ('convertible', 'cabriolet', 'roadster', 'cabrio'), ('coupe', 'coup\u00e9'), ('suv', 'jeep', 'crossover'),
           ('van', 'panel van'))
+MADE_INTO_VANS = [group for group in BODIES if group[0] in ('suv', 'estate', 'hatchback')]
 # What a paint's name says of its finish, not of its colour.
 FINISHES = {'metallic', 'pearl', 'pearlescent', 'mica', 'effect', 'matt', 'matte', 'solid', 'tricoat', 'crystal', 'premium'}
 SPELT = {'grey': ('grey', 'gray'), 'gray': ('grey', 'gray')}
@@ -104,7 +105,10 @@ def _same_body(found, body):
     (none at all is better: a free picture is found instead). The two
     services don't word a body alike ('SALOON' and 'Sedan', 'ESTATE' and
     'Wagon', 'Hatchback' and '5 Door Hatchback'): one naming the other, or
-    both being words for one shape, is a match."""
+    both being words for one shape, is a match.
+
+    A car taxed as a commercial is a 'VAN' on the register whatever its
+    shape, so a van of a model that has no van is the car it was made from."""
     want = ' '.join(str(body or '').lower().split())
     if not want:
         return found
@@ -118,7 +122,10 @@ def _same_body(found, body):
     def alike(f):
         has = ' '.join(str(f.get('body_type_desc')).lower().split())
         return has == want or has in want or want in has or (shape(has) is not None and shape(has) == shape(want))
-    return [f for f in named if alike(f)]
+    matching = [f for f in named if alike(f)]
+    if not matching and 'van' in want.split():
+        matching = [f for f in named if shape(str(f.get('body_type_desc')).lower()) in MADE_INTO_VANS]
+    return matching
 
 
 def _in_year(found, year):
