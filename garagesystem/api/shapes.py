@@ -133,7 +133,8 @@ def event(e):
         'id': e.id, 'car_id': e.car_id, 'title': e.title, 'type': e.event_type, 'date': day(e.date),
         'mileage': e.mileage_at_event, 'cost': e.total_cost or None,
         'done_by': 'garage' if e.provider_type == 'ThirdParty' else 'me', 'garage_name': e.garage_name,
-        'notes': e.notes, 'expires': day(e.expiry_date), 'result': e.nct_result, 'files': files_of(e),
+        'notes': e.notes, 'expires': day(e.expiry_date), 'result': e.nct_result, 'next_due': day(e.nct_next_due),
+        'schedule': [i.id for i in e.schedule_items], 'files': files_of(e),
     }
 
 
@@ -163,7 +164,8 @@ def car_in_full(c, today=None):
     documents = [dict(f, event_id=e.id, event_title=e.title, date=day(e.date)) for e in events for f in files_of(e)]
     whole = car(c, today)
     whole.update({
-        'vin': c.vin, 'notes': c.notes, 'bought': day(c.purchase_date),
+        'vin': c.vin, 'notes': c.notes, 'bought': day(c.purchase_date), 'paid': c.purchase_price,
+        'bought_mileage': c.purchase_mileage,
         'events': [event(e) for e in events[:RECENT]],
         'events_in_all': len(events),
         'mileage_log': [reading(m) for m in sorted(c.mileage_logs, key=lambda m: (m.date, m.id), reverse=True)[:RECENT]],

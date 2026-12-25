@@ -9,10 +9,13 @@ from garagesystem import db, limiter, memberships, payments, reminders, tiers, u
 from garagesystem.account import delete_account, deletion_blocker
 from garagesystem.api import ApiError, VERSION, api, shapes, sign_in
 from garagesystem.cars.utils import convert_mileage_to_km
-from garagesystem.models import Device, EventLineItem, FuelLog, MileageLog, ServiceEvent, StockItem, User
+from garagesystem.cars.forms import FUEL_TYPES, TRANSMISSIONS
+from garagesystem.models import (Car, CarReport, Device, EventLineItem, FuelLog, MaintenanceSchedule, MileageLog,
+                                 ServiceEvent, StockItem, User)
 from garagesystem.shelf.forms import STOCK_CATEGORIES, STOCK_UNITS
-from garagesystem.tenancy import (current_garage, events_query, garage_id, get_car_or_404, get_event_or_404,
-                                  get_fuel_log_or_404, get_mileage_log_or_404, get_stock_or_404, stock_query)
+from garagesystem.tenancy import (all_cars_query, current_garage, events_query, garage_id, get_car_or_404,
+                                  get_event_or_404, get_fuel_log_or_404, get_mileage_log_or_404, get_stock_or_404,
+                                  stock_query, tasks_query)
 
 EVENT_TYPES = ('Service', 'Repair', 'Maintenance', 'NCT', 'Tax', 'Insurance', 'Inspection', 'Modification',
                'Purchase', 'Other')
@@ -344,12 +347,221 @@ def garage():
                                   'due_mileage': i['due_mileage'], 'notes': i['notes']}, i['car'], today))
                  for i in reminders.garage_due_items(place, today)]
     return jsonify(garage=shapes.garage(place, current_user), cars=[shapes.car(c, today) for c in cars],
-                   attention=attention)
+                   attention=attention, can=CAN)
 
 
 @api.route('/cars/<int:car_id>')
 def car(car_id):
     return jsonify(car=shapes.car_in_full(get_car_or_404(car_id)))
+
+
+# What the app can do on its own screens and no longer needs a page of the
+# site for. /garage sends it, so an app can tell which calls are here.
+CAN = ['cars', 'events', 'reports']
+
+
+# ── Adding and changing a car ───────────────────────────────
+#
+# What the Add Car and Edit Car pages do (cars.routes), with the same fields
+# and the same limits.
+
+FUELS = [f for f, _ in FUEL_TYPES if f]
+GEARBOXES = [t for t, _ in TRANSMISSIONS if t]
+
+
+def _fill_car(found, sent):
+    """The fields a car's form carries, onto the car. A plate another car in
+    the garage has is turned away."""
+    reg = _text(sent, 'registration', 20, required=True).upper()
+    others = all_cars_query().filter(Car.registration == reg)
+    if found.id is not None:
+        others = others.filter(Car.id != found.id)
+    if others.first() is not None:
+        raise ApiError(409, 'taken', 'You already have a car with this registration.', 'registration')
+    found.registration = reg
+    found.make = _text(sent, 'make', 100, required=True)
+    found.model = _text(sent, 'model', 100, required=True)
+    found.variant = _text(sent, 'variant', 200)
+    found.year = _number(sent, 'year', int, least=1880, most=_date.today().year + 1)
+    found.color = _text(sent, 'colour', 50)
+    vin = _text(sent, 'vin', 50)
+    found.vin = vin.upper() if vin else None
+    found.engine_size = _text(sent, 'engine_size', 20)
+    # A car keeps a fuel or gearbox it already has, even one the list has since dropped.
+    found.fuel_type = _one_of(sent, 'fuel_type', FUELS + [found.fuel_type or ''], None) or None
+    found.transmission = _one_of(sent, 'transmission', GEARBOXES + [found.transmission or ''], None) or None
+    found.purchase_date = _day(sent, 'bought')
+    found.purchase_price = _number(sent, 'paid', most=100_000_000)
+    found.purchase_mileage = _km(sent, 'bought_mileage')
+    found.notes = _text(sent, 'notes', 5000)
+
+
+@api.route('/cars/lookup', methods=['POST'])
+@limiter.limit('30 per hour')
+def look_up_car():
+    """What the register holds for a plate, to start a new car from, as the
+    Add Car page's first step does. It comes off the same allowance. A VIN is
+    taken too, for a car the register doesn't know by its plate. `found` false
+    is a plate to fill in by hand; `said` says why."""
+    from garagesystem.cars import vin as vins
+    from garagesystem.cars.lookup import (NOT_FOUND_MESSAGE, lookup_vehicle, lookup_vin, lookups_remaining,
+                                          vin_lookup_available)
+    from garagesystem.cars.status import tidy_caps
+    from garagesystem.cars.utils import normalize_fuel_type, normalize_transmission, parse_irish_plate
+    if not tiers.room_for_a_car():
+        raise _no_room()
+    reg = _text(_sent(), 'registration', 20, required=True).upper()
+    by_vin = vins.looks_like(reg) and vin_lookup_available()
+    parsed = {} if by_vin else parse_irish_plate(reg)
+    result = lookup_vin(reg, current_user, garage_id()) if by_vin else lookup_vehicle(reg, current_user, garage_id())
+    data = result.data or {}
+    year = data.get('year') or parsed.get('year')
+    try:
+        year = int(year) if year else None
+    except (TypeError, ValueError):
+        year = None
+    found = bool(data.get('make'))
+    return jsonify(found=found, said=None if found else (result.error or NOT_FOUND_MESSAGE),
+                   lookups_left=lookups_remaining(current_user),
+                   car={'registration': '' if by_vin else reg, 'make': tidy_caps(data.get('make')) or None,
+                        'model': tidy_caps(data.get('model')) or None, 'variant': data.get('variant') or None,
+                        'year': year,
+                        'colour': data.get('colour') or None,
+                        'fuel_type': normalize_fuel_type(data.get('fuel_type', '')) or None,
+                        'engine_size': str(data.get('engine_size') or '') or None,
+                        'transmission': normalize_transmission(data.get('transmission', '')) or None,
+                        'vin': vins.tidy(reg) if by_vin else (data.get('vin') or None)})
+
+
+def _no_room():
+    tier = tiers.of(current_garage())
+    cars = 'one car' if tier.cars == 1 else f'{tier.cars} cars'
+    higher = tiers.next_up(tier)
+    return ApiError(403, 'plan', f'{tier.name} covers {cars}.' + (f' {higher.name} is the next step up.' if higher else ''))
+
+
+@api.route('/cars', methods=['POST'])
+def add_car():
+    """A new car, as the Add Car page makes one. `mileage` is what it reads
+    today, and is kept as its first reading so that it counts beside the
+    mileage it was bought at."""
+    from garagesystem.cars import photos
+    from garagesystem.cars.lookup import known
+    from garagesystem.cars.routes import SERVICE_DEFAULT_KM, SERVICE_DEFAULT_MONTHS, _sync_purchase_mileage_log
+    if not tiers.room_for_a_car():
+        raise _no_room()
+    sent = _sent()
+    found = Car(garage_id=garage_id())
+    _fill_car(found, sent)
+    found.current_mileage = _km(sent)
+    looked_up = known(found.registration)       # what the register said, if it was asked a moment ago
+    found.lookup_data = looked_up[1] if looked_up else None
+    found.image_url = photos.first_picture(found.make, found.model, found.year, found.color)
+    found.image_until = photos.until_of(found.image_url)
+    db.session.add(found)
+    db.session.flush()
+    _sync_purchase_mileage_log(found)
+    if found.current_mileage:
+        db.session.add(MileageLog(car_id=found.id, mileage=found.current_mileage, date=_date.today()))
+    # Every car's schedule starts with its regular service (cars.routes.add_car_details).
+    db.session.add(MaintenanceSchedule(car_id=found.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
+                                       interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
+    db.session.commit()
+    return jsonify(car=shapes.car_in_full(found)), 201
+
+
+@api.route('/cars/<int:car_id>', methods=['PUT'])
+def change_car(car_id):
+    """Replaces the car's own details, so every field is sent. `mileage` is
+    the exception: left out, the reading the car has is kept."""
+    from garagesystem.cars.routes import _sync_purchase_mileage_log
+    from garagesystem.cars.utils import fetch_car_image
+    found = get_car_or_404(car_id)
+    sent = _sent()
+    was = (found.make, found.model)
+    _fill_car(found, sent)
+    if sent.get('mileage') not in (None, ''):
+        found.current_mileage = _km(sent)
+    _sync_purchase_mileage_log(found)
+    if (found.make, found.model) != was or not found.image_url:
+        found.image_url = fetch_car_image(found.make, found.model, found.year)
+        found.image_until = None
+    found.date_modified = datetime.utcnow()
+    db.session.commit()
+    return jsonify(car=shapes.car_in_full(found))
+
+
+@api.route('/cars/<int:car_id>', methods=['DELETE'])
+def delete_car(car_id):
+    """The car and everything logged against it, as the car's page deletes it."""
+    found = get_car_or_404(car_id)
+    owner = found.garage_id
+    files = [(uploads.CAR_IMAGES, found.image_custom)]
+    for event in found.service_events:
+        files += [(uploads.INVOICES, event.invoice_filename), (uploads.NCT_CERTS, event.nct_cert_filename),
+                  (uploads.NCT_CERTS, event.certificate_filename)]
+    db.session.delete(found)
+    db.session.commit()
+    for kind, filename in files:
+        uploads.delete_upload(owner, kind, filename)
+    return '', 204
+
+
+# ── The reports a car holds ─────────────────────────────────
+
+def _report_or_404(found, report_id):
+    from garagesystem.cars import reports
+    row = CarReport.query.filter_by(id=report_id, car_id=found.id).first()
+    kind = reports.KINDS.get(row.kind) if row is not None else None
+    if kind is None:
+        raise ApiError(404, 'not_found', "That isn't here.")
+    return row, kind
+
+
+@api.route('/cars/<int:car_id>/reports/<int:report_id>')
+def report(car_id, report_id):
+    """One report, laid out for the app to draw (api.report). Asking does
+    what opening the report's page does: one still being prepared is checked
+    again, and one that has failed is refunded."""
+    from garagesystem.api import report as layout
+    from garagesystem.cars import cartell, reports
+    found = get_car_or_404(car_id)
+    row, kind = _report_or_404(found, report_id)
+    refunded = None
+    if row.status == 'pending' and reports.configured():
+        reports.check_again(row)
+        if row.status == 'failed':
+            bought = payments.report_failed(row)
+            if bought is not None and bought.status == 'refunded':
+                from garagesystem import analytics
+                analytics.refunded(bought)
+                refunded = bought.amount_cents / 100
+    if row.kind == 'history_check' and row.status == 'ready':
+        cartell.ensure_page(row)
+    return jsonify(report=layout.document(found, row, kind, refunded))
+
+
+@api.route('/cars/<int:car_id>/reports/<int:report_id>/use', methods=['POST'])
+def use_report(car_id, report_id):
+    """Add a schedule report's items to the car's schedule, or a dealer
+    history's visits to its events (cars.routes.use_report)."""
+    from garagesystem.cars import reports
+    found = get_car_or_404(car_id)
+    row, _ = _report_or_404(found, report_id)
+    if row.status != 'ready' or row.kind not in ('schedule', 'dealer_history'):
+        raise ApiError(404, 'not_found', "That isn't here.")
+    if row.kind == 'schedule':
+        added, changed = reports.import_schedule(found, row)
+        parts = [f"{added} {'item' if added == 1 else 'items'} added to the schedule" if added
+                 else 'No new schedule items to add']
+        if changed:
+            parts.append("the regular service now follows the manufacturer's interval")
+        said = ', and '.join(parts) + '.'
+    else:
+        added = reports.import_history(found, row)
+        said = (f"{added} dealer {'service' if added == 1 else 'services'} added to the events." if added
+                else 'Nothing to add: those dates already have a service.')
+    return jsonify(said=said, car=shapes.car_in_full(found))
 
 
 @api.route('/events')
@@ -475,6 +687,78 @@ def add_event(car_id):
         event.invoice_filename = _keep_receipt(receipt, found.garage_id, event.id)
     db.session.commit()
     return jsonify(event=shapes.event(event), car=shapes.car(found)), 201
+
+
+@api.route('/events/<int:event_id>', methods=['PUT'])
+def change_event(event_id):
+    """Replaces what an event says, so every field is sent, as add_event takes
+    them. Its receipt and anything else kept with it stay as they are, apart
+    from a test's papers when it stops being a test (events.routes.edit_event)."""
+    from garagesystem.events.routes import RENEWAL_TYPES, _delete_nct_cert, _set_schedule_items, _sync_mileage_log
+    event = get_event_or_404(event_id)
+    found = event.car
+    sent = _sent()
+    kind = sent.get('type') or event.event_type
+    if kind not in EVENT_TYPES:
+        raise ApiError(400, 'invalid', 'type must be one of: ' + ', '.join(EVENT_TYPES) + '.', 'type')
+    by_garage = (sent.get('done_by') == 'garage' or kind == 'NCT' or bool(event.invoice_filename)
+                 or bool(_text(sent, 'garage_name', 200)))
+    result = sent.get('result') if kind == 'NCT' else None
+    if result not in (None, '', 'Pass', 'Fail'):
+        raise ApiError(400, 'invalid', 'result must be Pass or Fail.', 'result')
+    event.title = _text(sent, 'title', 200, required=True)
+    event.event_type = kind
+    event.provider_type = 'ThirdParty' if by_garage else 'Self'
+    event.date = _day(sent, 'date', event.date)
+    event.mileage_at_event = _km(sent)
+    event.garage_name = _text(sent, 'garage_name', 200) if by_garage else None
+    if not by_garage:
+        event.garage_address = event.invoice_number = None
+    event.notes = _text(sent, 'notes', 5000)
+    if not event.line_items:        # itemised on the site: its lines are its cost
+        event.total_cost_override = _number(sent, 'cost', most=1_000_000)
+    event.nct_result = result or None
+    event.nct_next_due = _day(sent, 'next_due', future=True) if result == 'Pass' else None
+    gone = []                       # a test's papers, once it isn't a test or isn't a pass
+    if kind != 'NCT':
+        gone += [event.nct_cert_filename, event.certificate_filename]
+        event.nct_cert_filename = event.certificate_filename = None
+    elif result != 'Pass':
+        gone.append(event.certificate_filename)
+        event.certificate_filename = None
+    event.expiry_date = _day(sent, 'expires', future=True) if kind in RENEWAL_TYPES else None
+    ids = sent.get('schedule') if isinstance(sent.get('schedule'), list) else request.form.getlist('schedule')
+    _set_schedule_items(event, found, [int(i) for i in ids if str(i).isdigit()])
+    event.date_modified = datetime.utcnow()
+    _raise_mileage(found, event.mileage_at_event)
+    _sync_mileage_log(found, event)
+    db.session.commit()
+    for name in gone:
+        if name:
+            _delete_nct_cert(name)
+    return jsonify(event=shapes.event(event), car=shapes.car(found))
+
+
+@api.route('/events/<int:event_id>', methods=['DELETE'])
+def delete_event(event_id):
+    """The event, its reading, and the papers kept with it; anything it took
+    from the shelf goes back (events.routes.delete_event)."""
+    from garagesystem.events.routes import _delete_invoice, _delete_nct_cert, _return_stock
+    event = get_event_or_404(event_id)
+    papers = [event.nct_cert_filename, event.certificate_filename]
+    receipt = event.invoice_filename
+    MileageLog.query.filter_by(source_event_id=event.id).delete()
+    for item in event.line_items:
+        _return_stock(item)
+    tasks_query().filter_by(event_id=event.id).update({'event_id': None})
+    db.session.delete(event)
+    db.session.commit()
+    for name in papers:
+        if name:
+            _delete_nct_cert(name)
+    if receipt:
+        _delete_invoice(receipt)
+    return '', 204
 
 
 @api.route('/events/<int:event_id>/receipt', methods=['PUT', 'POST'])
