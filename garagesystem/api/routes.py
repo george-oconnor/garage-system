@@ -428,6 +428,7 @@ def _keep_receipt(pdf, garage_id, event_id):
 def shop():
     """What can be bought, and what has been. The app shows the list and
     opens each thing's own page on the site (web_link) to buy it."""
+    from garagesystem import checks
     from garagesystem.cars import reports
     place = current_garage()
     selling = payments.open_to(current_user)
@@ -471,8 +472,14 @@ def shop():
                          'says': reports.headline(r) or None, 'status': r.status,
                          # One that failed, or whose answer is no longer held, has nothing to open.
                          'path': f'/cars/{found.id}/reports/{r.id}' if r.status in ('ready', 'pending') else None})
+    # A History Check on any car by its plate, in the garage or not (shop.check).
+    by_plate = None
+    if checks.open_to(current_user):
+        kind = checks.kind()
+        by_plate = {'key': kind.key, 'name': kind.name, 'about': kind.blurb, 'price': checks.price_cents(place) / 100,
+                    'path': '/check'}
     return jsonify(selling=bool(selling or plans), plans=plans, plans_path='/pricing', reports=on_sale, bought=bought,
-                   kept=kept)
+                   kept=kept, by_plate=by_plate)
 
 
 @api.route('/web-link', methods=['POST'])

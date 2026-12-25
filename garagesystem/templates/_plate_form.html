@@ -34,3 +34,15 @@
 </script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 {% endif %}
+<script>
+// The phone app sends someone here with the plate they typed in it, after
+// the # so the address the server is asked for doesn't carry it: fill the box
+// and look the car up, as if they had typed it here.
+(function () {
+    var sent = /^#plate=([A-Za-z0-9-]{3,14})$/.exec(location.hash);
+    if (!sent) return;
+    history.replaceState(null, '', location.pathname + location.search);   // going back doesn't look it up again
+    document.getElementById('plate').value = sent[1].toUpperCase();
+    document.getElementById('plate-form').requestSubmit();
+})();
+</script>

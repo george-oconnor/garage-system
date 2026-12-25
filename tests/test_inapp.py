@@ -156,12 +156,18 @@ def test_the_shop_lists_plans_reports_and_what_was_bought(app, phone, buyer, str
     assert by_key['valuation']['car_id'] == buyer.car_id and by_key['valuation']['have'] is None
     assert 'refresh' not in by_key                                             # not sold on its own
     assert body['bought'] == []
+    # A check on any car by its plate: the page that takes ?registration=.
+    assert body['by_plate'] == {'key': 'history_check', 'name': 'History Check', 'price': 19.99, 'path': '/check',
+                                'about': by_key['history_check']['about']}
+    link = client.post('/api/v1/web-link', headers=key, json={'path': '/check?registration=201D12345'}).json['url']
+    assert link.startswith('http')
 
 
 def test_the_shop_when_nothing_is_for_sale(phone):
     client, key, _ = phone
     body = client.get('/api/v1/shop', headers=key).json
-    assert body == {'selling': False, 'plans': [], 'plans_path': '/pricing', 'reports': [], 'bought': [], 'kept': []}
+    assert body == {'selling': False, 'plans': [], 'plans_path': '/pricing', 'reports': [], 'bought': [], 'kept': [],
+                    'by_plate': None}
 
 
 def test_the_shop_lists_every_report_the_cars_hold(phone, buyer):

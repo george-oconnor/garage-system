@@ -8,13 +8,35 @@ interface described below.
 Where this brief and the code disagree, the code wins: the interface lives in
 `garagesystem/api/` and its tests in `tests/test_api.py`.
 
+## Starting with a plate
+
+Someone with no account can start in the app the way they do on the front
+page: with their car's registration. The site's own plate box does the work
+(the robot check, the look-up, the sign-up form beside the car, the
+confirmation email), so the app only has to hand the plate over. Open
+
+`https://toomanycars.ie/#plate=201D12345`
+
+in the in-app browser, letters and digits only. The page fills its plate box
+from what follows the `#` and sends it, and the person lands on their car
+with the sign-up form beside it. The plate is after the `#` so the address
+the server is asked for doesn't carry it. The same works on `/check`,
+`/valuation` and `/services`, which have the plate box too. When the browser
+closes, show the sign-in screen: the account has to be confirmed from the
+email before it can sign in.
+
+If sign-up or look-ups are closed the front page has no plate box, so
+nothing is done with the plate and the person sees the page as anyone would.
+
+
 ## Decisions already made
 
 - A native app in Swift and SwiftUI, in its own repository, built on a Mac.
 - iPhone only for the first version. EU App Store storefronts only (see Selling).
 - People sign in with the email and password they use on the site. There is
   no sign-up in the app for the first version: "Create an account" opens
-  https://toomanycars.ie/register in the browser.
+  https://toomanycars.ie/register in the browser. Someone new starts with
+  their plate instead (see Starting with a plate).
 - Things are sold in the app through the site's own Stripe checkout, not
   Apple In-App Purchase (see Selling). This fixes the minimum iOS version, so
   read that section before setting the deployment target.
@@ -362,7 +384,8 @@ question, so give the browser a Done button of the app's own.
               "status": "delivered", "report_id": 9, "path": "/cars/7/reports/9"}],
  "kept":    [{"id": 9, "car_id": 7, "key": "valuation", "name": "Valuation", "date": "2026-12-24",
               "mileage": 91000, "says": "€14,500 retail · €12,100 trade", "status": "ready",
-              "path": "/cars/7/reports/9"}]}
+              "path": "/cars/7/reports/9"}],
+ "by_plate": {"key": "history_check", "name": "History Check", "about": "...", "price": 19.99, "path": "/check"}}
 ```
 
 - `needs` is a sentence when something is missing before it can be ordered
@@ -378,6 +401,13 @@ question, so give the browser a Done button of the app's own.
   `kept[].status` is `ready`, `pending` (still being prepared), `failed` or
   `expired` (shown for a day, no longer held); `path` is there for the first
   two. `says` is one line on what it found.
+
+- `by_plate` is the History Check on any car by its plate, the person's own
+  or one they are thinking of buying; null when it isn't sold to them. Take a
+  plate in the app, and if it isn't one of the garage's cars open
+  `path + "?registration=" + plate` (letters and digits only) through
+  `/web-link`: the page looks the car up and takes the order. For a car in
+  the garage, use that car's own entry in `reports`.
 
 `selling` false means the site isn't selling just now: show what was bought
 and nothing to buy. Show prices from this list, never hard-coded ones.

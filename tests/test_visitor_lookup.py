@@ -56,6 +56,7 @@ def _look_up(client, reg, **kw):
 def test_plate_box_only_when_it_can_work(app, anon, provider):
     page = anon.get('/').get_data(as_text=True)
     assert 'action="/lookup"' in page and 'Look up my car' in page and 'name="registration"' in page
+    assert '#plate=' in page                  # the phone app's way in: /#plate=201D12345 fills the box and sends it
     app.config['VISITOR_LOOKUPS_PER_DAY'] = 0
     page = anon.get('/').get_data(as_text=True)
     assert 'action="/lookup"' not in page and 'Create a free account' in page
