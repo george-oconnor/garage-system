@@ -54,8 +54,26 @@ def test_nct_date_comes_from_the_lookup_until_a_test_is_logged(app):
     nct = compute_car_insights(car, TODAY)['nct']
     assert nct['due_date'] == date(2027, 3, 4) and nct['from_lookup'] and not nct['overdue']
 
-    # A 2019 car with no lookup is only "likely overdue"
-    assert compute_car_insights(make_car(None, reg='191-D-3'), TODAY)['nct']['status'] == 'overdue_unknown'
+    # A 2019 car with no lookup: nothing is known, so nothing is claimed
+    assert compute_car_insights(make_car(None, reg='191-D-3'), TODAY)['nct']['status'] == 'unknown'
+    from garagesystem.api import shapes
+    from garagesystem.board.utils import sync_auto_tasks, task_urgency
+    from garagesystem.cars.status import status_tiles
+    from garagesystem.models import Task
+    van = make_car({**RESULT, 'nct_due_date': None, 'vehicle_tax_type': 'Vehicle taxed as GOODS'}, reg='151-D-5')
+    row = next(d for d in shapes.car(van, TODAY)['due'] if d['kind'] == 'nct')
+    assert (row['stage'], row['due_date'], row['title']) == ('later', None, 'Commercial test: none on record')
+    assert 'overdue' not in row['notes']
+    tile = next(t for t in status_tiles(van, compute_car_insights(van, TODAY), car_facts(van), '/log')
+                if t['label'] == 'Commercial test')
+    assert (tile['big'], tile['tone']) == ('Not known', 'none') and 'overdue' not in tile['sub'].lower()
+    # A card put up as overdue before this is calmed, and no new one goes up
+    _db.session.add(Task(garage_id=van.garage_id, car_id=van.id, title='Commercial test: none on record', status='todo',
+                         priority='high', source='nct', source_key=f'nct:{van.id}|unknown'))
+    _db.session.commit()
+    sync_auto_tasks(garage_id=van.garage_id)
+    cards = Task.query.filter(Task.source_key.like('nct:%|unknown')).all()
+    assert [c.car_id for c in cards] == [van.id] and task_urgency(cards[0], TODAY) is None
     # A lookup date in the past is overdue
     late = make_car({**RESULT, 'nct_due_date': '2026-03-04'}, reg='191-D-4')
     assert compute_car_insights(late, TODAY)['nct']['overdue']

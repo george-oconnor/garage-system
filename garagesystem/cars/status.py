@@ -79,8 +79,8 @@ def _test(insights, facts, today, certificate_href=None, result_href=None):
     if nct['status'] == 'retest_required':
         sub = f"Failed {_day(nct['basis_date'])}" + (f' · booked {booked.day} {booked:%b}' if booked else '')
         return _tile(label, 'Retest needed', sub, 'bad', **book)
-    if nct['status'] == 'overdue_unknown' or not nct.get('due_date'):
-        return _tile(label, 'Check it', 'Probably overdue. Log the last test', 'soon', **book)
+    if nct['status'] == 'unknown' or not nct.get('due_date'):
+        return _tile(label, 'Not known', 'Log the last test', 'none', **book)
     due, basis = nct['due_date'], nct.get('basis_date')
     days = (due - today).days
     pct = _pct(days, (due - basis).days if basis else 365)

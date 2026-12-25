@@ -24,7 +24,10 @@ def test_front_page_offers_signup_once_open(app):
 
 
 def test_front_page_and_dashboard_have_their_own_addresses(app, client, db):
-    make_car(registration='201D12345')
+    from datetime import date
+    from garagesystem.models import ServiceEvent
+    car = make_car(registration='201D12345')
+    db.session.add(ServiceEvent(car_id=car.id, title='NCT', event_type='NCT', date=date(2024, 1, 5), nct_result='Fail'))
     db.session.commit()
     # "/" is the public page for everyone; someone logged in is shown the way to their dashboard, not asked to sign up
     front = client.get('/').get_data(as_text=True)

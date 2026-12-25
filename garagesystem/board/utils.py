@@ -91,11 +91,11 @@ def car_due_specs(car, today=None):
                 car_id=car.id, overdue=True,
                 notes=f"Failed the {a_test} on {nct['basis_date'].strftime('%d/%m/%Y')}. Fix the fail items and book the retest.",
             ))
-        elif nct['status'] == 'overdue_unknown':
+        elif nct['status'] == 'unknown':
             specs.append(_spec(
                 f'nct:{car.id}', 'unknown', 'nct', f'{test}: none on record',
-                car_id=car.id, overdue=True,
-                notes=f'No {a_test} is on record and the car is old enough to need one. Add the last one as an event, or book one.',
+                car_id=car.id, due_soon=False,      # nothing known, so nothing chased
+                notes=f"There's no date for its {a_test}. Add the last one as an event.",
             ))
         elif nct.get('due_date'):
             cycle = nct['basis_date'].isoformat() if nct.get('basis_date') else 'first'
@@ -188,6 +188,10 @@ def sync_auto_tasks(today=None, garage_id=None):
         if spec['overdue'] and task.priority != 'high':
             task.priority = 'high'
             changed = True
+        elif spec['key'].endswith('|unknown') and task.priority == 'high':
+            # Raised as overdue when nothing was known; it was never that.
+            task.priority, task.notes = 'normal', spec['notes']
+            changed = True
 
     created = 0
     for spec in specs:
@@ -221,7 +225,7 @@ def sync_auto_tasks(today=None, garage_id=None):
 def task_urgency(task, today=None):
     """'overdue', 'soon' or None, for colouring the card's due line."""
     today = today or _date.today()
-    # Undated reminders raised as overdue (NCT retest, no NCT on record).
+    # Undated reminders raised as overdue (NCT retest).
     if task.is_auto and task.priority == 'high' and task.due_date is None and task.due_mileage is None:
         return 'overdue'
     latest = task.car.latest_mileage if task.car else None
