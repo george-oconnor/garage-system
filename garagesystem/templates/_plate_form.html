@@ -10,26 +10,36 @@
     </label>
     <button type="submit" class="btn btn-primary btn-lg px-4">{{ button or 'Look up my car' }}</button>
     {% if turnstile_site_key %}
-    <div class="cf-turnstile w-100" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only"
-         data-callback="tmcPlateReady" data-theme="dark"></div>
+    <div id="plate-check" class="cf-turnstile w-100" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only"
+         data-callback="tmcPlateReady" data-expired-callback="tmcPlateGone" data-error-callback="tmcPlateGone" data-theme="dark"></div>
     {% endif %}
 </form>
 {% if turnstile_site_key %}
 <script>
 // The robot check runs out of sight. If the button is pressed before it has
-// finished, hold the form and send it the moment the check comes back.
+// finished, hold the form and send it the moment the check comes back. Each
+// answer is good for one lookup and for five minutes, so a page come back to
+// (the browser keeps it as it was left) needs a fresh one.
 (function () {
-    var form = document.getElementById('plate-form'), ready = false, held = false;
-    window.tmcPlateReady = function () { ready = true; if (held) form.submit(); };
+    var form = document.getElementById('plate-form'), button = form.querySelector('button');
+    var answered = 0, used = false, held = false;       // when the check last answered; whether that answer has gone
+    function good() { return answered && !used && Date.now() - answered < 280000; }
+    function again() { answered = 0; used = false; if (window.turnstile) turnstile.reset('#plate-check'); }
+    function release() { held = false; button.disabled = false; }
+    window.tmcPlateReady = function () {
+        answered = Date.now(); used = false;
+        if (held) { held = false; used = true; form.submit(); }
+    };
+    window.tmcPlateGone = function () { answered = 0; };
     form.addEventListener('submit', function (e) {
-        if (ready) return;
-        e.preventDefault();
-        held = true;
-        var button = form.querySelector('button');
         button.disabled = true;
-        // If the check never answers, don't leave the button dead.
-        setTimeout(function () { if (!ready) { held = false; button.disabled = false; } }, 10000);
+        setTimeout(release, 10000);         // if nothing comes of it, don't leave the button dead
+        if (good()) { used = true; return; }
+        e.preventDefault();
+        if (answered) again();
+        held = true;
     });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) { release(); if (!good()) again(); } });
 })();
 </script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>

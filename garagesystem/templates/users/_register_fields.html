@@ -55,6 +55,10 @@
 {% if turnstile_site_key %}
 <div class="cf-turnstile mb-3" data-sitekey="{{ turnstile_site_key }}"></div>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<script>
+// Come back to with the browser's back button, the page still holds the answer it already sent: ask for another.
+window.addEventListener('pageshow', function (e) { if (e.persisted && window.turnstile) turnstile.reset(); });
+</script>
 {% endif %}
 {% if with_car %}<input type="hidden" name="with_car" value="1">{% endif %}
 {{ form.submit(class="btn btn-primary w-100", value=submit_label or form.submit.label.text) }}
