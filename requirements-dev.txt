@@ -1,0 +1,4 @@
+# What the tests need on top of the app. Not installed on the server.
+-r requirements.txt
+pytest>=8.0
+pytest-xdist>=3.5

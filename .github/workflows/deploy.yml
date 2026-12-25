@@ -3,20 +3,58 @@ name: Deploy
 on:
   push:
     branches: [master]
+    # Notes alone change nothing the site runs, so they start no run. The
+    # server picks them up with the next deploy.
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy once the tests pass
+        type: boolean
+        default: true
 
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
+  # One job on purpose: tests and deploy share one machine and one checkout,
+  # and the deploy steps are simply never reached when a test fails.
   deploy:
-    runs-on: ubuntu-latest
+    # The server's Ubuntu release, so the tests run on the Python it runs.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: '3.12'
+
+      # The installed packages are kept between runs and only rebuilt when a
+      # requirements file changes, so most runs install nothing.
+      - name: Restore installed packages
+        id: venv
+        uses: actions/cache@v6
+        with:
+          path: venv
+          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('requirements.txt', 'requirements-dev.txt') }}
+
+      - name: Install packages
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv venv
+          venv/bin/pip install --quiet -r requirements-dev.txt
+
+      - name: Test
+        run: venv/bin/python -m pytest -q -n auto -W ignore -p no:cacheprovider
+
       - name: Configure SSH
+        if: github.event_name == 'push' || inputs.deploy
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
@@ -32,10 +70,11 @@ jobs:
           fi
 
       - name: Deploy
+        if: github.event_name == 'push' || inputs.deploy
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
         # The server's authorized_keys locks this key to deploy.sh, so the
-        # command sent here is ignored there; it's only used if the key isn't
-        # locked down.
-        run: ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$SSH_USER@$SSH_HOST" /home/george/garage-system/garage-system/deploy.sh
+        # command sent here is not run there. deploy.sh only reads the commit
+        # off the end of it: the one these tests passed on.
+        run: ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$SSH_USER@$SSH_HOST" /home/george/garage-system/garage-system/deploy.sh "$GITHUB_SHA"

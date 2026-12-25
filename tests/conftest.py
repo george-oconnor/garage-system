@@ -6,8 +6,9 @@ os.environ['DATABASE_URL'] = 'sqlite://'
 
 import pytest
 from flask.testing import FlaskClient
+from jinja2 import FileSystemBytecodeCache
 
-from garagesystem import create_app, db as _db, limiter, mail
+from garagesystem import bcrypt, create_app, db as _db, limiter, mail
 from garagesystem.models import User
 from garagesystem.tenancy import create_user_with_garage
 
@@ -27,9 +28,15 @@ class FreshContextClient(FlaskClient):
         return response
 
 
+# Every test builds its own app, and each app would compile every template it
+# shows from scratch. Compiled once and kept here for the whole run instead.
+_TEMPLATES = FileSystemBytecodeCache(tempfile.mkdtemp())
+
+
 @pytest.fixture
 def app():
     app = create_app()
+    app.jinja_env.bytecode_cache = _TEMPLATES
     app.test_client_class = FreshContextClient
     app.config.update(
         TESTING=True,
@@ -37,7 +44,9 @@ def app():
         SESSION_COOKIE_SECURE=False,   # the test client talks plain http
         SESSION_FILE_DIR=tempfile.mkdtemp(),
         UPLOAD_DIR=tempfile.mkdtemp(),     # never the real instance/uploads
+        BCRYPT_LOG_ROUNDS=4,               # the weakest allowed: full strength was over half the run
     )
+    bcrypt.init_app(app)               # re-read, so the setting above takes
     limiter.enabled = False            # switched on by the tests that are about limits
     mail.outbox.clear()
     with app.app_context():
