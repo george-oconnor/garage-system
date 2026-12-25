@@ -176,6 +176,44 @@ def build_email(user, garage, items, today, base_url):
     return subject, '\n'.join(lines)
 
 
+def build_html(user, garage, items, today, base_url):
+    """The same reminder laid out: each thing a block with a coloured edge,
+    red if it is overdue and amber if it is coming up, its name a link to
+    the car, and a button to the whiteboard."""
+    from html import escape
+    from garagesystem import mail
+    with current_app.test_request_context(base_url=base_url):
+        board_url = url_for('board.view_board', _external=True)
+        account_url = url_for('users.account', _external=True)
+        off_url = url_for('users.unsubscribe_reminders', token=unsubscribe_token(user), _external=True)
+        car_urls = {i['car'].id: url_for('cars.view_car', car_id=i['car'].id, _external=True) for i in items}
+
+    def block(i, edge, tint, word):
+        car = i['car']
+        when = i['notes'] or _when(i, today)
+        when = when[:1].upper() + when[1:]
+        return (
+            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 12px;"><tr>'
+            f'<td bgcolor="{tint}" style="border-left: 4px solid {edge}; border-radius: 8px; padding: 14px 16px; font-family: {mail.FONT};">'
+            f'<div style="font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: {edge};">{word}</div>'
+            f'<div style="font-size: 17px; line-height: 24px; font-weight: 700; margin-top: 2px;">'
+            f'<a href="{escape(car_urls[car.id], quote=True)}" style="color: {mail.INK}; text-decoration: none;">{escape(i["title"])}</a></div>'
+            f'<div style="font-size: 14px; line-height: 21px; color: {mail.MUTE};">{escape(car.make)} {escape(car.model)} &middot; {escape(car.registration)}</div>'
+            f'<div style="font-size: 15px; line-height: 22px; color: {mail.INK}; margin-top: 6px;">{escape(when)}</div>'
+            '</td></tr></table>')
+
+    inside = [mail.paragraph(f'Hi {escape(user.display_name)},')]
+    inside += [block(i, '#b42318', '#fdf3f2', 'Overdue') for i in items if i['stage'] == 'overdue']
+    inside += [block(i, '#b25e09', '#fdf6ea', 'Coming up') for i in items if i['stage'] == 'soon']
+    inside.append('<div style="height: 8px; line-height: 8px; font-size: 8px;">&nbsp;</div>')
+    inside.append(mail.button('Open your whiteboard', board_url))
+    link = 'color: #56677a; text-decoration: underline;'
+    foot = (f'Each of these is sent once when it is coming up and once if it goes overdue. '
+            f'<a href="{escape(off_url, quote=True)}" style="{link}">Turn reminder emails off</a> or change them on your '
+            f'<a href="{escape(account_url, quote=True)}" style="{link}">account page</a>.')
+    return mail.shell(''.join(inside), foot)
+
+
 # ── Sending ─────────────────────────────────────────────────
 
 def send_reminders(today=None):
@@ -218,7 +256,7 @@ def send_reminders(today=None):
             if not fresh:
                 continue
             subject, body = build_email(user, garage, fresh, today, base_url)
-            if not send_email(user.email, subject, body):
+            if not send_email(user.email, subject, body, html=build_html(user, garage, fresh, today, base_url)):
                 result['failed'] += 1
                 continue   # nothing recorded, so it's tried again tomorrow
             for i in fresh:

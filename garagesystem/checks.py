@@ -133,7 +133,7 @@ def send_link(purchase):
         f'Thanks for buying a {what} for {purchase.registration}.\n\n'
         f'It is paid for and waiting. Create your free {name} account, or log in, to read it:\n{link}\n\n'
         'Keep this email: the link is how you get back to it.\n'
-    ))
+    ), link=(f'Read your {what}', link))
 
 
 def waiting_for(user, session=None):

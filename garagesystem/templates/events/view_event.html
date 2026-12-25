@@ -1,490 +1,210 @@
 {% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{# An event's page, in the car page's style: what it was and what can be done with it in the band,
+   then its details and cost beside the work done, the invoice or the test's paperwork. #}
 {% block content %}
-
-{% set event_type_badges = {
-    'Service': 'primary', 'Repair': 'danger', 'Maintenance': 'warning text-dark',
-    'NCT': 'info text-dark', 'Tax': 'secondary', 'Insurance': 'secondary',
-    'Inspection': 'info text-dark', 'Modification': 'dark', 'Purchase': 'success', 'Other': 'secondary'
-} %}
-{% set item_type_badges = {
-    'Parts': 'primary', 'Labour': 'success',
-    'Consumables': 'warning text-dark', 'Other': 'secondary'
-} %}
-
-<nav aria-label="breadcrumb" class="mb-3">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="{{ url_for('main.home') }}">Home</a></li>
-        <li class="breadcrumb-item"><a href="{{ url_for('cars.view_car', car_id=car.id) }}">{{ car.registration }}</a></li>
-        <li class="breadcrumb-item active">{{ event.title }}</li>
-    </ol>
-</nav>
-
-<!-- Header -->
-<div class="d-flex justify-content-between align-items-start mb-4 flex-wrap gap-2">
-    <div>
-        <h2 class="mb-1">{{ event.title }}</h2>
-        <span class="badge bg-{{ event_type_badges.get(event.event_type, 'secondary') }} fs-6">
-            {{ event.event_type }}
-        </span>
-        {% if event.event_type == 'NCT' and event.nct_result %}
-            <span class="badge fs-6 bg-{{ 'success' if event.nct_result == 'Pass' else 'danger' }}">
-                <i class="bi bi-{{ 'check-circle' if event.nct_result == 'Pass' else 'x-circle' }} me-1"></i>
-                NCT {{ event.nct_result }}
-            </span>
-        {% endif %}
-    </div>
-    <div class="btn-group">
-        <a href="{{ url_for('events.edit_event', event_id=event.id) }}" class="btn btn-outline-primary btn-sm">
-            <i class="bi bi-pencil me-1"></i>Edit
-        </a>
-        <a href="{{ url_for('events.download_pdf', event_id=event.id) }}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-file-pdf me-1"></i>{% if event.event_type == 'NCT' and event.nct_cert_filename %}NCT Cert{% elif event.uses_invoice %}Invoice{% else %}PDF{% endif %}
-        </a>
-        <form method="POST" action="{{ url_for('events.delete_event', event_id=event.id) }}" class="d-inline"
+{% set is_test = event.event_type == 'NCT' %}
+{% set test_name = 'Commercial test' if commercial else 'NCT' %}
+{% set report_name = 'Pass statement' if commercial and event.nct_result == 'Pass' else 'Test report' %}
+{% macro fact(label) %}<div class="cp-row"><p>{{ label }}</p><p>{{ caller() }}</p></div>{% endmacro %}
+<div class="cp ev">
+<section class="cp-band">
+    <a class="cp-back" href="{{ url_for('cars.view_car', car_id=car.id) }}"><i class="bi bi-arrow-left me-1"></i>{{ nice(car.make) }} {{ nice(car.model) }}</a>
+    <h1>{{ event.title }}</h1>
+    <p class="cp-band-sub">
+        <span class="reg-plate">{{ car.registration | format_reg }}</span>
+        <span>{{ event.date.strftime('%-d %B %Y') }}</span>
+        <span class="ev-pill">{{ test_name if is_test else event.event_type }}</span>
+        {% if is_test and event.nct_result %}<span class="ev-pill {{ 'ev-pill-good' if event.nct_result == 'Pass' else 'ev-pill-bad' }}">{{ 'Passed' if event.nct_result == 'Pass' else 'Failed' }}</span>{% endif %}
+    </p>
+    <div class="cp-actions">
+        <a href="{{ url_for('events.edit_event', event_id=event.id) }}" class="cp-btn cp-btn-main">Edit</a>
+        <a href="{{ url_for('events.download_pdf', event_id=event.id) }}" class="cp-btn">{% if is_test and event.nct_cert_filename %}{{ report_name }}{% elif event.uses_invoice %}Invoice{% else %}PDF{% endif %}</a>
+        <form method="POST" action="{{ url_for('events.delete_event', event_id=event.id) }}"
               onsubmit="return confirm('Delete this event and all its line items? This cannot be undone.')">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="btn btn-outline-danger btn-sm">
-                <i class="bi bi-trash me-1"></i>Delete
-            </button>
+            <button type="submit" class="cp-btn cp-btn-danger">Delete</button>
         </form>
     </div>
-</div>
+</section>
 
-<div class="row g-4">
-    <!-- Left: Event details + cost summary -->
-    <div class="col-md-4">
-        <!-- Event details -->
-        <div class="card mb-3">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-info-circle me-2"></i>Event Details</h6></div>
-            <div class="card-body p-0">
-                <table class="table table-sm table-borderless mb-0">
-                    <tbody>
-                        <tr>
-                            <th class="ps-3 text-muted" style="width:40%">Date</th>
-                            <td>{{ event.date.strftime('%d/%m/%Y') }}</td>
-                        </tr>
-                        <tr>
-                            <th class="ps-3 text-muted">Provider</th>
-                            <td>
-                                {% if event.provider_type == 'ThirdParty' %}
-                                    <span class="badge bg-info text-dark"><i class="bi bi-shop me-1"></i>Third-party</span>
-                                {% else %}
-                                    <span class="badge bg-secondary"><i class="bi bi-person-gear me-1"></i>Self</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% if event.mileage_at_event %}
-                        <tr>
-                            <th class="ps-3 text-muted">Mileage</th>
-                            <td>{{ '{:,}'.format(event.mileage_at_event) }} km</td>
-                        </tr>
-                        {% endif %}
-                        {% if event.garage_name %}
-                        <tr>
-                            <th class="ps-3 text-muted">Garage</th>
-                            <td>{{ event.garage_name }}</td>
-                        </tr>
-                        {% endif %}
-                        {% if event.garage_address %}
-                        <tr>
-                            <th class="ps-3 text-muted">Address</th>
-                            <td class="small">{{ event.garage_address }}</td>
-                        </tr>
-                        {% endif %}
-                        {% if event.invoice_number %}
-                        <tr>
-                            <th class="ps-3 text-muted">Invoice</th>
-                            <td><code>{{ event.invoice_number }}</code></td>
-                        </tr>
-                        {% endif %}
-                        {% if event.provider_type == 'ThirdParty' %}
-                        <tr>
-                            <th class="ps-3 text-muted">Invoice PDF</th>
-                            <td>
-                                {% if event.invoice_filename %}
-                                    <a href="{{ url_for('events.view_invoice', event_id=event.id) }}"
-                                       target="_blank" rel="noopener" class="text-decoration-none">
-                                        <i class="bi bi-file-earmark-pdf text-danger me-1"></i>View PDF
-                                    </a>
-                                {% else %}
-                                    <span class="text-muted small">Not uploaded</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% endif %}
-                        {% if event.event_type == 'NCT' %}
-                        <tr>
-                            <th class="ps-3 text-muted">NCT Result</th>
-                            <td>
-                                {% if event.nct_result %}
-                                    <span class="badge bg-{{ 'success' if event.nct_result == 'Pass' else 'danger' }}">
-                                        {{ event.nct_result }}
-                                    </span>
-                                {% else %}
-                                    <span class="text-muted">—</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        <tr>
-                            <th class="ps-3 text-muted">{{ 'Pass statement' if commercial and event.nct_result == 'Pass' else 'Test report' }}</th>
-                            <td>
-                                {% if event.nct_cert_filename %}
-                                    <a href="{{ url_for('events.view_nct_cert', event_id=event.id) }}"
-                                       target="_blank" rel="noopener" class="text-decoration-none">
-                                        <i class="bi bi-file-earmark-pdf text-danger me-1"></i>View PDF
-                                    </a>
-                                {% else %}
-                                    <span class="text-muted small">Not uploaded</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% if event.nct_result == 'Pass' %}
-                        <tr id="certificate"{% if wants_certificate %} class="table-warning"{% endif %}>
-                            <th class="ps-3 text-muted">Certificate</th>
-                            <td>
-                                {% if event.certificate_filename %}
-                                    <a href="{{ url_for('events.view_certificate', event_id=event.id) }}"
-                                       target="_blank" rel="noopener" class="text-decoration-none">
-                                        <i class="bi bi-file-earmark-check text-success me-1"></i>View
-                                    </a>
-                                {% elif wants_certificate %}
-                                    <strong>Not added yet</strong>
-                                {% elif event.certificate_in_report %}
-                                    <span class="text-muted">With the test report</span>
-                                {% endif %}
-                                <details class="mt-1"{% if wants_certificate %} open{% endif %}>
-                                    <summary class="small text-muted">{{ 'Replace' if event.certificate_filename else 'Add the certificate' }}</summary>
-                                    <form method="POST" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 mt-2"
-                                          action="{{ url_for('events.add_certificate', event_id=event.id) }}">
-                                        {{ certificate_form.hidden_tag() }}
-                                        {{ certificate_form.certificate(class="form-control form-control-sm", style="max-width: 22rem",
-                                                                        accept="application/pdf,image/jpeg,image/png,image/webp", required=true) }}
-                                        <button type="submit" class="btn btn-primary btn-sm">Upload</button>
-                                    </form>
-                                </details>
-                            </td>
-                        </tr>
-                        {% endif %}
-                        {% if event.nct_result == 'Pass' %}
-                        <tr>
-                            <th class="ps-3 text-muted">Next NCT Due</th>
-                            <td>
-                                {% if event.nct_next_due %}
-                                    {{ event.nct_next_due.strftime('%d/%m/%Y') }}
-                                {% else %}
-                                    <span class="text-muted small">Estimated automatically</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% endif %}
-                        {% endif %}
-                        {% if event.expiry_date %}
-                        <tr>
-                            <th class="ps-3 text-muted">Valid until</th>
-                            <td>{{ event.expiry_date.strftime('%d/%m/%Y') }}</td>
-                        </tr>
-                        {% endif %}
-                        {% if event.schedule_items %}
-                        <tr>
-                            <th class="ps-3 text-muted">Schedule items</th>
-                            <td class="small">
-                                {% for si in event.schedule_items %}
-                                <a href="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=si.id) }}" class="text-decoration-none">{{ si.name }}</a>{% if not loop.last %}, {% endif %}
-                                {% endfor %}
-                            </td>
-                        </tr>
-                        {% endif %}
-                        {% for t in tasks %}
-                        <tr>
-                            <th class="ps-3 text-muted">Whiteboard</th>
-                            <td class="small"><a href="{{ url_for('board.view_task', task_id=t.id) }}" class="text-decoration-none"><i class="bi bi-easel me-1"></i>{{ t.title }}</a></td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-                {% if event.notes %}
-                <div class="px-3 pb-3">
-                    <p class="text-muted small mb-1 fw-semibold">Notes</p>
-                    <p class="small mb-0">{{ event.notes }}</p>
-                </div>
-                {% endif %}
-            </div>
+<div class="cp-cols">
+<div class="cp-main">
+    {% if event.uses_invoice %}
+    <div class="cp-card">
+        <div class="cp-head cp-pad pb-0">
+            <h2>Invoice</h2>
+            <a href="{{ url_for('events.view_invoice', event_id=event.id) }}" target="_blank" rel="noopener">Open Full Size</a>
         </div>
-
-        <!-- Vehicle -->
-        <div class="card mb-3">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-car-front me-2"></i>Vehicle</h6></div>
-            <div class="card-body">
-                <div class="mb-1"><span class="reg-plate">{{ car.registration | format_reg }}</span></div>
-                <p class="mb-1 fw-semibold">{{ car.make }} {{ car.model }}</p>
-                <p class="text-muted small mb-2">
-                    {% if car.year %}{{ car.year }}{% endif %}
-                    {% if car.fuel_type %} · {{ car.fuel_type }}{% endif %}
-                </p>
-                <a href="{{ url_for('cars.view_car', car_id=car.id) }}" class="btn btn-sm btn-outline-secondary">
-                    <i class="bi bi-arrow-left me-1"></i>Back to Car
-                </a>
-            </div>
+        <iframe class="ev-paper" src="{{ url_for('events.view_invoice', event_id=event.id) }}" title="Invoice"></iframe>
+    </div>
+    {% elif not is_test %}
+    <div class="cp-card">
+        <div class="cp-head cp-pad pb-0">
+            <h2>Work Done And Parts</h2>
+            {% if event.provider_type == 'ThirdParty' and not event.invoice_filename %}<a href="{{ url_for('events.edit_event', event_id=event.id) }}">Upload An Invoice Instead</a>{% endif %}
         </div>
-
-        <!-- Cost Summary -->
-        <div class="card">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-currency-euro me-2"></i>Cost Summary</h6></div>
-            <div class="card-body">
-                {% if event.uses_invoice %}
-                <p class="small text-muted mb-2">
-                    <i class="bi bi-info-circle me-1"></i>Cost captured from uploaded invoice.
-                </p>
-                <div class="d-flex justify-content-between">
-                    <strong>Invoice Total</strong>
-                    <strong class="text-success fs-5">€{{ '%.2f'|format(event.total_cost) }}</strong>
-                </div>
-                {% else %}
-                {% if event.labour_cost > 0 %}
-                <div class="d-flex justify-content-between mb-1">
-                    <span class="text-muted">Labour</span>
-                    <span>€{{ '%.2f'|format(event.labour_cost) }}</span>
-                </div>
-                {% endif %}
-                {% if event.parts_cost > 0 %}
-                <div class="d-flex justify-content-between mb-1">
-                    <span class="text-muted">Parts &amp; Consumables</span>
-                    <span>€{{ '%.2f'|format(event.parts_cost) }}</span>
-                </div>
-                {% endif %}
-                {% if event.shipping_cost > 0 %}
-                <div class="d-flex justify-content-between mb-1">
-                    <span class="text-muted">Shipping</span>
-                    <span>€{{ '%.2f'|format(event.shipping_cost) }}</span>
-                </div>
-                {% endif %}
-                {% set other_cost = event.total_cost - event.labour_cost - event.parts_cost - event.shipping_cost %}
-                {% if other_cost > 0 %}
-                <div class="d-flex justify-content-between mb-1">
-                    <span class="text-muted">Other</span>
-                    <span>€{{ '%.2f'|format(other_cost) }}</span>
-                </div>
-                {% endif %}
-                <hr class="my-2">
-                <div class="d-flex justify-content-between">
-                    <strong>Total</strong>
-                    <strong class="text-success fs-5">€{{ '%.2f'|format(event.total_cost) }}</strong>
-                </div>
-                {% if not event.line_items %}
-                <p class="text-muted small mt-2 mb-0">Add line items to calculate cost.</p>
-                {% endif %}
-                {% endif %}
-            </div>
+        {% if event.line_items %}
+        <div class="table-responsive">
+            <table class="table ev-table">
+                <thead>
+                    <tr><th>Description</th><th>Type</th><th>Part No.</th><th class="text-end">Qty</th><th class="text-end">Unit</th>
+                        <th class="text-end">Shipping</th><th class="text-end">Total</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for item in event.line_items %}
+                    <tr>
+                        <td>{{ item.description }}{% if item.stock_item %}<i class="bi bi-box-seam text-success ms-1" title="Taken from the shelf"></i>{% endif %}</td>
+                        <td><span class="cp-pill cp-pill-{{ {'Parts': 'blue', 'Labour': 'green', 'Consumables': 'amber'}.get(item.item_type, 'blue') }}">{{ item.item_type }}</span></td>
+                        <td class="cp-meta">{{ item.part_number or '—' }}</td>
+                        <td class="text-end">{{ '%g'|format(item.quantity) }}</td>
+                        <td class="text-end">€{{ '%.2f'|format(item.unit_cost) }}</td>
+                        <td class="text-end">{% if item.shipping_cost %}€{{ '%.2f'|format(item.shipping_cost) }}{% else %}<span class="cp-meta">—</span>{% endif %}</td>
+                        <td class="text-end"><strong>€{{ '%.2f'|format(item.total) }}</strong></td>
+                        <td class="text-end">
+                            <form method="POST" action="{{ url_for('events.delete_line_item', event_id=event.id, item_id=item.id) }}"
+                                  onsubmit="return confirm('Remove this item?{% if item.stock_item %} It goes back on the shelf.{% endif %}')">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="ev-x" title="Remove item" aria-label="Remove item"><i class="bi bi-x-lg"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
+        {% else %}
+        <p class="ev-empty cp-pad pt-0">Nothing added yet.</p>
+        {% endif %}
     </div>
 
-    <!-- Right: Line items + add form, OR invoice panel -->
-    <div class="col-md-8">
-        {% if event.uses_invoice %}
-        <!-- Invoice panel (third-party events with uploaded invoice) -->
-        <div class="card mb-3">
-            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <h6 class="mb-0"><i class="bi bi-file-earmark-pdf me-2 text-danger"></i>Provider Invoice</h6>
-                {% if event.garage_name %}
-                <small class="text-muted">{{ event.garage_name }}</small>
-                {% endif %}
-                <div class="d-flex gap-2 flex-wrap">
-                    <a href="{{ url_for('events.view_invoice', event_id=event.id) }}"
-                       target="_blank" rel="noopener" class="btn btn-outline-danger btn-sm">
-                        <i class="bi bi-arrows-fullscreen me-1"></i>Open Full Size
-                    </a>
-                    <a href="{{ url_for('events.download_pdf', event_id=event.id) }}"
-                       class="btn btn-outline-secondary btn-sm">
-                        <i class="bi bi-download me-1"></i>Download
-                    </a>
-                    <a href="{{ url_for('events.edit_event', event_id=event.id) }}"
-                       class="btn btn-outline-primary btn-sm">
-                        <i class="bi bi-pencil me-1"></i>Replace / Remove
-                    </a>
-                </div>
-            </div>
-            <div class="card-body p-0">
-                <iframe src="{{ url_for('events.view_invoice', event_id=event.id) }}"
-                        style="width:100%; height:70vh; border:0;" title="Provider Invoice"></iframe>
-            </div>
-            <div class="card-footer text-end">
-                <span class="badge bg-success fs-6">Total: €{{ '%.2f'|format(event.total_cost) }}</span>
-            </div>
-        </div>
-        {% elif event.event_type != 'NCT' %}
-        {% if event.provider_type == 'ThirdParty' and not event.invoice_filename %}
-        <div class="alert alert-info small mb-3">
-            <i class="bi bi-info-circle me-1"></i>
-            This is a third-party event. You can
-            <a href="{{ url_for('events.edit_event', event_id=event.id) }}">upload an invoice PDF</a>
-            instead of adding line items below.
-        </div>
-        {% endif %}
-        <!-- Line items table -->
-        <div class="card mb-3">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h6 class="mb-0"><i class="bi bi-list-ul me-2"></i>Work Done / Parts Used</h6>
-                <span class="badge bg-secondary">{{ event.line_items|length }}</span>
-            </div>
-            {% if event.line_items %}
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead class="table-dark">
-                        <tr>
-                            <th>Description</th>
-                            <th>Type</th>
-                            <th>Part No.</th>
-                            <th class="text-end">Qty</th>
-                            <th class="text-end">Unit</th>
-                            <th class="text-end">Shipping</th>
-                            <th class="text-end">Total</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for item in event.line_items %}
-                        <tr>
-                            <td>
-                                {{ item.description }}
-                                {% if item.stock_item %}<i class="bi bi-box-seam text-success ms-1" title="Taken from the shelf"></i>{% endif %}
-                            </td>
-                            <td>
-                                <span class="badge bg-{{ item_type_badges.get(item.item_type, 'secondary') }}">
-                                    {{ item.item_type }}
-                                </span>
-                            </td>
-                            <td><small class="text-muted font-monospace">{{ item.part_number or '—' }}</small></td>
-                            <td class="text-end">{{ '%g'|format(item.quantity) }}</td>
-                            <td class="text-end">€{{ '%.2f'|format(item.unit_cost) }}</td>
-                            <td class="text-end">
-                                {% if item.shipping_cost %}€{{ '%.2f'|format(item.shipping_cost) }}{% else %}<span class="text-muted">—</span>{% endif %}
-                            </td>
-                            <td class="text-end"><strong>€{{ '%.2f'|format(item.total) }}</strong></td>
-                            <td>
-                                <form method="POST"
-                                      action="{{ url_for('events.delete_line_item', event_id=event.id, item_id=item.id) }}"
-                                      onsubmit="return confirm('Remove this item?{% if item.stock_item %} It goes back on the shelf.{% endif %}')">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-1 border-0"
-                                            title="Remove item">
-                                        <i class="bi bi-x-lg small"></i>
-                                    </button>
-                                </form>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                    <tfoot class="table-light">
-                        <tr>
-                            <td colspan="6" class="text-end fw-bold">Grand Total</td>
-                            <td class="text-end fw-bold text-success">€{{ '%.2f'|format(event.total_cost) }}</td>
-                            <td></td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
-            {% else %}
-            <div class="card-body text-center py-4 text-muted">
-                <i class="bi bi-inbox fs-2 d-block mb-2 opacity-25"></i>
-                No line items yet. Add parts and labour below.
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Add A Line</h2></div>
+        <form method="POST" action="{{ url_for('events.add_line_item', event_id=event.id) }}">
+            {{ form.hidden_tag() }}
+            {% if form.stock_item_id.choices|length > 1 %}
+            <div class="mb-3">
+                {{ form.stock_item_id.label(class="form-label") }}
+                {{ form.stock_item_id(class="form-select") }}
             </div>
             {% endif %}
-        </div>
-
-        <!-- Add Line Item Form -->
-        <div class="card">
-            <div class="card-header">
-                <h6 class="mb-0"><i class="bi bi-plus-circle me-2"></i>Add Line Item</h6>
-            </div>
-            <div class="card-body">
-                <form method="POST" action="{{ url_for('events.add_line_item', event_id=event.id) }}">
-                    {{ form.hidden_tag() }}
-                    {% if form.stock_item_id.choices|length > 1 %}
-                    <div class="row g-2 mb-2">
-                        <div class="col-12 col-md-7">
-                            {{ form.stock_item_id.label(class="form-label form-label-sm mb-1") }}
-                            {{ form.stock_item_id(class="form-select form-select-sm") }}
-                        </div>
-                        <div class="col-12 col-md-5 form-text align-self-end">Fills in the details and takes the quantity off the shelf.</div>
-                    </div>
-                    {% endif %}
-                    <div class="row g-2 align-items-end mb-2">
-                        <div class="col-12 col-md-5">
-                            {{ form.description.label(class="form-label form-label-sm mb-1") }}
-                            {{ form.description(class="form-control form-control-sm" + (" is-invalid" if form.description.errors else ""),
-                               placeholder="e.g. Castrol Edge 5W-30 1L") }}
-                            {% for error in form.description.errors %}
-                                <div class="invalid-feedback">{{ error }}</div>
-                            {% endfor %}
-                        </div>
-                        <div class="col-6 col-md-3">
-                            {{ form.item_type.label(class="form-label form-label-sm mb-1") }}
-                            {{ form.item_type(class="form-select form-select-sm") }}
-                        </div>
-                        <div class="col-6 col-md-2">
-                            {{ form.part_number.label(class="form-label form-label-sm mb-1") }}
-                            {{ form.part_number(class="form-control form-control-sm", placeholder="Optional") }}
-                        </div>
-                        <div class="col-6 col-md-2">
-                            {{ form.quantity.label(class="form-label form-label-sm mb-1") }}
-                            {{ form.quantity(class="form-control form-control-sm" + (" is-invalid" if form.quantity.errors else ""),
-                               step="0.01", min="0.001", value="1") }}
-                        </div>
-                    </div>
-                    <div class="row g-2 align-items-end">
-                        <div class="col-6 col-md-4">
-                            {{ form.unit_cost.label(class="form-label form-label-sm mb-1") }}
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text">€</span>
-                                {{ form.unit_cost(class="form-control form-control-sm" + (" is-invalid" if form.unit_cost.errors else ""),
-                                   step="0.01", min="0", value="0.00") }}
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-4">
-                            {{ form.shipping_cost.label(class="form-label form-label-sm mb-1") }}
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text">€</span>
-                                {{ form.shipping_cost(class="form-control form-control-sm" + (" is-invalid" if form.shipping_cost.errors else ""),
-                                   step="0.01", min="0", value="0.00", placeholder="Optional") }}
-                            </div>
-                        </div>
-                        <div class="col-12 col-md-4">
-                            <label class="form-label form-label-sm mb-1 d-none d-md-block">&nbsp;</label>
-                            {{ form.submit(class="btn btn-primary btn-sm w-100") }}
-                        </div>
-                    </div>
-                </form>
-            </div>
-        </div>
-        {% endif %}
-
-        {% if event.event_type == 'NCT' %}
-        <!-- NCT certificate (shown instead of Work Done / Parts Used) -->
-        <div class="card{{ '' if event.uses_invoice else ' mb-3' }}">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h6 class="mb-0"><i class="bi bi-clipboard-check me-2"></i>NCT Certificate</h6>
-                {% if event.nct_cert_filename %}
-                <a href="{{ url_for('events.view_nct_cert', event_id=event.id) }}"
-                   target="_blank" rel="noopener" class="btn btn-outline-danger btn-sm">
-                    <i class="bi bi-arrows-fullscreen me-1"></i>Open Full Size
-                </a>
-                {% endif %}
-            </div>
-            <div class="card-body p-0">
-                {% if event.nct_cert_filename %}
-                <iframe src="{{ url_for('events.view_nct_cert', event_id=event.id) }}"
-                        style="width:100%; height:70vh; border:0;" title="NCT Certificate"></iframe>
-                {% else %}
-                <div class="text-center py-4 text-muted">
-                    <i class="bi bi-file-earmark-pdf fs-2 d-block mb-2 opacity-25"></i>
-                    No certificate uploaded yet.
-                    <a href="{{ url_for('events.edit_event', event_id=event.id) }}">Upload one</a>.
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-md-6">
+                    {{ form.description.label(class="form-label") }}
+                    {{ form.description(class="form-control" + (" is-invalid" if form.description.errors else ""), placeholder="e.g. Castrol Edge 5W-30 1L") }}
+                    {% for error in form.description.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
                 </div>
-                {% endif %}
+                <div class="col-6 col-md-3">
+                    {{ form.item_type.label(class="form-label") }}
+                    {{ form.item_type(class="form-select") }}
+                </div>
+                <div class="col-6 col-md-3">
+                    {{ form.part_number.label(class="form-label") }}
+                    {{ form.part_number(class="form-control", placeholder="Optional") }}
+                </div>
+                <div class="col-4 col-md-3">
+                    {{ form.quantity.label(class="form-label") }}
+                    {{ form.quantity(class="form-control" + (" is-invalid" if form.quantity.errors else ""), step="0.01", min="0.001", value="1") }}
+                </div>
+                <div class="col-4 col-md-3">
+                    {{ form.unit_cost.label(class="form-label") }}
+                    <div class="input-group">
+                        <span class="input-group-text">€</span>
+                        {{ form.unit_cost(class="form-control" + (" is-invalid" if form.unit_cost.errors else ""), step="0.01", min="0", value="0.00") }}
+                    </div>
+                </div>
+                <div class="col-4 col-md-3">
+                    {{ form.shipping_cost.label(class="form-label") }}
+                    <div class="input-group">
+                        <span class="input-group-text">€</span>
+                        {{ form.shipping_cost(class="form-control" + (" is-invalid" if form.shipping_cost.errors else ""), step="0.01", min="0", value="0.00") }}
+                    </div>
+                </div>
+                <div class="col-12 col-md-3">{{ form.submit(class="cp-do w-100") }}</div>
             </div>
+        </form>
+    </div>
+    {% endif %}
+
+    {% if is_test %}
+    <div class="cp-card">
+        <div class="cp-head cp-pad pb-0">
+            <h2>{{ report_name }}</h2>
+            {% if event.nct_cert_filename %}<a href="{{ url_for('events.view_nct_cert', event_id=event.id) }}" target="_blank" rel="noopener">Open Full Size</a>{% endif %}
         </div>
+        {% if event.nct_cert_filename %}
+        <iframe class="ev-paper" src="{{ url_for('events.view_nct_cert', event_id=event.id) }}" title="{{ report_name }}"></iframe>
+        {% else %}
+        <p class="ev-empty cp-pad pt-0">Not uploaded. <a href="{{ url_for('events.edit_event', event_id=event.id) }}">Add it</a></p>
         {% endif %}
     </div>
+    {% endif %}
+</div>
+
+<div class="cp-side">
+    <div class="cp-card cp-pad ev-facts">
+        <div class="cp-head"><h2>Details</h2></div>
+        {% call fact('Date') %}{{ event.date.strftime('%d/%m/%Y') }}{% endcall %}
+        {% call fact('Done by') %}{{ (event.garage_name or 'A garage') if event.provider_type == 'ThirdParty' else 'Yourself' }}{% endcall %}
+        {% if event.garage_address %}{% call fact('Address') %}{{ event.garage_address }}{% endcall %}{% endif %}
+        {% if event.mileage_at_event %}{% call fact('Mileage') %}{{ '{:,}'.format(event.mileage_at_event) }} km{% endcall %}{% endif %}
+        {% if event.invoice_number %}{% call fact('Invoice number') %}{{ event.invoice_number }}{% endcall %}{% endif %}
+        {% if event.provider_type == 'ThirdParty' and not is_test %}
+        {% call fact('Invoice') %}{% if event.invoice_filename %}<a href="{{ url_for('events.view_invoice', event_id=event.id) }}" target="_blank" rel="noopener">View PDF</a>{% else %}<a href="{{ url_for('events.edit_event', event_id=event.id) }}">Add it</a>{% endif %}{% endcall %}
+        {% endif %}
+        {% if is_test %}
+        {% call fact('Result') %}{% if event.nct_result %}<span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% else %}—{% endif %}{% endcall %}
+        <div class="cp-row"><p>{{ report_name }}</p><p>{% if event.nct_cert_filename %}<a href="{{ url_for('events.view_nct_cert', event_id=event.id) }}" target="_blank" rel="noopener">View PDF</a>{% else %}<a href="{{ url_for('events.edit_event', event_id=event.id) }}">Add it</a>{% endif %}</p></div>
+        {% if event.nct_result == 'Pass' %}
+        <div class="cp-row{{ ' ev-wanted' if wants_certificate }}" id="certificate">
+            <p>Certificate</p>
+            <div>
+                {% if event.certificate_filename %}
+                <a href="{{ url_for('events.view_certificate', event_id=event.id) }}" target="_blank" rel="noopener">View</a>
+                {% elif wants_certificate %}
+                <strong>Not added yet</strong>
+                {% elif event.certificate_in_report %}
+                <span>With the test report</span>
+                {% endif %}
+                <details{% if wants_certificate %} open{% endif %}>
+                    <summary>{{ 'Replace' if event.certificate_filename else 'Add the certificate' }}</summary>
+                    <form method="POST" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 mt-2"
+                          action="{{ url_for('events.add_certificate', event_id=event.id) }}">
+                        {{ certificate_form.hidden_tag() }}
+                        {{ certificate_form.certificate(id="certificate-file", class="form-control form-control-sm", accept="application/pdf,image/jpeg,image/png,image/webp", required=true) }}
+                        <button type="submit" class="cp-do cp-do-sm">Upload</button>
+                    </form>
+                </details>
+            </div>
+        </div>
+        {% call fact('Next test due') %}{% if event.nct_next_due %}{{ event.nct_next_due.strftime('%d/%m/%Y') }}{% else %}Worked out for you{% endif %}{% endcall %}
+        {% endif %}
+        {% endif %}
+        {% if event.expiry_date %}{% call fact('Valid until') %}{{ event.expiry_date.strftime('%d/%m/%Y') }}{% endcall %}{% endif %}
+        {% if event.schedule_items %}
+        <div class="cp-row"><p>Schedule</p><p>{% for si in event.schedule_items %}<a href="{{ url_for('upkeep.edit_schedule', car_id=car.id, item_id=si.id) }}">{{ si.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p></div>
+        {% endif %}
+        {% for t in tasks %}
+        <div class="cp-row"><p>Whiteboard</p><p><a href="{{ url_for('board.view_task', task_id=t.id) }}">{{ t.title }}</a></p></div>
+        {% endfor %}
+        {% if event.notes %}<p class="ev-notes">{{ event.notes }}</p>{% endif %}
+    </div>
+
+    {% if event.total_cost or not is_test %}
+    <div class="cp-card cp-pad ev-facts">
+        <div class="cp-head"><h2>Cost</h2></div>
+        {% if not event.uses_invoice %}
+        {% if event.labour_cost > 0 %}{% call fact('Labour') %}€{{ '%.2f'|format(event.labour_cost) }}{% endcall %}{% endif %}
+        {% if event.parts_cost > 0 %}{% call fact('Parts and consumables') %}€{{ '%.2f'|format(event.parts_cost) }}{% endcall %}{% endif %}
+        {% if event.shipping_cost > 0 %}{% call fact('Shipping') %}€{{ '%.2f'|format(event.shipping_cost) }}{% endcall %}{% endif %}
+        {% set other_cost = event.total_cost - event.labour_cost - event.parts_cost - event.shipping_cost %}
+        {% if other_cost > 0 and other_cost < event.total_cost %}{% call fact('Other') %}€{{ '%.2f'|format(other_cost) }}{% endcall %}{% endif %}
+        {% endif %}
+        <div class="ev-total"><strong>{{ 'Invoice total' if event.uses_invoice else 'Total' }}</strong><strong>€{{ '%.2f'|format(event.total_cost) }}</strong></div>
+    </div>
+    {% endif %}
+</div>
+</div>
 </div>
 
 {% if stock_data %}

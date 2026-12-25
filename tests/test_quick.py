@@ -31,7 +31,7 @@ def _paths(api):
 
 def test_the_vin_page_is_public_and_sells_to_a_visitor_with_no_account(app, stripe, api, monkeypatch):
     sent = []
-    monkeypatch.setattr('garagesystem.mail.send_email', lambda to, subject, body: sent.append((to, subject, body)) or True)
+    monkeypatch.setattr('garagesystem.mail.send_email', lambda to, subject, body, **more: sent.append((to, subject, body)) or True)
     anon = app.test_client()
     page = anon.get('/vin').get_data(as_text=True)
     assert 'VIN decoder' in page and '€1.99' in page and 'Decode this VIN' in page and 'What is a VIN?' in page
@@ -227,7 +227,7 @@ def test_the_public_valuation_page_offers_the_way_without_a_registration(app, st
 
 def test_a_model_is_valued_by_a_visitor_with_no_account(app, stripe, api, monkeypatch):
     sent = []
-    monkeypatch.setattr('garagesystem.mail.send_email', lambda to, subject, body: sent.append((to, subject, body)) or True)
+    monkeypatch.setattr('garagesystem.mail.send_email', lambda to, subject, body, **more: sent.append((to, subject, body)) or True)
     anon = app.test_client()
     api['answers'] = [Answer(FOUND), Answer(FOUND)]
     assert 'Pay €2.99' in anon.get('/valuation/by-model?q=volkswagen+golf&year=2018').get_data(as_text=True)
