@@ -298,3 +298,171 @@ def test_picture_of_the_same_age_is_preferred(monkeypatch):
     monkeypatch.setattr('requests.get', _Commons(titles[:2]).get)
     assert fetch_car_image('LAND ROVER', 'RANGE ROVER', 2007).endswith('Range_Rover_Evoque_2016.jpg')
     assert fetch_car_image('LAND ROVER', 'RANGE ROVER', 2007, same_age=True) is None
+
+
+# ── The same, from the phone app's own screens (garagesystem/api) ───
+
+SIGN_UP = {'first_name': 'Mary', 'last_name': "O'Brien", 'email': 'Mary@Example.com', 'password': 'correct horse',
+           'accept_terms': True}
+
+
+@pytest.fixture
+def robot(app, monkeypatch):
+    """The robot check switched on, with Cloudflare answering yes to 'human'
+    only. Returns the answers it was asked about."""
+    app.config.update(TURNSTILE_SITE_KEY='site-key', TURNSTILE_SECRET_KEY='secret')
+    asked = []
+
+    class Answer:
+        def __init__(self, ok):
+            self.ok = ok
+
+        def json(self):
+            return {'success': self.ok}
+
+    def fake(url, data=None, timeout=None):
+        asked.append(data['response'])
+        return Answer(data['response'] == 'human')
+
+    monkeypatch.setattr('garagesystem.users.utils.requests.post', fake)
+    return asked
+
+
+def test_the_app_is_told_what_its_welcome_can_offer(app, anon, provider):
+    r = anon.get('/api/v1/start')                          # no key: there is nobody to have one yet
+    assert r.status_code == 200 and r.json == {'sign_up': True, 'lookup': True, 'robot_check': None}
+    assert anon.get('/api/v1/robot-check').status_code == 404
+    app.config['VISITOR_LOOKUPS_PER_DAY'] = 0
+    assert anon.get('/api/v1/start').json == {'sign_up': True, 'lookup': False, 'robot_check': None}
+    app.config['REGISTRATION_OPEN'] = False
+    assert anon.get('/api/v1/start').json == {'sign_up': False, 'lookup': False, 'robot_check': None}
+    assert anon.post('/api/v1/lookup', json={'registration': '201D12345'}).json['error']['code'] == 'closed'
+    assert anon.post('/api/v1/register', json=SIGN_UP).json['error']['code'] == 'closed'
+    assert provider == [] and User.query.filter_by(email='mary@example.com').count() == 0
+
+
+def test_the_app_looks_a_car_up_and_signing_up_keeps_it(app, anon, provider):
+    r = anon.post('/api/v1/lookup', json={'registration': '201-d-12345'})
+    assert r.status_code == 200 and provider == ['201D12345']
+    car = r.json['car']
+    assert car['found'] and car['registration'] == '201D12345' and car['name'] == '2020 Skoda Octavia'
+    assert car['year'] == 2020 and car['county'] == 'Dublin' and car['picture'] == 'https://example.org/octavia.jpg'
+    assert {f['label']: f['value'] for f in car['facts']} == {
+        'Version': '1.6 TDI Ambition', 'Body': 'Hatchback', 'Colour': 'Grey', 'Engine': '1.6 litre diesel',
+        'Gearbox': 'Manual', 'First registered': 'January 2020 in Dublin', 'NCT due': 'March 2031'}
+    for never in ('TMBAG7NE0L0000001', 'CXX123456', '115', '109', 'mported'):       # as on the page
+        assert never not in r.get_data(as_text=True), never
+    lookup = VehicleLookup.query.one()
+    assert lookup.user_id is None and lookup.visitor_key and lookup.charged
+
+    anon.post('/api/v1/lookup', json={'registration': '201D12345'})
+    assert provider == ['201D12345']                        # the second look is from the record
+
+    r = anon.post('/api/v1/register', json=dict(SIGN_UP, registration='201D12345'))
+    assert r.status_code == 201 and r.json == {'email': 'mary@example.com'}
+    mary = User.query.filter_by(email='mary@example.com').one()
+    assert not mary.is_verified and mary.terms_accepted_at and mary.first_name == 'Mary'
+    assert bcrypt.check_password_hash(mary.password, 'correct horse')
+    assert '/verify/' in mail.outbox[-1]['body']
+    car = Car.query.filter_by(garage_id=mary.garage.id).one()
+    assert car.registration == '201D12345' and car.make and car.model
+    assert VehicleLookup.query.one().user_id == mary.id     # the lookup is theirs now
+    # Nothing is signed in: the account is confirmed from the email first.
+    r = anon.post('/api/v1/login', json={'email': 'mary@example.com', 'password': 'correct horse'})
+    assert r.status_code == 403 and r.json['error']['code'] == 'unconfirmed'
+
+
+def test_the_app_is_told_plainly_when_there_is_no_car_to_show(app, anon, provider):
+    r = anon.post('/api/v1/lookup', json={'registration': '00-D-1'})
+    assert r.status_code == 200 and r.json['car']['found'] is False and r.json['car']['facts'] == []
+    r = anon.post('/api/v1/lookup', json={'registration': '!!'})
+    assert r.status_code == 400 and r.json['error']['field'] == 'registration'
+    assert anon.post('/api/v1/lookup', json={}).status_code == 400
+    # An account all the same, with nothing in its garage.
+    r = anon.post('/api/v1/register', json=dict(SIGN_UP, registration='00D1'))
+    assert r.status_code == 201
+    assert Car.query.count() == 0 and User.query.filter_by(email='mary@example.com').count() == 1
+    # A plate nobody looked up isn't added either.
+    r = anon.post('/api/v1/register', json=dict(SIGN_UP, email='pat@example.com', registration='191D999'))
+    assert r.status_code == 201 and Car.query.count() == 0 and provider == ['00D1']
+
+
+def test_the_apps_sign_up_keeps_the_pages_rules(app, anon, provider):
+    for change, field in (({'password': 'short'}, 'password'), ({'email': 'not an address'}, 'email'),
+                          ({'first_name': ''}, 'first_name'), ({'last_name': '<b>x</b>'}, 'last_name'),
+                          ({'accept_terms': False}, 'accept_terms')):
+        r = anon.post('/api/v1/register', json=dict(SIGN_UP, **change))
+        assert r.status_code == 400 and r.json['error']['field'] == field, change
+    assert User.query.filter_by(email='mary@example.com').count() == 0 and mail.outbox == []
+    people = User.query.count()
+
+    assert anon.post('/api/v1/register', json=SIGN_UP).status_code == 201
+    User.query.filter_by(email='mary@example.com').one().email_verified_at = datetime.utcnow()
+    _db.session.commit()
+    first = len(mail.outbox)
+    # An address that has an account gets the same answer, and an email instead of a second account.
+    r = anon.post('/api/v1/register', json=dict(SIGN_UP, password='another password'))
+    assert r.status_code == 201 and r.json == {'email': 'mary@example.com'}
+    assert User.query.count() == people + 1 and len(mail.outbox) == first + 1
+    assert bcrypt.check_password_hash(User.query.filter_by(email='mary@example.com').one().password, 'correct horse')
+
+
+def test_the_app_passes_the_same_robot_check(app, anon, provider, robot):
+    start = anon.get('/api/v1/start').json
+    assert start['robot_check'].endswith('/api/v1/robot-check')
+    page = anon.get('/api/v1/robot-check')
+    assert page.status_code == 200 and '"site-key"' in page.get_data(as_text=True)
+    assert 'messageHandlers.robot' in page.get_data(as_text=True)
+
+    for sent in ({}, {'robot': 'a script'}, {'robot': 7}):
+        r = anon.post('/api/v1/lookup', json=dict(sent, registration='201D12345'))
+        assert r.status_code == 403 and r.json['error']['code'] == 'robot', sent
+        r = anon.post('/api/v1/register', json=dict(SIGN_UP, **sent))
+        assert r.status_code == 403 and r.json['error']['code'] == 'robot', sent
+    assert provider == [] and User.query.filter_by(email='mary@example.com').count() == 0
+
+    r = anon.post('/api/v1/lookup', json={'registration': '201D12345', 'robot': 'human'})
+    assert r.status_code == 200 and r.json['car']['found'] and provider == ['201D12345']
+    assert anon.post('/api/v1/register', json=dict(SIGN_UP, robot='human')).status_code == 201
+    assert robot[-2:] == ['human', 'human']
+
+
+def test_the_pages_robot_check_still_reads_its_form(app, anon, provider, robot):
+    _look_up(anon, '201D12345')
+    assert provider == []                                   # no answer on the form: no look-up
+    r = anon.post('/lookup', data={'registration': '201D12345', 'cf-turnstile-response': 'human'}, follow_redirects=True)
+    assert r.status_code == 200 and provider == ['201D12345'] and robot[-1] == 'human'
+
+
+def test_confirming_from_the_apps_link_goes_back_to_the_app(app, anon, provider):
+    assert anon.post('/api/v1/register', json=SIGN_UP).status_code == 201
+    link = re.search(r'https?://\S+/verify/\S+', mail.outbox[-1]['body']).group(0)
+    assert link.endswith('?via=app')
+    path = link[link.index('/verify/'):]
+    page = anon.get(path)                                   # opening it only asks, as ever
+    assert page.status_code == 200 and 'Confirm my email' in page.get_data(as_text=True)
+    assert not User.query.filter_by(email='mary@example.com').one().is_verified
+    done = anon.post(path)
+    assert done.status_code == 200 and 'href="toomanycars://signin"' in done.get_data(as_text=True)
+    assert User.query.filter_by(email='mary@example.com').one().is_verified
+    again = anon.post(path)                                 # a second press says the same
+    assert again.status_code == 200 and 'toomanycars://signin' in again.get_data(as_text=True)
+    r = anon.post('/api/v1/login', json={'email': 'mary@example.com', 'password': 'correct horse'})
+    assert r.status_code == 201 and r.json['key']              # confirmed, so the phone can sign in
+
+
+def test_the_pages_own_confirmation_link_is_as_it_was(app, anon, provider):
+    anon.post('/register', data=FORM)
+    link = re.search(r'https?://\S+/verify/\S+', mail.outbox[-1]['body']).group(0)
+    assert 'via=' not in link
+    done = anon.post(link[link.index('/verify/'):])
+    assert done.status_code == 302 and 'toomanycars' not in done.get_data(as_text=True)
+
+    # Signing in on the phone before confirming sends a link that comes back to it.
+    anon.post('/api/v1/register', json=dict(SIGN_UP, email='pat@example.com'))
+    User.query.filter_by(email='pat@example.com').one().verification_sent_at = None
+    _db.session.commit()
+    r = anon.post('/api/v1/login', json={'email': 'pat@example.com', 'password': 'correct horse'})
+    assert r.status_code == 403 and r.json['error']['code'] == 'unconfirmed'
+    assert mail.outbox[-1]['to'] == 'pat@example.com' and '?via=app' in mail.outbox[-1]['body']
+

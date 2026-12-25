@@ -38,14 +38,16 @@ def send_password_changed_email(user):
     ), link=('Set a new password', url_for('users.reset_request', _external=True)))
 
 
-def send_verification_email(user):
+def send_verification_email(user, from_app=False):
     """Send the link that confirms the account's email address, unless one
     went out in the last few minutes. Sets user.verification_sent_at; the
-    caller commits."""
+    caller commits. from_app marks a link asked for from the phone app, so
+    confirming ends by handing them back to it (users.routes.verify_email)."""
     now = datetime.utcnow()
     if user.verification_sent_at and now - user.verification_sent_at < VERIFICATION_RESEND_AFTER:
         return False
-    link = url_for('users.verify_email', token=user.get_verification_token(), _external=True)
+    link = url_for('users.verify_email', token=user.get_verification_token(), _external=True,
+                   **({'via': 'app'} if from_app else {}))
     sent = send_email(user.email, f'{_app_name()}: confirm your email address', (
         f'Hi {user.display_name},\n\n'
         f'To finish creating your {_app_name()} account, confirm your email address '
@@ -101,13 +103,16 @@ def registration_open():
     return True
 
 
-def turnstile_passed():
-    """Check the Cloudflare Turnstile response posted with the form. True when
-    Turnstile isn't configured (development); False if Cloudflare says no or
-    can't be reached."""
+def turnstile_passed(token=None):
+    """Check the Cloudflare Turnstile response posted with the form, or the
+    one handed in (the phone app sends its own as JSON). True when Turnstile
+    isn't configured (development); False if Cloudflare says no or can't be
+    reached."""
     if not turnstile_enabled():
         return True
-    token = request.form.get('cf-turnstile-response', '')
+    if token is None:
+        token = request.form.get('cf-turnstile-response', '')
+    token = token if isinstance(token, str) else ''
     if not token:
         return False
     try:
