@@ -417,3 +417,12 @@ def test_a_free_picture_of_the_other_length_is_passed_over(app):
     assert words == 'Land Rover Defender 90'
     assert re.search(pattern, 'File:2015 Land Rover Defender 90 XS TD 2.2 Front.jpg', re.I)
     assert not re.search(pattern, 'File:Land Rover Defender 110 Station Wagon 2016 - rear.jpg', re.I)
+
+
+def test_a_car_taxed_as_a_commercial_is_pictured_as_the_car_it_is(app):
+    def kept(*theirs, body='VAN'):
+        return [f['body_type_desc'] for f in photos._same_body([{'body_type_desc': t} for t in theirs], body)]
+    assert kept('SUV') == ['SUV']                                         # a Range Rover the register calls a van
+    assert kept('Convertible', '5 Door Hatchback', 'Sedan') == ['5 Door Hatchback']
+    assert kept('SUV', 'Panel Van') == ['Panel Van']                      # there is a van: only it will do
+    assert kept('Convertible') == [] and kept('SUV', body='ESTATE') == []
