@@ -288,7 +288,8 @@ another phone out.
 
 `GET /cars/<id>` → `{"car": {...}}`: the same, plus `vin`, `notes`, `bought`,
 `paid`, `bought_mileage`, `events` (newest first, up to 100; `events_in_all` is the real count),
-`mileage_log`, `fuel_log`, `fuel`, `spent_on_upkeep`, `schedule`, `documents`.
+`mileage_log`, `fuel_log`, `fuel`, `spent_on_upkeep`, `schedule`, `documents`,
+`found` and `welcome` (below).
 
 ```json
 "events":      [{"id": 31, "car_id": 7, "title": "Front brake pads", "type": "Repair", "date": "2026-11-02",
@@ -307,6 +308,13 @@ another phone out.
 `from` on a reading is `reading`, `event`, `fuel` or `purchase`: only a plain
 `reading` can be deleted on its own. A file's `url` needs the key. File kinds
 are `receipt`, `test_report` and `certificate`; all but some certificates are PDFs.
+
+`found` is everything the register said about the car, in groups to draw as
+they come: `[{"group": "Its History", "facts": [{"label": "Owners", "value": "3"}]}]`.
+Empty when nothing is known. `welcome` is the slides that greet a car just
+added, empty after 14 days, for a car being watched, and when there is too
+little to say; `docs/ios-welcome.md` has what is in them and how to show them.
+Adding a car (`POST /cars`) answers with both.
 
 #### Adding and changing a car
 
@@ -632,9 +640,9 @@ question, so give the browser a Done button of the app's own.
   someone else in the garage, or ordered without a payment). **List reports
   from `kept`**, as the car's page on the site does, and use `bought` for
   payments that have no report to show (a refund, one still being fetched).
-  `kept[].status` is `ready`, `pending` (still being prepared), `failed` or
-  `expired` (shown for a day, no longer held); `path` is there for the first
-  two. `says` is one line on what it found.
+  `kept[].status` is `ready`, `pending` (still being prepared) or `expired`
+  (shown for a day, no longer held); `path` is there for the first two. `says`
+  is one line on what it found. A report that failed is never listed.
 
 - `by_plate` is the History Check on any car by its plate, the person's own
   or one they are thinking of buying; null when it isn't sold to them. Take a

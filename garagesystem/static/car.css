@@ -463,3 +463,53 @@ input.qk-vin { max-width: 26rem; }
     .ev-table td:last-child, .ev-table th:last-child { padding-right: 18px; }
     .ev-paper { height: 60vh; }
 }
+
+/* What the register said, in groups. */
+.cp-found { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 24px 32px; }
+.cp-found h3 { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--cp-sky); font-weight: 700; margin: 0 0 4px; }
+.cp-found dl { margin: 0; }
+.cp-found dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid #edf1f5; font-size: .9375rem; }
+.cp-found dl > div:first-child { border-top: 0; }
+.cp-found dt { font-weight: 400; color: var(--cp-mute); }
+.cp-found dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+
+/* The slides that greet a car just added. */
+.cw .modal-content { background: linear-gradient(150deg, #002041 0%, #06386a 60%, #0c5a94 100%); color: #fff; border: 0; border-radius: 20px; overflow: hidden; }
+.cw-close { position: absolute; top: 18px; right: 18px; z-index: 2; }
+.cw-stage { min-height: 440px; flex: 1 0 auto; display: flex; }
+.cw-slide { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; padding: 48px 32px 16px; }
+.cw-slide[hidden] { display: none; }
+.cw .cw-slide h2 { font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.1; }
+.cw-text { color: #cfe6f5; font-size: 1.0625rem; margin: 0; }
+.cw-photo { width: min(100%, 420px); aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; background: rgba(255, 255, 255, .08); }
+.cw-photo img { width: 100%; height: 100%; object-fit: cover; }
+.cw-numbers { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px 40px; margin: 12px 0; }
+.cw-numbers p { margin: 0; }
+.cw-numbers .cp-num { font-size: clamp(2rem, 6vw, 2.75rem); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.cw-numbers small { font-size: 1rem; color: #a9d6f0; }
+.cw-numbers .cw-row { font-size: 1.625rem; }
+.cw-label { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: #a9d6f0; font-weight: 600; }
+.cw-chips { justify-content: center; }
+.cw-steps { list-style: none; margin: 12px 0 0; padding: 0; text-align: left; }
+.cw-steps li { position: relative; padding: 0 0 22px 32px; }
+.cw-steps li::before { content: ''; position: absolute; left: 0; top: 5px; width: 14px; height: 14px; border-radius: 50%; background: var(--cp-sky); box-shadow: 0 0 0 4px rgba(28, 145, 212, .3); }
+.cw-steps li:not(:last-child)::after { content: ''; position: absolute; left: 6px; top: 24px; bottom: 0; width: 2px; background: rgba(255, 255, 255, .3); }
+.cw-steps li:last-child { padding-bottom: 0; }
+.cw-steps strong { display: block; font-size: 1.0625rem; }
+.cw-steps span { color: #a9d6f0; font-size: .9375rem; }
+.cw-todo { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+.cw-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px 24px; }
+.cw-foot .cp-btn { min-width: 96px; }
+.cw-dots { display: flex; gap: 8px; margin: 0 auto; }
+.cw-dots span { width: 8px; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .35); transition: width .3s, background .3s; }
+.cw-dots span.is-on { width: 24px; background: #fff; }
+@media (max-width: 575.98px) { .cw .modal-content { border-radius: 0; } .cw-slide { padding: 56px 20px 16px; } }
+@media (prefers-reduced-motion: no-preference) {
+    .cw-slide.is-on .cw-in { animation: cwIn .55s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 90ms + 80ms); }
+    .cw-back .cw-slide.is-on .cw-in { --from: -36px; }
+    .cw-slide.is-on .cw-photo { animation-name: cwPhoto; animation-duration: .8s; }
+    .cw-slide.is-on .cw-steps li:not(:last-child)::after { transform-origin: top; animation: cwLine .4s ease-out both; animation-delay: calc(var(--i, 0) * 90ms + 400ms); }
+}
+@keyframes cwIn { from { opacity: 0; transform: translateX(var(--from, 36px)); } to { opacity: 1; transform: none; } }
+@keyframes cwPhoto { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes cwLine { from { transform: scaleY(0); } to { transform: none; } }

@@ -57,6 +57,11 @@ def car_facts(car):
         'drivetrain': text('drivetrain_desc'),
         'tax_basis': text('vehicle_tax_type'),
         'last_sold': _date(result.get('last_sold_date')),
+        'power_kw': _whole(result.get('power_kw')),
+        'engine_cc': _whole(result.get('engine_capacity_cc')),
+        'kerb_kg': _whole(result.get('min_kerbweight_kg')),
+        'gross_kg': _whole(result.get('gross_vehicleweight_kg')),
+        'country': text('country_of_origin'),
     }
     # An electric car's CO2 really is 0; for anything else 0 means "not known".
     if facts['co2_gkm'] == 0 and 'ELECTRIC' != (text('fuel_type_desc') or '').upper():

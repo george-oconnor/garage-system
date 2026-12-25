@@ -6,6 +6,7 @@ from flask import url_for
 
 from garagesystem import tiers
 from garagesystem.board.utils import car_due_specs
+from garagesystem.cars import welcome
 from garagesystem.cars.utils import compute_fuel_stats
 
 # How much of a car's history one answer carries.
@@ -182,5 +183,9 @@ def car_in_full(c, today=None):
         'spent_on_upkeep': c.total_service_spend,
         'schedule': [schedule_line(i) for i in c.schedule_items],
         'documents': documents,
+        # What the register said about it, and the slides that greet a car just added.
+        'found': [{'group': group, 'facts': [{'label': label, 'value': value} for label, value in rows]}
+                  for group, rows in welcome.found(c)],
+        'welcome': welcome.slides(c, today) if welcome.is_new(c) and not c.watching else [],
     })
     return whole

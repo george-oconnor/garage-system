@@ -190,9 +190,9 @@ def test_the_shop_lists_every_report_the_cars_hold(phone, buyer):
     assert body['bought'] == []                                                # nothing was paid for here
     kept = body['kept']
     assert [(k['key'], k['status']) for k in kept] == [('valuation', 'pending'), ('history_check', 'ready'),
-                                                        ('build_sheet', 'expired'), ('schedule', 'failed')]
+                                                        ('build_sheet', 'expired')]     # not the one that failed
     check = kept[1]
     assert check['name'] == 'History Check' and check['car_id'] == buyer.car_id and check['date'] == '2026-11-02'
     assert check['mileage'] == 80000 and check['says'] == 'no finance owed · never written off'
     assert check['path'] == f"/cars/{buyer.car_id}/reports/{check['id']}" and kept[0]['path']
-    assert kept[2]['path'] is None and kept[3]['path'] is None                 # nothing in them to open
+    assert kept[2]['path'] is None                                             # nothing in it to open

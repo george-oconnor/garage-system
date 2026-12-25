@@ -1,0 +1,52 @@
+{# The greeting for a car just added: a few slides of what the register told
+   us (cars.welcome.slides). It opens by itself once in each browser, and
+   from "See it as slides" on the What We Found card at any time. #}
+<div class="modal fade cw" id="welcomeModal" tabindex="-1" aria-labelledby="cw-title-0" aria-hidden="true" data-car="{{ car.id }}" data-greet="{{ 'yes' if greet else 'no' }}">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-fullscreen-sm-down">
+        <div class="modal-content cp">
+            <button type="button" class="btn-close btn-close-white cw-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            <div class="cw-stage" aria-live="polite">
+            {% for s in slides %}
+            <section class="cw-slide cw-{{ s.key }}{{ ' is-on' if loop.first }}"{% if not loop.first %} hidden{% endif %}>
+                {% if s.key == 'hello' %}
+                {% if display_img %}<div class="cw-photo cw-in"><img src="{{ display_img }}" alt=""{% if car.stock_until %} class="cp-stock"{% endif %}></div>{% endif %}
+                <span class="reg-plate cw-in">{{ car.registration | format_reg }}</span>
+                {% endif %}
+                <h2 class="cw-in" id="cw-title-{{ loop.index0 }}">{{ s.title }}</h2>
+                {% if s.text %}<p class="cw-text cw-in">{{ s.text }}</p>{% endif %}
+                {% if s.numbers %}
+                <div class="cw-numbers">
+                    {% for n in s.numbers %}<div class="cw-in"><p class="cp-num"><span data-count="{{ n.value }}">{{ '{:,}'.format(n.value) }}</span> <small>{{ n.unit }}</small></p><p class="cw-label">{{ n.label }}</p></div>{% endfor %}
+                </div>
+                {% endif %}
+                {% if s.chips %}<div class="cp-chips cw-chips">{% for c in s.chips %}<span class="cp-chip cw-in">{{ c }}</span>{% endfor %}</div>{% endif %}
+                {% if s.steps %}
+                <ol class="cw-steps">
+                    {% for step in s.steps %}<li class="cw-in"><strong>{{ step.what }}</strong><span>{{ step.when }}</span></li>{% endfor %}
+                </ol>
+                {% endif %}
+                {% if s.rows %}
+                <div class="cw-numbers">
+                    {% for r in s.rows %}<div class="cw-in"><p class="cp-num cw-row">{{ r.value }}</p><p class="cw-label">{{ r.label }}</p></div>{% endfor %}
+                </div>
+                {% endif %}
+                {% if s.todo %}
+                <div class="cw-todo">
+                    {% for t in s.todo %}
+                    {% if t.key == 'mileage' %}<button type="button" class="cp-btn cw-in" data-cw-mileage><i class="bi bi-plus-lg me-1"></i>{{ t.what }}</button>
+                    {% else %}<a class="cp-btn cw-in" href="{{ url_for('events.add_event', car_id=car.id, type=todo_types[t.key]) }}"><i class="bi bi-plus-lg me-1"></i>{{ t.what }}</a>{% endif %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </section>
+            {% endfor %}
+            </div>
+            <div class="cw-foot">
+                <button type="button" class="cp-btn" data-cw="back" hidden>Back</button>
+                <div class="cw-dots" aria-hidden="true">{% for s in slides %}<span{% if loop.first %} class="is-on"{% endif %}></span>{% endfor %}</div>
+                <button type="button" class="cp-btn cp-btn-main" data-cw="next">Next</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='welcome.js', v=static_version('welcome.js')) }}" defer></script>

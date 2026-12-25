@@ -10,7 +10,7 @@
 {% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.picture %}
 {% set sched_attention = schedule | selectattr('1.status', 'in', ['overdue', 'due_soon']) | list | length %}
 {% set ready_reports = car.reports | selectattr('status', 'equalto', 'ready') | list %}
-{% set show_reports = report_kinds or car.reports %}
+{% set show_reports = report_kinds or my_reports or reports_pending %}
 {# What can be bought for this car, for the cards that stand empty until it is. #}
 {% set check_kind = report_kinds | selectattr('key', 'equalto', 'history_check') | first %}
 {% set value_kind = report_kinds | selectattr('key', 'equalto', 'valuation') | first %}
@@ -147,6 +147,17 @@
 
 {# ====================== Now ====================== #}
 <div class="tab-pane fade{{ ' show active' if first_tab == 'now' }}" id="now" role="tabpanel" aria-labelledby="now-tab" tabindex="0">
+{# Just added: what the register told us comes before the upkeep there isn't any of yet. Later it is on the Specification tab. #}
+{% if just_added and found and not watching %}
+<div class="cp-card cp-pad mb-4">
+    <div class="cp-head"><h2>What We Found</h2>{% if slides %}<button type="button" class="cp-quiet" data-cw-open>See it as slides</button>{% endif %}</div>
+    <div class="cp-found">
+        {% for group, rows in found %}
+        <div><h3>{{ group }}</h3><dl>{% for label, value in rows %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl></div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
 <div class="cp-cols">
     <div class="cp-main">
 
@@ -471,7 +482,9 @@
             {{ fact('Last sold', day(facts.last_sold) if facts.last_sold) }}
             {{ fact('Body', ((facts.body_type | title) ~ (', ' ~ facts.doors ~ ' doors' if facts.doors else '') ~ (', ' ~ facts.seats ~ ' seats' if facts.seats else '')) if facts.body_type) }}
             {{ fact('Colour', (facts.colour ~ (' (you have ' ~ (car.color or 'none') ~ ')' if facts.colour | lower != (car.color or '') | lower else '')) if facts.colour) }}
-            {{ fact('Power', (facts.power_bhp ~ ' bhp') if facts.power_bhp) }}
+            {{ fact('Power', (facts.power_bhp ~ ' bhp' ~ (' / ' ~ facts.power_kw ~ ' kW' if facts.power_kw else '')) if facts.power_bhp) }}
+            {{ fact('Empty weight', ('{:,}'.format(facts.kerb_kg) ~ ' kg') if facts.kerb_kg) }}
+            {{ fact('Fully loaded', ('{:,}'.format(facts.gross_kg) ~ ' kg') if facts.gross_kg) }}
             {{ fact('Gears', facts.gears) }}
             {{ fact('Drive', (check.drive if check and check.drive else facts.drivetrain)) }}
             {% if facts.co2_gkm is defined %}{{ fact('CO₂', facts.co2_gkm ~ ' g/km') }}{% endif %}
@@ -589,12 +602,11 @@
     <div class="cp-card cp-pad" style="padding-bottom: 12px">
         <div class="cp-head"><h2>Your reports</h2>{% if my_reports %}<span class="cp-src">{{ my_reports | length }} for this car</span>{% endif %}</div>
         {% for r, kind, said in my_reports %}
-        {# A report that failed, or whose answer is no longer held, has nothing in it to open: it is listed, with no link. #}
-        {% set failed = r.status == 'failed' %}
-        {% set closed = failed or r.status == 'expired' %}
+        {# One whose answer is no longer held has nothing in it to open: it is listed, with no link. One that failed isn't here at all. #}
+        {% set closed = r.status == 'expired' %}
         <div class="cp-row">
             <div class="cp-row-main">
-                <p class="cp-title">{% if closed %}{{ kind.name }}{% if failed %} <span class="cp-pill cp-pill-red">Failed</span>{% endif %}
+                <p class="cp-title">{% if closed %}{{ kind.name }}
                     {% else %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">{{ kind.name }}</a>{% endif %}</p>
                 <p class="cp-meta">{{ day(r.date_added) }}{% if r.mileage %} · at {{ '{:,}'.format(r.mileage) }} km{% endif %}{% if said %} · {{ said }}{% endif %}</p>
             </div>
@@ -1124,5 +1136,5 @@
 </script>
 {% endif %}
 
+{% if slides %}{% with greet = just_added %}{% include 'cars/_welcome.html' %}{% endwith %}{% endif %}
 {% endblock content %}
-
