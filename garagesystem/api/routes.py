@@ -151,9 +151,30 @@ def _lookups_open():
     return _sign_up_open() and visitor_lookups_open()
 
 
+def _robot_trouble(what, detail):
+    """Trouble with the app's robot check, where it can be seen: the log and,
+    as a warning, Sentry. Nothing crashes when the check fails, so nothing
+    else would say that people in the app can't look a car up."""
+    import re
+    import sentry_sdk
+    what = re.sub(r'[^a-z0-9 ,._:-]', '', str(what or '').lower())[:60] or 'unknown'
+    detail = re.sub(r'[^a-z0-9 ,._:-]', '', str(detail or '').lower())[:120] or 'none'
+    current_app.logger.warning(f"The app's robot check: {what} ({detail})")
+    with sentry_sdk.new_scope() as scope:
+        # One issue for each kind of trouble, however it is worded on the day.
+        scope.fingerprint = ['app-robot-check', what, detail]
+        scope.set_tag('robot_check', what)
+        scope.set_extra('detail', detail)
+        scope.set_extra('app', (request.headers.get('User-Agent') or '')[:200])
+        sentry_sdk.capture_message(f"The app's robot check: {what} ({detail})", level='warning')
+
+
 def _robot_passed(sent):
     from garagesystem.users.utils import turnstile_passed
-    return turnstile_passed(sent.get('robot') if isinstance(sent.get('robot'), str) else '')
+    passed = turnstile_passed(sent.get('robot') if isinstance(sent.get('robot'), str) else '')
+    if not passed:
+        _robot_trouble('turned down', g.get('robot_said'))
+    return passed
 
 
 def _picture_for(data, raw=None):
@@ -195,6 +216,18 @@ def robot_check():
     if not turnstile_enabled():
         raise ApiError(404, 'not_found', "That isn't here.")
     return render_template('api/robot_check.html', site_key=current_app.config['TURNSTILE_SITE_KEY'])
+
+
+@api.route('/robot-check/trouble', methods=['POST'])
+@limiter.limit('6 per hour')
+def robot_check_trouble():
+    """The robot check's own page saying it has gone wrong inside the app: it
+    gave no answer, or wouldn't run at all. It changes nothing; it is only
+    passed on (_robot_trouble), a few times an hour from one address."""
+    sent = request.get_json(silent=True)
+    sent = sent if isinstance(sent, dict) else {}
+    _robot_trouble(sent.get('what') or 'unknown', sent.get('error'))
+    return '', 204
 
 
 @api.route('/lookup', methods=['POST'])

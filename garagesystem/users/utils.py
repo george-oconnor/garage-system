@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
 import requests
-from flask import current_app, request, url_for
+from flask import current_app, g, request, url_for
 
 from garagesystem.mail import mail_configured, send_email
 
@@ -114,6 +114,7 @@ def turnstile_passed(token=None):
         token = request.form.get('cf-turnstile-response', '')
     token = token if isinstance(token, str) else ''
     if not token:
+        g.robot_said = 'no answer sent'
         return False
     try:
         response = requests.post(TURNSTILE_VERIFY_URL, data={
@@ -121,9 +122,16 @@ def turnstile_passed(token=None):
             'response': token,
             'remoteip': client_ip(),
         }, timeout=10)
-        return bool(response.json().get('success'))
-    except (requests.exceptions.RequestException, ValueError) as exc:
+        said = response.json()
+        if said.get('success'):
+            return True
+        # Cloudflare's own words for it: 'timeout-or-duplicate', 'invalid-input-response'...
+        codes = said.get('error-codes')
+        g.robot_said = ', '.join(str(c)[:40] for c in codes[:5]) if isinstance(codes, list) and codes else 'refused'
+        return False
+    except (requests.exceptions.RequestException, ValueError, AttributeError) as exc:
         current_app.logger.warning(f'Turnstile check failed: {exc}')
+        g.robot_said = 'Cloudflare out of reach'
         return False
 
 
