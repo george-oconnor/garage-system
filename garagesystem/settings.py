@@ -20,7 +20,7 @@ from garagesystem import db
 from garagesystem.models import Car, CarReport, Garage, GarageMember, Purchase, ReminderSent, ServiceEvent, StockPhoto, User, VehicleLookup
 
 EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'STRIPE_TEST_MODE', 'MEMBERSHIPS_OPEN', 'PLAN_EXTRAS_ON', 'PLAN_EXTRAS_DAILY_CAP_EUR', 'VEHICLE_LOOKUPS_PER_MONTH', 'VISITOR_LOOKUPS_PER_DAY', 'STOCK_PHOTOS_PER_DAY', 'VEHICLE_LOOKUP_PROVIDER', 'CAR_REPORTS_ENABLED',
-            'CAR_REPORTS_DAILY_CAP_EUR', 'REMINDER_EMAILS', 'VEHICLE_LOOKUP_USERNAME', 'VEHICLEDATAGLOBAL_API_KEY',
+            'CAR_REPORTS_DAILY_CAP_EUR', 'REMINDER_EMAILS', 'APP_DOWNLOAD_URL', 'VEHICLE_LOOKUP_USERNAME', 'VEHICLEDATAGLOBAL_API_KEY',
             'VEHICLEDATAGLOBAL_ENDPOINT', 'VEHICLEDATAGLOBAL_PACKAGE')
 # Never shown or changed on the Admin page, but picked up from the file
 # without a restart when someone edits it by hand.
@@ -104,6 +104,13 @@ def from_form(form):
             problems.append(f'{label} must be a number from 0 to {most:,}.')
             return None
 
+    def app_link():
+        from garagesystem import inapp
+        link = form.get('app_download_url', '').strip()
+        if link and not inapp.download_link(link):
+            problems.append('The app link must start with https://apps.apple.com/ or https://testflight.apple.com/.')
+        return link
+
     provider = form.get('vehicle_lookup_provider')
     changes = {
         'REGISTRATION_OPEN': form.get('registration_open') == 'on',
@@ -116,6 +123,7 @@ def from_form(form):
         'PLAN_EXTRAS_DAILY_CAP_EUR': (number('plan_extras_daily_cap', "The daily limit on what plans fetch", float, 10000)
                                       if 'plan_extras_daily_cap' in form else cfg.get('PLAN_EXTRAS_DAILY_CAP_EUR')),
         'REMINDER_EMAILS': form.get('reminder_emails') == 'on',
+        'APP_DOWNLOAD_URL': app_link() if 'app_download_url' in form else cfg.get('APP_DOWNLOAD_URL', ''),
         'VEHICLE_LOOKUP_PROVIDER': provider if provider in dict(PROVIDERS) else cfg.get('VEHICLE_LOOKUP_PROVIDER'),
         'VEHICLE_LOOKUPS_PER_MONTH': number('lookups_per_month', 'Lookups per account', int, 1000),
         'VISITOR_LOOKUPS_PER_DAY': (number('visitor_lookups_per_day', 'Home page lookups a day', int, 10000)

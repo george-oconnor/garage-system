@@ -231,6 +231,7 @@ def create_app():
             'csrf_token': generate_csrf,
             'pricing_open': tiers.pricing_open,
             'in_app': inapp.in_app(),      # the phone app's own browser: it has its own way round
+            'app_prompt': inapp.prompt(),  # somewhere to get the app, for someone on an iPhone without it
             'check_open': _check_open,
             'can_register': _can_register,
             'report_price': _report_price,

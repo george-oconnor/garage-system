@@ -147,6 +147,9 @@ class Config:
     # Google Analytics 4 measurement id ("G-XXXXXXXXXX"). Blank = no Analytics
     # and no cookie banner. Loaded only after the visitor consents.
     GA_MEASUREMENT_ID = (_config.get('GA_MEASUREMENT_ID') or os.environ.get('GA_MEASUREMENT_ID') or '').strip()
+    # Where an iPhone is sent to get the app: its App Store page, or a public
+    # TestFlight link. Blank = nobody is prompted (garagesystem/inapp.py).
+    APP_DOWNLOAD_URL = (_config.get('APP_DOWNLOAD_URL') or '').strip()
     REMINDER_EMAILS = bool(_config.get('REMINDER_EMAILS', True))
     SITE_URL = (_config.get('SITE_URL') or '').strip()
     VEHICLE_LOOKUP_CACHE_DAYS = int(_config.get('VEHICLE_LOOKUP_CACHE_DAYS', 180))

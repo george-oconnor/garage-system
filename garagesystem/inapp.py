@@ -10,10 +10,12 @@ hands over when it asks for the link.
 """
 import base64
 import json
+import re
 import secrets
 from datetime import datetime
+from urllib.parse import urlsplit
 
-from flask import current_app, has_request_context, session, url_for
+from flask import current_app, has_request_context, request, session, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from garagesystem import db
@@ -39,6 +41,39 @@ def channel():
 def token_id():
     """The buyer's AppleToken for a purchase being made in the app, if the app gave one."""
     return session.get('app_token') if in_app() else None
+
+
+# ── Asking someone on an iPhone to get the app ──────────────
+
+_STORES = ('apps.apple.com', 'testflight.apple.com')
+# Browsers on an iPhone other than Safari, which has a banner of its own (below).
+_NOT_SAFARI = re.compile(r'CriOS|FxiOS|EdgiOS|OPiOS|OPT/|GSA/|DuckDuckGo|FBA[NV]|Instagram|LinkedInApp', re.I)
+# Somebody part-way through paying, or reading what they paid for, isn't interrupted.
+_PAYING = ('cars.order_report', 'shop.', 'quick.')
+_SHOP_FRONT = ('shop.services', 'shop.check', 'shop.valuation', 'quick.vin', 'quick.value')     # but these are where people arrive
+
+
+def download_link(link):
+    """This link if it is one to Apple's own store or TestFlight, or None."""
+    parts = urlsplit((link or '').strip())
+    return parts.geturl() if parts.scheme == 'https' and parts.hostname in _STORES and len(parts.path) > 1 else None
+
+
+def prompt():
+    """What to ask the person looking at this page, or None: only on an
+    iPhone, only once there is somewhere to send them, and never in the app
+    itself. {'url', 'store_id'}: with a store_id Safari shows Apple's own
+    banner, which opens the app for someone who already has it."""
+    link = download_link(current_app.config.get('APP_DOWNLOAD_URL'))
+    agent = request.headers.get('User-Agent', '') if has_request_context() else ''
+    if not link or 'iPhone' not in agent or in_app():
+        return None
+    where = request.endpoint or ''
+    if where.startswith(_PAYING) and where not in _SHOP_FRONT:
+        return None
+    number = re.search(r'/id(\d+)', link)
+    safari = 'Safari/' in agent and 'Version/' in agent and not _NOT_SAFARI.search(agent)
+    return {'url': link, 'store_id': number.group(1) if number and safari else None}
 
 
 # ── Apple's token ───────────────────────────────────────────

@@ -510,6 +510,16 @@ footer {
 .cookie-banner-actions { display: flex; gap: 0.5rem; flex: 0 0 auto; }
 .cookie-banner-actions .btn { min-width: 8.5rem; }
 
+/* ── "Get the app", across the top on an iPhone ─────────── */
+.app-prompt { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 1rem 0.625rem 0.25rem; background: #fff; border-bottom: 1px solid #e3e8ee; }
+.app-prompt[hidden] { display: none; }
+.app-prompt-close { flex: none; width: 44px; height: 44px; margin-right: -0.5rem; border: 0; background: none; color: #55616f; font-size: 0.875rem; }
+.app-prompt img { flex: none; border-radius: 10px; background: var(--gs-navy); }
+.app-prompt p { flex: 1; min-width: 0; margin: 0; line-height: 1.25; white-space: nowrap; }
+.app-prompt strong { display: block; color: var(--gs-navy); }
+.app-prompt span { font-size: 0.875rem; color: #55616f; }
+.app-prompt .btn { flex: none; border-radius: 999px; padding: 0.5rem 1.25rem; font-weight: 600; }
+
 /* Inside the phone app's browser the app has its own way round, so the
    site's bar, footer and cookie question stay out of it. */
 .in-app .gs-navbar, .in-app .gs-footer, .in-app .cookie-banner { display: none !important; }

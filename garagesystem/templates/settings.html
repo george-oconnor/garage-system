@@ -62,6 +62,13 @@
             </div>
 
             <div class="adm-set">
+                <p class="cp-label">iPhone app</p>
+                <label class="form-label" for="app_download_url">App Store or TestFlight link (blank is off)</label>
+                <input class="form-control" type="url" id="app_download_url" name="app_download_url" placeholder="https://apps.apple.com/"
+                       value="{{ config['APP_DOWNLOAD_URL'] }}">
+            </div>
+
+            <div class="adm-set">
                 <p class="cp-label">Plans</p>
                 {{ switch('tiers_enforced', "Apply each plan's limits", config['TIERS_ENFORCED']) }}
                 {{ switch('memberships_open', 'Anyone can buy a membership', config['MEMBERSHIPS_OPEN']) }}

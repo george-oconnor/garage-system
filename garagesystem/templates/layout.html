@@ -45,9 +45,30 @@
     <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='main.css', v=static_version('main.css')) }}">
     <meta name="theme-color" content="#002041">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg', v=static_version('logo.svg')) }}">
+    {% if app_prompt and app_prompt.store_id %}<meta name="apple-itunes-app" content="app-id={{ app_prompt.store_id }}">{% endif %}
     {% block head %}{% endblock head %}
 </head>
 <body{% if in_app %} class="in-app"{% endif %}>
+{% if app_prompt and not app_prompt.store_id %}
+{# Put away for a month once closed or used. Hidden until the script has checked, so it never flashes up. #}
+<aside id="appPrompt" class="app-prompt" aria-label="iPhone app" hidden>
+    <button type="button" class="app-prompt-close" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+    <img src="{{ url_for('static', filename='logo.svg', v=static_version('logo.svg')) }}" alt="" width="44" height="44">
+    <p><strong>{{ app_name }}</strong><span>iPhone app</span></p>
+    <a class="btn btn-primary btn-sm" href="{{ app_prompt.url }}" aria-label="Get the iPhone app">Get</a>
+</aside>
+<script>
+(function () {
+    var box = document.getElementById('appPrompt'), key = 'appPromptClosed', until = 0;
+    try { until = Number(localStorage.getItem(key)) || 0; } catch (e) {}
+    if (Date.now() < until) return;
+    box.hidden = false;
+    function away() { try { localStorage.setItem(key, Date.now() + 30 * 864e5); } catch (e) {} }
+    box.querySelector('button').addEventListener('click', function () { away(); box.hidden = true; });
+    box.querySelector('a').addEventListener('click', away);
+})();
+</script>
+{% endif %}
 
 <nav class="navbar navbar-expand-lg navbar-dark gs-navbar sticky-top">
     <div class="{{ self.page_width() }} px-3">
