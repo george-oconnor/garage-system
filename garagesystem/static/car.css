@@ -345,6 +345,11 @@ i.pl-x-none { background: #dfe5ec; }
 .cp-tile a.cp-corner { font-size: .8125rem; font-weight: 600; color: #0f5f93; white-space: nowrap; text-decoration: none; }
 .cp-tile a.cp-corner:hover { text-decoration: underline; }
 .cp-tile a.cp-corner i { font-size: .75em; }
+/* On a phone a link or price beside a tile's label drops under it rather than running off the tile */
+@media (max-width: 575px) {
+    .cp-tile-top { flex-wrap: wrap; gap: 2px 8px; }
+    .cp-tile a.cp-corner { white-space: normal; }
+}
 .adm-plan { min-width: 7.5rem; }
 
 /* ---------- Valuation page: two headline figures, then all six along the coloured line ---------- */
@@ -415,3 +420,42 @@ input.qk-vin { max-width: 26rem; }
 .fin-good { color: #17693f; font-weight: 600; }
 .fin-bad { color: #b42318; font-weight: 600; }
 .fin-table th[data-tip], .cp-tile[data-tip] { cursor: help; }
+
+/* ---------- An event's page: a band with what it was, then its details beside the work or the paperwork ---------- */
+.ev .cp-band h1 { margin-top: 10px; }
+.ev .cp-band .cp-actions { margin-top: 18px; }
+.ev .cp-band .cp-btn { cursor: pointer; }
+.ev-pill { display: inline-block; border-radius: 999px; padding: 3px 12px; font-size: .8125rem; font-weight: 600; white-space: nowrap;
+    background: rgba(255, 255, 255, .14); color: #fff; }
+.ev-pill-good { background: #d9f2e3; color: #14592f; }
+.ev-pill-bad { background: #fde0dc; color: #8a1c13; }
+/* A fact and its value: the value to the right, wrapping under itself */
+.ev-facts .cp-row { align-items: flex-start; }
+.ev-facts .cp-row:first-of-type { border-top: 0; padding-top: 0; }
+.ev-facts .cp-row > p:first-child { flex: none; color: var(--cp-mute); margin: 0; }
+.ev-facts .cp-row > :last-child { margin: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.ev-facts .ev-wanted { background: #fdf6ea; margin: 0 -24px; padding-left: 24px; padding-right: 24px; }
+.ev-facts details > summary { margin-top: 0; }
+.ev-facts form { justify-content: flex-end; }
+.ev-notes { border-top: 1px solid #edf1f5; padding-top: 12px; margin: 0; white-space: pre-line; }
+.ev-total { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #edf1f5; padding-top: 12px; margin-top: 4px; }
+.ev-total strong:last-child { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.375rem; }
+.ev-paper { width: 100%; height: 70vh; border: 0; display: block; }
+.ev-table { margin: 0; }
+.ev-table th { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--cp-mute); font-weight: 600; border-bottom: 1px solid #e6ebf1; white-space: nowrap; }
+.ev-table td, .ev-table th { padding: 10px 12px; vertical-align: middle; }
+.ev-table td:first-child, .ev-table th:first-child { padding-left: 24px; }
+.ev-table td:last-child, .ev-table th:last-child { padding-right: 24px; }
+.ev-x { border: 0; background: none; color: #b42318; padding: 2px 6px; border-radius: 6px; }
+.ev-x:hover { background: #fde7e5; }
+.ev-empty { color: var(--cp-mute); margin: 0; }
+/* On a phone and a tablet the details come before the paperwork, and the buttons share the row */
+@media (max-width: 991px) { .ev .cp-side { order: -1; } }
+@media (max-width: 575px) {
+    .ev .cp-band .cp-actions { gap: 8px; }
+    .ev .cp-band .cp-btn { padding: 8px 14px; }
+    .ev-facts .ev-wanted { margin: 0 -18px; padding-left: 18px; padding-right: 18px; }
+    .ev-table td:first-child, .ev-table th:first-child { padding-left: 18px; }
+    .ev-table td:last-child, .ev-table th:last-child { padding-right: 18px; }
+    .ev-paper { height: 60vh; }
+}

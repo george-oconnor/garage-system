@@ -22,7 +22,7 @@ def send_password_reset_email(user, reset_url):
         f'To reset your password, open the link below:\n{reset_url}\n\n'
         'This link expires in 30 minutes. If you did not ask for it, you can '
         'safely ignore this email.\n'
-    ))
+    ), link=('Reset your password', reset_url))
 
 
 def send_password_changed_email(user):
@@ -34,8 +34,8 @@ def send_password_changed_email(user):
         f'The password for your {_app_name()} account was just changed.\n\n'
         'If that was you, there is nothing more to do.\n\n'
         'If it was not you, someone else may have access to your account or your email. '
-        f'Set a new password straight away: {url_for("users.reset_request", _external=True)}\n'
-    ))
+        f'Set a new password straight away:\n{url_for("users.reset_request", _external=True)}\n'
+    ), link=('Set a new password', url_for('users.reset_request', _external=True)))
 
 
 def send_verification_email(user):
@@ -52,7 +52,7 @@ def send_verification_email(user):
         f'by opening the link below:\n{link}\n\n'
         'This link expires in 2 days. If you did not create an account, you can '
         'safely ignore this email.\n'
-    ))
+    ), link=('Confirm your email address', link))
     if sent:
         user.verification_sent_at = now
     return sent
@@ -66,10 +66,10 @@ def send_already_registered_email(user):
         f'Hi {user.display_name},\n\n'
         f'Someone (probably you) tried to create a {_app_name()} account with this email '
         'address, but it already has one.\n\n'
-        f'Log in here: {url_for("users.login", _external=True)}\n'
+        f'Log in here:\n{url_for("users.login", _external=True)}\n\n'
         f'Forgotten your password? {url_for("users.reset_request", _external=True)}\n\n'
         'If this was not you, there is nothing you need to do.\n'
-    ))
+    ), link=('Log in', url_for('users.login', _external=True)))
 
 
 # ── Sign-up availability and bot check ──────────────────────

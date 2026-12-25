@@ -147,7 +147,7 @@ def test_failed_send_is_retried_next_time(db, monkeypatch):
     car = new_car()
     tax(car, 10)
     db.session.commit()
-    monkeypatch.setattr('garagesystem.reminders.send_email', lambda *a: False)
+    monkeypatch.setattr('garagesystem.reminders.send_email', lambda *a, **k: False)
     result = send_reminders(TODAY)
     assert (result['emails'], result['failed']) == (0, 1)
     assert ReminderSent.query.count() == 0
@@ -217,3 +217,49 @@ def test_nightly_command_sends_reminders(app, db):
     assert result.exit_code == 0, result.output
     assert 'Reminder emails: 1 sent covering 1 item(s), 0 failed' in result.output
     assert len(mail.outbox) == 1
+
+
+# ── How the emails look ─────────────────────────────────────
+
+def test_the_reminder_is_laid_out_as_well_as_written(db, user):
+    car = new_car()
+    tax(car, -5)
+    db.session.commit()
+    assert send_reminders(TODAY)['emails'] == 1
+    msg = mail.outbox[-1]
+    html = msg['html']
+    assert html.startswith('<!DOCTYPE html>') and 'Too Many Cars' in html
+    assert '>Overdue<' in html and f'{car.make} {car.model} &middot; {car.registration}' in html
+    assert f'href="https://cars.example/cars/{car.id}"' in html              # each thing opens its car
+    assert '>Open your whiteboard</a>' in html and 'href="https://cars.example/board"' in html
+    assert '>Turn reminder emails off</a>' in html and '/reminders/off/' in html
+    assert 'https://cars.example/board' in msg['body']                      # the plain text is still whole
+
+
+def test_any_other_email_is_dressed_with_its_link_as_a_button(app):
+    with app.test_request_context():
+        mail.send_email('a@example.com', 'Reset', 'Hi Ann,\n\nTo reset it, open the link below:\nhttps://cars.example/r/abc\n\n'
+                        'Ignore this <if> it was not you. Help: https://cars.example/help.\n', link=('Reset your password', 'https://cars.example/r/abc'))
+    html = mail.outbox[-1]['html']
+    assert '>Reset your password</a>' in html and html.count('https://cars.example/r/abc') == 1     # the button, not the bare address
+    assert 'To reset it, open the link below:</p>' in html
+    assert '&lt;if&gt;' in html                                                                     # what was written is never markup
+    assert '<a href="https://cars.example/help" style="color: #0f5f93;">cars.example/help</a>.' in html
+
+
+def test_a_real_send_carries_both_versions(app, monkeypatch):
+    sent = []
+
+    class Smtp:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def starttls(self): pass
+        def login(self, *a): pass
+        def send_message(self, msg): sent.append(msg)
+    monkeypatch.setattr(mail.smtplib, 'SMTP', Smtp)
+    app.config.update(SMTP_HOST='smtp.example', MAIL_FROM='site@example.com', SMTP_USERNAME='')
+    with app.test_request_context():
+        assert mail._send_smtp('a@example.com', 'Hello', 'Plain words', mail.dress('Plain words'))
+    kinds = [part.get_content_type() for part in sent[0].iter_parts()]
+    assert kinds == ['text/plain', 'text/html']

@@ -144,11 +144,12 @@ def send_link(purchase):
         return False
     name = current_app.config.get('APP_NAME', 'Too Many Cars')
     what = KINDS[purchase.kind].name
+    link = url_for('quick.bought', token=purchase.token, _external=True)
     return send_email(purchase.email, f'{name}: your {what}', (
         f'Thanks for buying a {what} for {about(purchase)}.\n\n'
-        f'Read it here:\n{url_for("quick.bought", token=purchase.token, _external=True)}\n\n'
+        f'Read it here:\n{link}\n\n'
         'Keep this email: the link is how you get back to it.\n'
-    ))
+    ), link=(f'Read your {what}', link))
 
 
 def claim(purchase, user, garage_id):

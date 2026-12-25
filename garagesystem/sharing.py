@@ -83,7 +83,7 @@ def invite(garage, email, by):
         f'To join, open the link below{"" if has_account else " and create a free account"}:\n'
         f'{url_for("people.join", token=made.token, _external=True)}\n\n'
         f'The link works for {INVITE_DAYS} days. If you do not know {name}, you can ignore this email.\n'
-    ))
+    ), link=('Join the garage', url_for('people.join', token=made.token, _external=True)))
     if not sent:
         db.session.rollback()
         return None, "The invitation couldn't be sent just now. Try again in a minute."
