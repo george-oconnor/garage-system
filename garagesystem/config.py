@@ -114,6 +114,11 @@ class Config:
     APPLE_ISSUER_ID = _config.get('APPLE_ISSUER_ID') or ''
     APPLE_KEY_ID = _config.get('APPLE_KEY_ID') or ''
     APPLE_KEY_FILE = _config.get('APPLE_KEY_FILE') or ''
+    # Notifications to the app (garagesystem/push.py) are signed with a push key
+    # from the developer account: the team's id, the key's id and its .p8 file.
+    APPLE_TEAM_ID = _config.get('APPLE_TEAM_ID') or ''
+    APPLE_PUSH_KEY_ID = _config.get('APPLE_PUSH_KEY_ID') or ''
+    APPLE_PUSH_KEY_FILE = _config.get('APPLE_PUSH_KEY_FILE') or ''
     # What Apple keeps of a sale made in the app: 10% in its Small Business Program, 20% outside it.
     APPLE_COMMISSION_PERCENT = float(_config.get('APPLE_COMMISSION_PERCENT', 10))
     # With both sets of keys: administrators pay with test cards. Everyone

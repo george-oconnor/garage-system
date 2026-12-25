@@ -26,7 +26,8 @@ EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'STRIPE_
 # without a restart when someone edits it by hand.
 RELOADED = ('STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_LIVE_SECRET_KEY', 'STRIPE_LIVE_WEBHOOK_SECRET',
             'STRIPE_TEST_SECRET_KEY', 'STRIPE_TEST_WEBHOOK_SECRET',
-            'APPLE_BUNDLE_ID', 'APPLE_ISSUER_ID', 'APPLE_KEY_ID', 'APPLE_KEY_FILE', 'APPLE_COMMISSION_PERCENT')
+            'APPLE_BUNDLE_ID', 'APPLE_ISSUER_ID', 'APPLE_KEY_ID', 'APPLE_KEY_FILE', 'APPLE_COMMISSION_PERCENT',
+            'APPLE_TEAM_ID', 'APPLE_PUSH_KEY_ID', 'APPLE_PUSH_KEY_FILE')
 PROVIDERS = (('oneauto', 'One Auto API'), ('regcheck', 'RegCheck'), ('vehicledataglobal', 'VehicleDataGlobal'))
 
 
@@ -170,7 +171,7 @@ def services(now):
     from garagesystem.users.utils import turnstile_enabled
     cfg = current_app.config
     backup = _last_backup(now)
-    reminder = db.session.query(func.max(ReminderSent.sent_at)).scalar()
+    reminder = db.session.query(func.max(ReminderSent.sent_at)).filter(~ReminderSent.stage.like('p-%')).scalar()   # emails, not the app's notifications
     offsite = all(cfg.get(k) for k in ('R2_ENDPOINT', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'))
     sandbox = 'sandbox' in (cfg.get('ONEAUTOAPI_BASE_URL') or '')
     mail = {'smtp': f"SMTP · {cfg.get('SMTP_HOST')}", 'graph': 'Microsoft 365'}.get(_backend(), 'Not sending')

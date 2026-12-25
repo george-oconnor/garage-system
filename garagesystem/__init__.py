@@ -360,6 +360,14 @@ def create_app():
         else:
             print(f"==> Reminder emails: {sent['emails']} sent covering {sent['items']} item(s), {sent['failed']} failed")
         failed += sent['failed']
+        from garagesystem import push
+        pushed = push.send_due()
+        if pushed['skipped']:
+            if push.configured():
+                print(f"==> Notifications not sent: {pushed['skipped']}")
+        else:
+            print(f"==> Notifications: {pushed['sent']} sent to {pushed['people']} person(s), {pushed['failed']} failed")
+        failed += pushed['failed']
         if failed:
             raise SystemExit(1)
 

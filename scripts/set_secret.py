@@ -35,7 +35,8 @@ STARTS = {
 # Settings for the phone app (garagesystem/apple.py). None is a secret in
 # itself, but they go in the same file; the key's .p8 file is put on the
 # server by hand and only its path is given here.
-APPLE = ('APPLE_BUNDLE_ID', 'APPLE_ISSUER_ID', 'APPLE_KEY_ID', 'APPLE_KEY_FILE')
+APPLE = ('APPLE_BUNDLE_ID', 'APPLE_ISSUER_ID', 'APPLE_KEY_ID', 'APPLE_KEY_FILE',
+         'APPLE_TEAM_ID', 'APPLE_PUSH_KEY_ID', 'APPLE_PUSH_KEY_FILE')
 NO_RESTART = tuple(STARTS) + APPLE
 
 

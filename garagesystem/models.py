@@ -759,15 +759,16 @@ class TaskPart(db.Model):
 
 
 class ReminderSent(db.Model):
-    """A reminder email that went out, so the same thing isn't sent twice.
-    See garagesystem.reminders."""
+    """A reminder that went out, so the same thing isn't sent twice: an
+    email (garagesystem.reminders), or with "p-" in front of the stage a
+    notification on the person's phone (garagesystem.push)."""
     __table_args__ = (db.UniqueConstraint('user_id', 'source_key', 'stage'),)
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
     # Same form as Task.source_key: "<subject>|<cycle>", e.g. "tax:3|2027-01-31".
     source_key = db.Column(db.String(120), nullable=False)
-    stage = db.Column(db.String(10), nullable=False)   # soon | overdue
+    stage = db.Column(db.String(10), nullable=False)   # soon | overdue | p-soon | p-overdue
     sent_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     def __repr__(self):

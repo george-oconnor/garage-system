@@ -235,8 +235,14 @@ register. After the first sign-in, ask for permission; with it, call
 `PUT /device` it, with `sandbox` true for a debug build.
 
 A notification carries `{"car_id": 7, "kind": "tax"}` beside the usual
-`aps` alert: open that car. The bundle identifier is the push topic, so tell
-George what it is; he adds the push key to the server.
+`aps` alert: open that car. When a lot comes due at once there is one
+notification with no `car_id`: open the garage. The bundle identifier is
+the push topic, so tell George what it is; he adds the push key to the server.
+
+`POST /device/test` sends this phone a notification straight away →
+`{"sent": true}`. `409 no_token` if the phone hasn't registered a token,
+`503 not_set_up` while the site has no push key, `502 not_sent` if Apple
+didn't take it. Use it to prove the chain; don't ship a button for it.
 
 ## Selling
 
@@ -329,10 +335,24 @@ George before submitting.
 - An Apple developer account, with the August 2026 agreement accepted.
 - Enrolment in the App Store Small Business Program.
 - The entitlement above, requested from Apple.
-- The app's bundle identifier and team id, sent back to the session working
-  on the site, with a push key (`.p8`) and an in-app purchase key added to
-  the server.
 - A test account on the site for App Review.
+- Two keys from the developer account, each a `.p8` file copied to the
+  server's `instance/apple/` folder (never into a repository), and these
+  settings added with `scripts/set_secret.py NAME` on the server:
+
+| Setting | What it is |
+|---|---|
+| `APPLE_BUNDLE_ID` | the app's bundle identifier |
+| `APPLE_TEAM_ID` | the developer team's id |
+| `APPLE_PUSH_KEY_ID` | the id of a key with Apple Push Notifications enabled (Certificates, Identifiers & Profiles > Keys) |
+| `APPLE_PUSH_KEY_FILE` | that key's file, for example `apple/AuthKey_ABC123.p8` |
+| `APPLE_ISSUER_ID` | the issuer id (App Store Connect > Users and Access > Integrations > In-App Purchase) |
+| `APPLE_KEY_ID` | the id of an In-App Purchase key made there |
+| `APPLE_KEY_FILE` | that key's file |
+
+The first three are for notifications; the bundle identifier and the last
+three are for telling Apple what was sold. Tell the session working on the
+site the bundle identifier and team id as soon as they are chosen.
 
 ## Trying it without the phone
 
@@ -354,6 +374,9 @@ on Cloudflare for `/api/`, which George makes.
 
 ## Not yet live
 
-When this brief was last updated, everything above was built except the
-sending of notifications (the app can register its token already). A `404`
-from a route here means that change hasn't been deployed yet.
+When this brief was last updated, everything above was built on the site's
+side, in four changes that may not all be deployed yet. A `404` from a
+route here means its change hasn't landed. Notifications and the reports
+to Apple stay off until George adds the keys above, and neither has been
+tried against Apple itself: expect to find things to fix on the site, and
+say what you find.
