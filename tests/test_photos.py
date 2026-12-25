@@ -382,3 +382,38 @@ def test_the_app_is_told_which_pictures_are_stock_and_can_report_one(app, user, 
     assert said.json['car']['stock_picture'] is False
     assert [r.who for r in StockPhotoReport.query.all()] == [f'u{user.id}']
     assert phone.post(f'/api/v1/cars/{car.id}/picture/wrong').status_code == 401          # with no key: signed out
+
+
+def test_a_defender_is_shown_in_its_own_length(app, images, monkeypatch):
+    """A 90 is a short car and a 110 a long one; the register says which in the version."""
+    assert photos.sized('DEFENDER', '90 2.2 TD XS HARD TOP') == 'DEFENDER 90'
+    assert photos.sized('Defender', 'TD5 110 County') == 'Defender 110'
+    assert photos.sized('Defender', None) == 'Defender' and photos.sized('Defender 90', '90 XS') == 'Defender 90'
+    assert photos.sized('A SERIES', '180 PROGRESSIVE') == 'A SERIES' and photos.sized(None, None) == ''
+    # The stock service is asked for a Defender, and only a picture that says it is a 90 will do
+    hit = {'manufacturer_desc': 'Land Rover', 'model_range_desc': 'Defender', 'derivative_desc': 'Works V8', 'image_ids': {'front': 'v8'}}
+    images['answers'] = [Answer({'success': True, 'result': [hit]})]
+    assert photos.stock_photo('LAND ROVER', 'DEFENDER 90', 2015) is None
+    assert images['calls'][0][1]['model_range_desc'] == 'DEFENDER' and len(images['calls']) == 1
+    hits = [dict(hit, derivative_desc='110 XS', image_ids={'front': 'long'}), dict(hit, derivative_desc='90 XS', image_ids={'front': 'short'})]
+    images['answers'] = [Answer({'success': True, 'result': hits}), Answer(IMAGE)]
+    assert photos.stock_photo('LAND ROVER', 'DEFENDER 90', 2015) == LINK and images['calls'][-1][1]['image_id'] == 'short'
+    # ...and the free search is asked for a 90, on a car's own page too
+    asked = []
+    monkeypatch.setattr('garagesystem.cars.utils.fetch_car_image', lambda make, model, *a, **k: asked.append(model) or 'https://example.org/90.jpg')
+    app.config['STOCK_PHOTOS_PER_DAY'] = 0
+    car = Car(garage_id=1, registration='151D1', make='LAND ROVER', model='DEFENDER', variant='90 2.2 TD XS HARD TOP', year=2015,
+              image_url='https://images.example/x.webp?X-Amz-Expires=1', image_until=datetime.utcnow() - timedelta(days=1))
+    _db.session.add(car)
+    _db.session.commit()
+    photos.retire()
+    assert asked == ['DEFENDER 90'] and car.image_url == 'https://example.org/90.jpg'
+
+
+def test_a_free_picture_of_the_other_length_is_passed_over(app):
+    import re
+    from garagesystem.cars.utils import _image_words
+    words, pattern = _image_words('LAND ROVER', 'DEFENDER 90')
+    assert words == 'Land Rover Defender 90'
+    assert re.search(pattern, 'File:2015 Land Rover Defender 90 XS TD 2.2 Front.jpg', re.I)
+    assert not re.search(pattern, 'File:Land Rover Defender 110 Station Wagon 2016 - rear.jpg', re.I)

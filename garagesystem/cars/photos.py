@@ -57,6 +57,26 @@ def _key(make, model, year, colour, body=None):
     return '|'.join(' '.join(str(x or '').lower().split()) for x in parts)[:200]
 
 
+# Models sold in lengths that look like different cars, where the length is in
+# the version ('90 2.2 TD XS HARD TOP') and not in the model.
+LENGTHS = {'DEFENDER': ('90', '110', '130')}
+
+
+def sized(model, variant):
+    """The model as a picture has to show it: 'DEFENDER 90' for a Defender
+    whose version says it is a 90, and the model as it is for any other."""
+    model = ' '.join(str(model or '').split())
+    lengths = LENGTHS.get(model.upper(), ())
+    words = re.findall(r'[A-Z0-9]+', str(variant or '').upper())
+    return next((f'{model} {w}' for w in words[:2] if w in lengths), model)
+
+
+def _length_of(model):
+    """('DEFENDER', '90') for a model named with its length, else (model, None)."""
+    base, _, last = ' '.join(str(model or '').split()).rpartition(' ')
+    return (base, last) if last in LENGTHS.get(base.upper(), ()) else (model, None)
+
+
 def body_in(raw):
     """The body a lookup's own answer gives the car ('HATCHBACK'), or ''.
     raw is the provider's answer as it was kept, text or already read."""
@@ -171,9 +191,13 @@ def stock_photo(make, model, year, colour=None, body=None, now=None):
         return held.url
     if made_today(now) >= daily_cap():
         return None
-    found, _ = oneauto.ask(SEARCH, {'manufacturer_desc': make, 'model_range_desc': model, 'manufactured_year': year})
+    named, length = _length_of(model)
+    found, _ = oneauto.ask(SEARCH, {'manufacturer_desc': make, 'model_range_desc': named, 'manufactured_year': year})
     found = [f for f in found if isinstance(f, dict) and isinstance(f.get('image_ids'), dict)] if isinstance(found, list) else []
     found = _same_body(_in_year(found, year), body)
+    if length:
+        # Only one that says it is this length: the service doesn't tell a 90 from a 110 otherwise.
+        found = [f for f in found if length in str(f.get('derivative_desc') or '').split()]
     refused = _refused()
     picked = next(((f, f['image_ids'][v]) for f in found for v in VIEWS
                    if f['image_ids'].get(v) and _of(f['image_ids'][v]) not in refused), None)
@@ -214,7 +238,7 @@ def take_down(photo):
     db.session.commit()
     changed = 0
     for car in (Car.query.filter(Car.image_url == url).all() if url else []):
-        car.image_url = first_picture(car.make, car.model, car.year, car.color, body_in(car.lookup_data))
+        car.image_url = first_picture(car.make, sized(car.model, car.variant), car.year, car.color, body_in(car.lookup_data))
         car.image_until = until_of(car.image_url)
         changed += 1
     db.session.commit()
@@ -272,7 +296,7 @@ def report_on(car, who):
     if not car.stock_until:
         return False
     report(car.image_url, who)
-    car.image_url, car.image_until = free_picture(car.make, car.model, car.year), None
+    car.image_url, car.image_until = free_picture(car.make, sized(car.model, car.variant), car.year), None
     db.session.commit()
     return True
 
@@ -304,7 +328,7 @@ def retire(now=None):
     now = now or datetime.utcnow()
     changed = 0
     for car in Car.query.filter(Car.image_until.isnot(None), Car.image_until <= now).all():
-        car.image_url, car.image_until = free_picture(car.make, car.model, car.year), None
+        car.image_url, car.image_until = free_picture(car.make, sized(car.model, car.variant), car.year), None
         changed += 1
     # The link goes; the row stays, so what was spent on photos can still be counted.
     StockPhoto.query.filter(StockPhoto.issued_at <= now - LASTS, StockPhoto.url != '').update(

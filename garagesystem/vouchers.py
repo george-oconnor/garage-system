@@ -20,11 +20,41 @@ def held(user, key):
     return ReportVoucher.query.filter_by(user_id=user.id, kind=key, used_at=None).order_by(ReportVoucher.id).first()
 
 
+def waiting(user):
+    """Every unused one of theirs, oldest first, for the app to tell them of."""
+    if user.is_admin:
+        return []
+    return ReportVoucher.query.filter_by(user_id=user.id, used_at=None).order_by(ReportVoucher.id).all()
+
+
 def give(user, key):
-    """Give this person one, unless one is already waiting for them."""
-    if held(user, key) is None:
-        db.session.add(ReportVoucher(user_id=user.id, kind=key))
-        db.session.commit()
+    """Give this person one, unless one is already waiting for them. Returns
+    the new one, or None."""
+    if held(user, key) is not None:
+        return None
+    voucher = ReportVoucher(user_id=user.id, kind=key)
+    db.session.add(voucher)
+    db.session.commit()
+    return voucher
+
+
+def tell(voucher):
+    """Say so on their phones. Returns how many it reached; never raises,
+    since the gift stands whether or not anyone hears of it."""
+    from garagesystem import push
+    from garagesystem.cars import reports
+    user = voucher.user
+    if not push.configured() or not any(d.push_token for d in user.devices):
+        return 0
+    cars = [c for c in user.garage.cars if not c.watching] if user.garage else []
+    data = {'gift': voucher.id, **({'car_id': cars[0].id} if len(cars) == 1 else {})}
+    try:
+        with push._client() as client:
+            return push.to_user(client, user, f"You've been gifted a free {reports.KINDS[voucher.kind].name}",
+                                'Open your car in Too Many Cars to get it.', data)
+    except push.PushError as e:
+        current_app.logger.error(f'push: {e}')
+        return 0
 
 
 def take_back(user, key):

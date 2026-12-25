@@ -210,7 +210,7 @@ def add_car_details():
     form = AddCarForm(data=prefill)
 
     if form.validate_on_submit():
-        picture = photos.first_picture(form.make.data.strip(), form.model.data.strip(), form.year.data, form.color.data,
+        picture = photos.first_picture(form.make.data.strip(), photos.sized(form.model.data, form.variant.data), form.year.data, form.color.data,
                                        body=photos.body_in(prefill.get('lookup_data')))
         car = Car(
             garage_id=garage_id(),
@@ -394,7 +394,7 @@ def edit_car(car_id):
                 uploads.delete_upload(car.garage_id, uploads.CAR_IMAGES, old)
             # Refresh auto image if make/model changed (only used as fallback)
             if car.make != form.make.data.strip() or car.model != form.model.data.strip() or not car.image_url:
-                car.image_url = fetch_car_image(form.make.data.strip(), form.model.data.strip(), form.year.data)
+                car.image_url = fetch_car_image(form.make.data.strip(), photos.sized(form.model.data, form.variant.data), form.year.data)
                 car.image_until = None
             car.date_modified = datetime.utcnow()
             db.session.commit()
