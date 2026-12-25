@@ -37,6 +37,15 @@ def test_the_vin_page_is_public_and_sells_to_a_visitor_with_no_account(app, stri
     assert 'VIN decoder' in page and '€1.99' in page and 'Decode this VIN' in page and 'What is a VIN?' in page
     assert 'application/ld+json' in page and 'rel="canonical" href="https://localhost/vin"' in page
     assert '/vin</loc>' in anon.get('/sitemap.xml').get_data(as_text=True)
+    # Every report sold on its own is a page search engines are told of.
+    listed = anon.get('/sitemap.xml').get_data(as_text=True)
+    for path in ('/check', '/valuation', '/valuation/by-model', '/vin', '/services'):
+        assert f'<loc>https://localhost{path}</loc>' in listed
+    was, app.config['SYSTEM'] = app.config.get('SYSTEM'), 'PRODUCTION'          # development is noindex throughout
+    by_model = anon.get('/valuation/by-model').get_data(as_text=True)
+    app.config['SYSTEM'] = was
+    assert 'name="robots"' not in by_model and 'rel="canonical" href="https://localhost/valuation/by-model"' in by_model
+    assert '<title>Value a car by make and model, without the reg | ' in by_model and 'for €2.99' in by_model
     assert 'href="/vin">VIN decoder' in anon.get('/').get_data(as_text=True)
     # Not a VIN: said there, nothing asked of anybody
     assert '17 letters and digits' in anon.get('/vin?vin=NOTAVIN').get_data(as_text=True)

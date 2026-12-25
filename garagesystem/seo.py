@@ -1,7 +1,8 @@
 """What search engines and link previews see.
 
 Only a handful of pages are public and worth finding: the front page, the
-history check, the valuation and the services page (while reports are sold), sign-up (when open),
+history check, the valuation (by reg and by model), the VIN decoder and the services page (while
+reports are sold), sign-up (when open),
 pricing, login, and the two policies. Those get a canonical address, a
 description and share tags, and are listed in /sitemap.xml. Every other page
 is marked noindex, and robots.txt keeps crawlers out of it too.
@@ -19,6 +20,9 @@ PUBLIC_PAGES = {
                        'dealer and as a trade-in, from Brego market data for {price}. Looking the car up is free.'),
     'quick.vin': ('VIN decoder for any car: the make, model, version, engine, paint and trim behind a 17-character VIN, '
                   'for {price}. Works for imports and cars with no Irish plate.'),
+    'quick.value': ('Car valuation without a reg: choose the make, model and version, give its age and mileage, and see '
+                    'what it is worth from a dealer and as a trade-in, for {price}. For a car advertised with its plate '
+                    'hidden, or one not in Ireland yet.'),
     'shop.services': ('Car reports by reg for Irish cars, bought one at a time with no account: a history check, a '
                       'valuation and a valuation with a forecast. Looking the car up is free.'),
     'users.register': ('Create a free {app} account and keep track of the NCT, motor tax, insurance and '
@@ -38,6 +42,7 @@ FRONT_PAGE_TITLE = '{app}: look up your car and track its NCT, tax and servicing
 FRONT_PAGE_TITLE_WITH_CHECK = '{app}: car reg check, service history, NCT and tax tracker'
 CHECK_TITLE = 'Car reg check Ireland: car history check by reg | {app}'
 VALUATION_TITLE = 'Car valuation Ireland: value your car by reg | {app}'
+VALUE_TITLE = 'Value a car by make and model, without the reg | {app}'
 VIN_TITLE = 'VIN decoder: check a car by its VIN number | {app}'
 SERVICES_TITLE = 'Car reports by reg: history check, valuation and forecast | {app}'
 
@@ -79,11 +84,20 @@ def _vin_price():
     return '€%.2f' % (quick.price_cents(quick.KINDS['vin_decode']) / 100)
 
 
+def _value_price():
+    from garagesystem import quick
+    return '€%.2f' % (quick.price_cents(quick.KINDS['model_value']) / 100)
+
+
+# The pages a visitor buys a report from, each sold on its own with no account.
+SOLD_ALONE = ('shop.check', 'shop.valuation', 'quick.value', 'quick.vin', 'shop.services')
+
+
 def listed_endpoints():
     """The public pages that currently exist, in sitemap order."""
     pages = ['main.index']
     if _check_open():
-        pages += ['shop.check', 'shop.valuation', 'quick.vin', 'shop.services']      # all sold while reports are
+        pages += SOLD_ALONE      # all sold while reports are
     if _registration_open():
         pages.append('users.register')
     from garagesystem import tiers
@@ -104,7 +118,7 @@ def seo_context():
         and (endpoint == 'main.index' or not current_user.is_authenticated)
         and (endpoint != 'users.register' or _registration_open())
         and (endpoint != 'main.pricing' or _tiers_enforced())
-        and (endpoint not in ('shop.check', 'shop.valuation', 'quick.vin', 'shop.services') or _check_open())
+        and (endpoint not in SOLD_ALONE or _check_open())
     )
     seo = {
         'indexable': public and cfg.get('SYSTEM') != 'DEVELOPMENT',
@@ -121,6 +135,8 @@ def seo_context():
             description, full_title = description.replace('{price}', _check_price()), CHECK_TITLE
         elif endpoint == 'shop.valuation':
             description, full_title = description.replace('{price}', _valuation_price()), VALUATION_TITLE
+        elif endpoint == 'quick.value':
+            description, full_title = description.replace('{price}', _value_price()), VALUE_TITLE
         elif endpoint == 'quick.vin':
             description, full_title = description.replace('{price}', _vin_price()), VIN_TITLE
         elif endpoint == 'shop.services':
@@ -145,8 +161,9 @@ def robots_txt():
     if current_app.config.get('SYSTEM') == 'DEVELOPMENT':
         return 'User-agent: *\nDisallow: /\n'
     # The check's address is allowed exactly: under it are the private pages people collect their checks from.
+    # The sitemap is allowed by name: Google won't read one that robots.txt keeps it out of.
     allowed = (['/$'] + [url_for(e) + ('$' if e == 'shop.check' else '') for e in listed_endpoints() if e != 'main.index']
-               + ['/static/'])
+               + ['/sitemap.xml$', '/static/'])
     lines = ['User-agent: *'] + [f'Allow: {path}' for path in allowed] + ['Disallow: /', '']
     lines.append(f'Sitemap: {base_url()}/sitemap.xml')
     return '\n'.join(lines) + '\n'
