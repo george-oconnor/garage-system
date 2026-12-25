@@ -114,7 +114,7 @@ def lookup_vehicle(registration, user, garage_id, now=None):
 
     hit = _cached(reg, now)
     if hit:
-        return LookupResult(json.loads(hit.data_json), '', hit.raw_response, 'cache')
+        return LookupResult(_kept(hit), '', hit.raw_response, 'cache')
 
     if lookups_remaining(user, now) == 0:
         return LookupResult(None, used_up_message(user), None, 'limit')
@@ -167,7 +167,7 @@ def lookup_vin(vin, user, garage_id, now=None):
                    VehicleLookup.date_added >= now - timedelta(days=days))
            .order_by(VehicleLookup.date_added.desc()).first())
     if hit:
-        return LookupResult(json.loads(hit.data_json), '', hit.raw_response, 'cache')
+        return LookupResult(_kept(hit), '', hit.raw_response, 'cache')
     if lookups_remaining(user, now) == 0:
         return LookupResult(None, used_up_message(user), None, 'limit')
 
@@ -221,7 +221,7 @@ def lookup_for_visitor(registration, ip, now=None):
 
     hit = _cached(reg, now)
     if hit:
-        return LookupResult(json.loads(hit.data_json), '', hit.raw_response, 'cache')
+        return LookupResult(_kept(hit), '', hit.raw_response, 'cache')
 
     key = visitor_key(ip)
     since = now - timedelta(days=1)
@@ -264,7 +264,7 @@ def visitor_teaser(registration, now=None):
     hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
     if not hit:
         return teaser
-    data = json.loads(hit.data_json)
+    data = _kept(hit)
     try:
         raw = json.loads(hit.raw_response or '{}').get('result') or {}
     except (ValueError, AttributeError):
@@ -311,6 +311,17 @@ def waiting_car(session, now=None):
     return looked_up if (now or datetime.utcnow()) - at < VISITOR_CAR_WAITS else None
 
 
+def _kept(hit):
+    """The details a kept lookup found. Read through here so one kept
+    before the model's name was made whole (cars.utils.whole_model) reads
+    the same as one made now."""
+    from garagesystem.cars.utils import whole_model
+    data = json.loads(hit.data_json)
+    if isinstance(data, dict) and data.get('model'):
+        data['model'], data['variant'] = whole_model(data.get('model'), data.get('variant'))
+    return data
+
+
 def known(registration, now=None):
     """What a recent lookup of this registration found, as (details, the
     provider's raw answer), or None."""
@@ -318,7 +329,7 @@ def known(registration, now=None):
     hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
     if not hit:
         return None
-    return json.loads(hit.data_json), hit.raw_response
+    return _kept(hit), hit.raw_response
 
 
 def car_from(garage_id, registration, data, raw=None, image_url=None, watching=False):
@@ -366,7 +377,7 @@ def add_visitor_car(user, garage_id, registration, image_url=None, now=None):
     hit = _cached(reg, now or datetime.utcnow(), at_least_days=1) if reg and provider_configured() else None
     if not hit:
         return None
-    car = car_from(garage_id, reg, json.loads(hit.data_json), hit.raw_response, image_url)
+    car = car_from(garage_id, reg, _kept(hit), hit.raw_response, image_url)
     if car is None:
         return None
     if hit.user_id is None and hit.visitor_key:

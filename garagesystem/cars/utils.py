@@ -552,6 +552,25 @@ def _image_words(make, model):
     return f'{make_c.title()} {model_c.title()}', pattern
 
 
+# The word that finishes the name of a model known by a letter or a number.
+MODEL_WORDS = ('SERIES', 'CLASS')
+
+
+def whole_model(model, variant):
+    """(model, version) with the model's name whole. The register cuts a
+    car's description into the two at a space, and not always the same
+    space: an A-Class has come back as 'A SERIES' + '180 PROGRESSIVE' and as
+    'A' + 'SERIES 180 PROGRESSIVE'. An 'A' is no model to anyone (or to the
+    picture search), so a version that opens with the rest of the name
+    gives it back. Only for a model that is a letter or number by itself
+    ('A', '3', 'CLA'): a Discovery 'SERIES 2' keeps its version."""
+    model, variant = (model or '').strip(), (variant or '').strip()
+    first, _, rest = variant.partition(' ')
+    if model and len(model) <= 3 and model.replace('-', '').isalnum() and first.upper() in MODEL_WORDS:
+        return f'{model} {first}', rest.strip()
+    return model, variant
+
+
 def fetch_car_image(make, model, year=None, same_age=False):
     """A picture of this model from Wikimedia Commons, as a thumbnail URL, or
     None. The search there is loose (a Black Series CLK answers "A Series"),
@@ -677,10 +696,11 @@ def _lookup_oneauto(registration):
         cc = result.get('engine_capacity_cc')
         year = result.get('manufactured_year') or _s('first_registration_date')[:4]
         description = ' '.join(x for x in (_s('manufacturer_desc'), _s('model_desc'), _s('derivative_desc')) if x)
+        model, variant = whole_model(_s('model_desc'), _s('derivative_desc'))
         return {
             'make':         _s('manufacturer_desc'),
-            'model':        _s('model_desc'),
-            'variant':      _s('derivative_desc'),
+            'model':        model,
+            'variant':      variant,
             'colour':       _s('colour').title(),
             'fuel_type':    _s('fuel_type_desc'),
             'engine_size':  normalize_engine_size(cc) if cc else '',     # 0 for an electric car
