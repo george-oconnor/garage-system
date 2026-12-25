@@ -1136,5 +1136,5 @@
 </script>
 {% endif %}
 
-{% if slides %}{% with greet = just_added %}{% include 'cars/_welcome.html' %}{% endwith %}{% endif %}
+{% if slides %}{% with greet = just_added, slides_id = 'welcomeModal', slides_key = 'carWelcome' ~ car.id, slides_done = 'Go to my car' %}{% include 'cars/_welcome.html' %}{% endwith %}{% endif %}
 {% endblock content %}

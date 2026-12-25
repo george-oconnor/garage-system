@@ -504,17 +504,59 @@ input.qk-vin { max-width: 26rem; }
 .cw-steps span { color: #a9d6f0; font-size: .9375rem; }
 .cw-todo { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
 .cw-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px 24px; }
-.cw-foot .cp-btn { min-width: 96px; }
+.cw-foot .cp-btn { min-width: 96px; white-space: nowrap; }
 .cw-dots { display: flex; gap: 8px; margin: 0 auto; }
 .cw-dots span { width: 8px; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .35); transition: width .3s, background .3s; }
 .cw-dots span.is-on { width: 24px; background: #fff; }
-@media (max-width: 575.98px) { .cw .modal-content { border-radius: 0; } .cw-slide { padding: 56px 20px 16px; } }
+/* What a History Check's slides add: the verdict's seal, its three answers, a chart, a bar of keepers, a square a year. */
+.cw-seal { width: 104px; height: 104px; fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.cw-seal circle, .cw-seal path { stroke-dasharray: 1; }
+.cw .cw-good { color: #5ee0a0; }
+.cw .cw-bad { color: #ff9c8f; }
+.cw-checks { list-style: none; margin: 8px 0 0; padding: 0; width: min(100%, 400px); }
+.cw-checks li { display: flex; align-items: center; gap: 14px; padding: 14px 2px; text-align: left; font-size: 1.0625rem; border-top: 1px solid rgba(255, 255, 255, .16); }
+.cw-checks li:first-child { border-top: 0; }
+.cw-checks i { font-size: 1.375rem; color: #a9d6f0; line-height: 1; }
+.cw-checks strong { margin-left: auto; }
+.cw-wide { width: min(100%, 560px); }
+.cw-chart { display: block; width: 100%; overflow: visible; }
+.cw-line { fill: none; stroke: #5cc0f5; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.cw-area { fill: rgba(92, 192, 245, .16); }
+.cw-chart circle { fill: #06386a; stroke: #fff; stroke-width: 3.5; }
+.cw-ends { display: flex; justify-content: space-between; margin-top: 8px; color: #a9d6f0; font-size: .875rem; }
+.cw-bar { position: relative; height: 26px; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .12); }
+.cw-bar span { min-width: 3px; position: absolute; top: 0; bottom: 0; box-shadow: inset -2px 0 0 #06386a; }
+.cw-ticks { position: relative; height: 20px; margin-top: 8px; color: #a9d6f0; font-size: .875rem; }
+.cw-ticks span { position: absolute; transform: translateX(-50%); }
+.cw-years { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 480px; }
+.cw-years li { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font-size: .875rem; font-weight: 700; color: #a9d6f0; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); }
+.cw-years li[style] { color: #002041; box-shadow: none; }
+.cw-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; color: #cfe6f5; font-size: .9375rem; }
+.cw-years .cw-covered { background: rgba(92, 192, 245, .28); box-shadow: none; }
+.cw-legend i:not([style]) { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .5); }
+.cw-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; }
+.cw-points { list-style: none; margin: 8px 0 0; padding: 0; width: min(100%, 460px); display: grid; gap: 10px; }
+.cw-points li { background: rgba(255, 255, 255, .1); border-radius: 12px; padding: 12px 16px; text-align: left; font-weight: 600; }
+@media (max-width: 575.98px) { .cw .modal-content { border-radius: 0; } .cw-slide { padding: 56px 20px 16px; } .cw-foot { padding: 16px 20px 24px; gap: 10px; } .cw-foot .cp-btn { min-width: 84px; } .cw-dots { gap: 6px; } .cw-dots span { width: 7px; } .cw-dots span.is-on { width: 20px; } }
 @media (prefers-reduced-motion: no-preference) {
     .cw-slide.is-on .cw-in { animation: cwIn .55s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 90ms + 80ms); }
     .cw-back .cw-slide.is-on .cw-in { --from: -36px; }
     .cw-slide.is-on .cw-photo { animation-name: cwPhoto; animation-duration: .8s; }
+    .cw-slide.is-on .cw-seal circle { animation: cwDraw .7s ease-out both; }
+    .cw-slide.is-on .cw-seal path { animation: cwDraw .4s ease-out .55s both; }
+    .cw-slide.is-on .cw-seal { animation: cwPop .5s cubic-bezier(.3, 1.6, .5, 1) .6s both; }
+    .cw-slide.is-on .cw-line { animation: cwDraw 1.3s ease-in-out .35s both; }
+    .cw-slide.is-on .cw-area { animation: cwFade .7s ease-out 1.3s both; }
+    .cw-slide.is-on .cw-chart circle { animation: cwFade .25s ease-out calc(.35s + var(--at) * 1.2s) both; }
+    .cw-slide.is-on .cw-bar span { transform-origin: left; animation: cwGrow .45s ease-out calc(.4s + var(--at) * .8s) both; }
+    .cw-slide.is-on .cw-years li[style] { animation: cwSquare .4s cubic-bezier(.3, 1.6, .5, 1) calc(.4s + var(--n) * 60ms) both; }
     .cw-slide.is-on .cw-steps li:not(:last-child)::after { transform-origin: top; animation: cwLine .4s ease-out both; animation-delay: calc(var(--i, 0) * 90ms + 400ms); }
 }
 @keyframes cwIn { from { opacity: 0; transform: translateX(var(--from, 36px)); } to { opacity: 1; transform: none; } }
 @keyframes cwPhoto { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
 @keyframes cwLine { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes cwDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes cwPop { from { transform: scale(.94); } to { transform: none; } }
+@keyframes cwFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cwGrow { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes cwSquare { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
