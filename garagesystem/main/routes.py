@@ -64,7 +64,7 @@ def visitor_lookup():
     image = None
     if data and data.get('make') and data.get('model'):
         # A picture is a nicety: first_picture never loses the lookup over one.
-        image = photos.first_picture(data['make'], data['model'], data.get('year') or None, data.get('colour'),
+        image = photos.first_picture(data['make'], photos.sized(data['model'], data.get('variant')), data.get('year') or None, data.get('colour'),
                                      body=photos.body_in(looked_up.raw), same_age=True)
     from datetime import datetime
     session['visitor_car'] = {'registration': reg, 'image': image, 'at': datetime.utcnow().isoformat()}
@@ -103,7 +103,8 @@ def your_car_wrong_photo():
     looked_up = session.get('visitor_car')
     if looked_up and photos.report(looked_up.get('image'), session.setdefault('reporter', photos.visitor())):
         data = (known(looked_up['registration']) or ({},))[0]
-        looked_up['image'] = photos.free_picture(data.get('make'), data.get('model'), data.get('year') or None, same_age=True)
+        looked_up['image'] = photos.free_picture(data.get('make'), photos.sized(data.get('model'), data.get('variant')),
+                                                  data.get('year') or None, same_age=True)
         session['visitor_car'] = looked_up
     return redirect(url_for('main.your_car'))
 
@@ -311,8 +312,9 @@ def free_check(user_id):
     from garagesystem.models import User
     user = db.session.get(User, user_id) or abort(404)
     if request.form.get('give') == '1':
-        vouchers.give(user, 'history_check')
-        flash(f'{user.display_name} has a free History Check.', 'success')
+        given = vouchers.give(user, 'history_check')
+        told = vouchers.tell(given) if given is not None else 0
+        flash(f'{user.display_name} has a free History Check.' + (' Their phone has been told.' if told else ''), 'success')
     else:
         vouchers.take_back(user, 'history_check')
         flash(f'{user.display_name} no longer has a free History Check.', 'success')

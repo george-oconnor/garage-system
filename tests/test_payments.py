@@ -630,3 +630,39 @@ def test_a_free_report_goes_with_the_account(app, buyer):
     assert export_data(buyer)['free_reports'][0]['kind'] == 'history_check'
     delete_account(buyer)
     assert ReportVoucher.query.count() == 0
+
+
+def test_the_app_is_told_of_a_gift_and_so_is_the_phone(app, shop, buyer, api, client, monkeypatch):
+    import contextlib
+    from garagesystem import push, vouchers
+    from garagesystem.api import sign_in
+    device, key = sign_in(buyer, 'iPhone')
+    app_on_phone, head = app.test_client(), {'Authorization': f'Bearer {key}'}
+    gifts = lambda: app_on_phone.get('/api/v1/garage', headers=head).json['gifts']
+    assert gifts() == []
+    sent = []
+    monkeypatch.setattr(push, 'configured', lambda: True)
+    monkeypatch.setattr(push, '_client', contextlib.nullcontext)
+    monkeypatch.setattr(push, 'send', lambda c, d, title, body, data=None: sent.append((title, data)) or 'sent')
+    give = lambda: client.post(f'/settings/free-check/{buyer.id}', data={'give': '1'}, follow_redirects=True).get_data(as_text=True)
+    # A phone that doesn't take notifications: given all the same
+    assert 'has a free History Check.' in give() and sent == []
+    vouchers.take_back(buyer, 'history_check')
+    device.push_token = 'ab' * 32
+    _db.session.commit()
+    assert 'Their phone has been told.' in give()
+    [gift] = gifts()
+    assert sent == [("You've been gifted a free History Check", {'gift': gift['id'], 'car_id': buyer.car_id})]
+    assert (gift['key'], gift['name']) == ('history_check', 'History Check')
+    assert gift['cars'] == [{'car_id': buyer.car_id, 'needs': None, 'path': f'/cars/{buyer.car_id}/reports/order/history_check'}]
+    # Pressing it again gives and says nothing more; Apple refusing the key loses nothing
+    give()
+    assert len(sent) == 1 and len(gifts()) == 1
+    vouchers.take_back(buyer, 'history_check')
+    assert gifts() == []
+
+    def refuse(*a, **k):
+        raise push.PushError('no')
+    monkeypatch.setattr(push, 'send', refuse)
+    page = give()
+    assert 'has a free History Check.' in page and 'has been told' not in page and len(gifts()) == 1

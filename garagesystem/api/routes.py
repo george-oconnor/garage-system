@@ -183,7 +183,7 @@ def _picture_for(data, raw=None):
     from garagesystem.cars import photos
     if not (data and data.get('make') and data.get('model')):
         return None
-    return photos.first_picture(data['make'], data['model'], data.get('year') or None, data.get('colour'),
+    return photos.first_picture(data['make'], photos.sized(data['model'], data.get('variant')), data.get('year') or None, data.get('colour'),
                                 body=photos.body_in(raw), same_age=True)
 
 
@@ -264,7 +264,7 @@ def lookup_wrong_picture():
     if not photos.report(shown, photos.visitor()):
         raise ApiError(404, 'not_found', "That isn't a stock photo on show.")
     data = (known(sent.get('registration') if isinstance(sent.get('registration'), str) else '') or ({},))[0]
-    free = photos.free_picture(data.get('make'), data.get('model'), data.get('year') or None, same_age=True)
+    free = photos.free_picture(data.get('make'), photos.sized(data.get('model'), data.get('variant')), data.get('year') or None, same_age=True)
     return jsonify(picture=free or None, stock_picture=False)
 
 
@@ -436,7 +436,18 @@ def garage():
                                   'due_mileage': i['due_mileage'], 'notes': i['notes']}, i['car'], today))
                  for i in reminders.garage_due_items(place, today)]
     return jsonify(garage=shapes.garage(place, current_user), cars=[shapes.car(c, today) for c in cars],
-                   attention=attention, can=CAN)
+                   attention=attention, gifts=_gifts(cars), can=CAN)
+
+
+def _gifts(cars):
+    """The free reports waiting for this person, and where each is had."""
+    from garagesystem import vouchers
+    from garagesystem.cars import reports
+    return [{'id': v.id, 'key': v.kind, 'name': reports.KINDS[v.kind].name, 'about': reports.KINDS[v.kind].blurb,
+             'given': shapes.day(v.date_added.date()),
+             'cars': [{'car_id': c.id, 'needs': reports.missing_for(c, reports.KINDS[v.kind]),
+                       'path': f'/cars/{c.id}/reports/order/{v.kind}'} for c in cars]}
+            for v in vouchers.waiting(current_user) if v.kind in reports.KINDS]
 
 
 @api.route('/cars/<int:car_id>')
@@ -545,7 +556,7 @@ def add_car():
     found.current_mileage = _km(sent)
     looked_up = known(found.registration)       # what the register said, if it was asked a moment ago
     found.lookup_data = looked_up[1] if looked_up else None
-    found.image_url = photos.first_picture(found.make, found.model, found.year, found.color,
+    found.image_url = photos.first_picture(found.make, photos.sized(found.model, found.variant), found.year, found.color,
                                            body=photos.body_in(found.lookup_data))
     found.image_until = photos.until_of(found.image_url)
     db.session.add(found)
@@ -564,6 +575,7 @@ def change_car(car_id):
     """Replaces the car's own details, so every field is sent. `mileage` is
     the exception: left out, the reading the car has is kept."""
     from garagesystem.cars.routes import _sync_purchase_mileage_log
+    from garagesystem.cars import photos
     from garagesystem.cars.utils import fetch_car_image
     found = get_car_or_404(car_id)
     sent = _sent()
@@ -573,7 +585,7 @@ def change_car(car_id):
         change_reading(found, _km(sent))
     _sync_purchase_mileage_log(found)
     if (found.make, found.model) != was or not found.image_url:
-        found.image_url = fetch_car_image(found.make, found.model, found.year)
+        found.image_url = fetch_car_image(found.make, photos.sized(found.model, found.variant), found.year)
         found.image_until = None
     found.date_modified = datetime.utcnow()
     db.session.commit()

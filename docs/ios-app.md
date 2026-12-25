@@ -257,8 +257,13 @@ another phone out.
                     "stage": "soon", "due_date": "2026-01-31", "days_left": 37,
                     "due_mileage": null, "km_left": null, "notes": null}]}],
  "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ],
+ "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
+            "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
  "can": ["cars", "events", "reports"]}
 ```
+
+- `gifts` are free reports George has given this person and they haven't used:
+  see **Gifts** below. Usually empty.
 
 - `can` names what the interface has calls for beyond the first version:
   `cars` (adding, changing and deleting a car), `events` (changing and
@@ -497,6 +502,34 @@ plan. `403 wrong_password`; `409 cannot_delete` with the reason in `message`.
 Say plainly that it can't be undone before sending it.
 
 Changing the name, the password or the plan happens on the site.
+
+## Gifts
+
+George can give someone a free report from the site's Admin page. The app
+tells them once, the next time they open it or sign in.
+
+- After signing in, and whenever `GET /garage` is read, look at `gifts`. For
+  one this phone hasn't shown yet, show a sheet over the garage: "You've been
+  gifted a free History Check", the `about` line, a button "Get it" and a
+  "Later". Use `name`, not fixed words: it may be another report one day.
+- Remember on the phone the `id`s already shown, for each account, so the
+  sheet appears once. The site doesn't keep this. One that is used, or taken
+  back, drops out of `gifts` by itself.
+- "Get it": with one car in `cars`, open its `path` through `POST /web-link`;
+  with several, ask which car first; with none, go to Add Car. It is free, so
+  don't show Apple's notice about paying outside the app and don't ask for a
+  `purchase_token`.
+- `needs` is a sentence when the car lacks something. For a History Check that
+  is its mileage. Open the page all the same: it asks for it there. (Asking in
+  the app first with `POST /cars/<id>/mileage` is nicer, if it is easy.)
+- After "Later" it isn't lost: the report's `price` in `/shop` is 0. Show
+  "Free" there and on the car's own screen, never "€0.00".
+- When the browser closes, read `/garage` and the car again.
+- A notification is sent when a gift is given: `{"gift": 3, "car_id": 7}`,
+  without `car_id` when they have several cars or none. Tapping it opens the
+  sheet for that gift, even if it has been shown. If that `id` is no longer
+  in `gifts`, open the garage.
+- `gifts` may be missing from an older answer: treat that as empty.
 
 ## Notifications
 
