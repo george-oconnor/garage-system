@@ -318,6 +318,7 @@ def apply_refresh(car, report):
     """Keep the fresh answer on the car, which is where its facts, NCT date
     and tax estimate are read from, and fill in anything the car is missing.
     What the owner typed is never overwritten."""
+    from garagesystem.cars.utils import whole_model
     result = report.result
     if not (result.get('manufacturer_desc') or result.get('model_desc')):
         report.status, report.error, report.cost_cents = 'failed', 'The register has no car with this registration.', 0
@@ -327,7 +328,7 @@ def apply_refresh(car, report):
         'color': str(result.get('colour') or '').title(),
         'vin': str(result.get('vehicle_identification_number') or '').upper(),
         'transmission': str(result.get('transmission_desc') or '').title(),
-        'variant': str(result.get('derivative_desc') or ''),
+        'variant': whole_model(str(result.get('model_desc') or ''), str(result.get('derivative_desc') or ''))[1],
     }
     for field, value in fill.items():
         if value and not (getattr(car, field) or '').strip():

@@ -228,6 +228,35 @@ def test_oneauto_lookup_fills_colour_vin_and_transmission(app, monkeypatch):
     assert utils.normalize_transmission(data['transmission']) == 'Automatic'
 
 
+def test_a_model_known_by_a_letter_keeps_its_whole_name(app, monkeypatch):
+    """The register cuts 'A SERIES 180 ...' into model and version at either space."""
+    from garagesystem.cars import utils
+    assert utils.whole_model('A', 'SERIES 180 PROGRESSIVE LIN') == ('A SERIES', '180 PROGRESSIVE LIN')
+    assert utils.whole_model('A SERIES', '180 PROGRESSIVE LIN') == ('A SERIES', '180 PROGRESSIVE LIN')
+    assert utils.whole_model('3', 'Series 320D M SPORT') == ('3 Series', '320D M SPORT')
+    assert utils.whole_model('E', 'CLASS') == ('E CLASS', '') and utils.whole_model('CLA', 'CLASS 200') == ('CLA CLASS', '200')
+    # A model with a name of its own keeps its version as it came
+    assert utils.whole_model('DISCOVERY', 'SERIES 2 TD5') == ('DISCOVERY', 'SERIES 2 TD5')
+    assert utils.whole_model('LEAF', 'E TEKNA') == ('LEAF', 'E TEKNA') and utils.whole_model('', 'SERIES') == ('', 'SERIES')
+    assert utils.whole_model('A', None) == ('A', '') and utils.whole_model(None, None) == ('', '')
+    split = dict(ONEAUTO_RESULT, manufacturer_desc='MERCEDES BENZ', model_desc='A', derivative_desc='SERIES 180 PROGRESSIVE LIN')
+    _oneauto(app, monkeypatch, 200, {'success': True, 'result': split})
+    with app.app_context():
+        data, error, raw = utils.lookup_vehicle_api('241-D-561')
+        assert (data['make'], data['model'], data['variant']) == ('MERCEDES BENZ', 'A SERIES', '180 PROGRESSIVE LIN')
+        assert data['description'] == 'MERCEDES BENZ A SERIES 180 PROGRESSIVE LIN'
+        # A lookup kept before this reads the same when it is used again
+        import json
+        from garagesystem import db
+        from garagesystem.cars.lookup import known
+        from garagesystem.models import VehicleLookup
+        db.session.add(VehicleLookup(registration='241D561', provider='oneauto', success=True, charged=True, raw_response=raw,
+                                     data_json=json.dumps(dict(data, model='A', variant='SERIES 180 PROGRESSIVE LIN'))))
+        db.session.commit()
+        kept = known('241-D-561')[0]
+        assert (kept['model'], kept['variant']) == ('A SERIES', '180 PROGRESSIVE LIN')
+
+
 def test_oneauto_failures(app, monkeypatch):
     from garagesystem.cars import utils
     with app.app_context():
