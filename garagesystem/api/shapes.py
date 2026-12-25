@@ -126,6 +126,20 @@ def event(e):
     }
 
 
+def shelf_item(item):
+    return {'id': item.id, 'name': item.name, 'category': item.category, 'part_number': item.part_number,
+            'quantity': item.quantity, 'unit': item.unit, 'cost_each': item.unit_cost,
+            'restock_at': item.min_quantity, 'low': bool(item.is_low), 'location': item.location,
+            'fits': item.fits, 'notes': item.notes, 'restocked': moment(item.last_restocked)}
+
+
+def shelf_use(line):
+    """A job that took something from the shelf."""
+    e = line.event
+    return {'event_id': e.id, 'car_id': e.car_id, 'title': e.title, 'date': day(e.date),
+            'car': f'{e.car.make} {e.car.model}'.strip() or e.car.registration, 'quantity': line.quantity}
+
+
 def schedule_line(item):
     return {'id': item.id, 'name': item.name, 'every_km': item.interval_km, 'every_months': item.interval_months,
             'is_service': bool(item.is_service)}

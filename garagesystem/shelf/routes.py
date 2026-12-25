@@ -29,6 +29,22 @@ def _apply_form(item, form):
         item.last_restocked = datetime.utcnow()
 
 
+def adjust_quantity(item, delta):
+    """Add to what's on the shelf, or take from it. Never below nothing."""
+    item.quantity = max(0.0, round(item.quantity + delta, 3))
+    if delta > 0:
+        item.last_restocked = datetime.utcnow()
+
+
+def remove_item(item):
+    """Take an item off the shelf. History that used it is kept."""
+    # SQLite doesn't enforce ON DELETE SET NULL unless foreign keys are on,
+    # so unlink anything pointing here explicitly.
+    for model in (EventLineItem, TaskPart, Task):
+        model.query.filter_by(stock_item_id=item.id).update({'stock_item_id': None})
+    db.session.delete(item)
+
+
 @shelf.route('/shelf')
 @login_required
 def view_shelf():
@@ -87,9 +103,7 @@ def adjust_item(item_id):
     except ValueError:
         delta = 0
     if delta:
-        item.quantity = max(0.0, round(item.quantity + delta, 3))
-        if delta > 0:
-            item.last_restocked = datetime.utcnow()
+        adjust_quantity(item, delta)
         db.session.commit()
     return redirect(url_for('shelf.view_shelf') + f'#stock-{item.id}')
 
@@ -99,11 +113,7 @@ def adjust_item(item_id):
 def delete_item(item_id):
     item = get_stock_or_404(item_id)
     name = item.name
-    # SQLite doesn't enforce ON DELETE SET NULL unless foreign keys are on,
-    # so unlink anything pointing here explicitly.
-    for model in (EventLineItem, TaskPart, Task):
-        model.query.filter_by(stock_item_id=item.id).update({'stock_item_id': None})
-    db.session.delete(item)
+    remove_item(item)
     db.session.commit()
     flash(f'{name} removed from the shelf.', 'success')
     return redirect(url_for('shelf.view_shelf'))
