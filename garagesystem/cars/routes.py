@@ -4,7 +4,7 @@ from datetime import datetime, date
 
 from garagesystem import db, limiter, payments, tiers, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
-from garagesystem.cars import cartell, certs, past, photos, plan, reports
+from garagesystem.cars import cartell, certs, past, photos, plan, reports, welcome
 from garagesystem.cars import vin as vins
 from garagesystem.tenancy import (all_cars_query, cars_query, current_garage, garage_id, get_car_or_404,
                                   get_mileage_log_or_404, watched_query)
@@ -308,7 +308,7 @@ def view_car(car_id):
         equipment=past.equipment(check['report']) if check else [],
         check_details=past.details_of(check['report']) if check else {},
         my_reports=[(r, reports.KINDS[r.kind], reports.headline(r)) for r in car.reports
-                    if r.kind in reports.KINDS and r.status != 'pending'],
+                    if r.kind in reports.KINDS and r.status not in ('pending', 'failed')],
         earlier_points=reports.earlier_readings(car, car.records_start or date.today()),
         earlier_tests=past.earlier_tests(car) if not check else [],
         pdf_locked=not tiers.current().history_pdf,
@@ -319,6 +319,8 @@ def view_car(car_id):
         build_left=reports.time_left(build) if build is not None else None,
         since_bought=since_bought if since_bought and since_bought > 0 else None,
         report_kinds=reports.on_offer(current_user, car),
+        found=welcome.found(car), just_added=welcome.is_new(car), slides=[] if car.watching else welcome.slides(car),
+        todo_types=welcome.EVENT_TYPES,
         report_offers=[reports.offer(car, k) for k in reports.on_offer(current_user, car)],
         report_latest={k: reports.latest(car, k) for k in reports.KINDS}, car_value=reports.latest_value(car),
         reports_pending=[r for r in car.reports if r.status == 'pending'],
@@ -546,6 +548,10 @@ def view_report(car_id, report_id):
                 analytics.refunded(bought)
                 flash(f"There was a problem fetching the {kind.name.lower()} for your car. "
                       f"You have been refunded €{bought.amount_cents / 100:.2f}.", 'refund')
+            else:
+                flash(f"The {kind.name} couldn't be fetched.", 'warning')
+    if report.status == 'failed':       # nothing in it to read
+        return redirect(url_for('cars.view_car', car_id=car.id))
     is_check = report.kind == 'history_check' and report.status == 'ready'
     if is_check:
         cartell.ensure_page(report)

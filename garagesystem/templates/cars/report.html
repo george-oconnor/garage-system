@@ -22,8 +22,6 @@
 {% if report.status == 'pending' %}
 <div class="cp-note">The provider is still preparing this report. It usually takes under a minute.
     <a class="fw-semibold" href="{{ url_for('cars.view_report', car_id=car.id, report_id=report.id) }}">Check again</a>.</div>
-{% elif report.status == 'failed' %}
-<div class="cp-note cp-note-bad">This report could not be fetched{% if report.error %}: {{ report.error }}{% endif %}.</div>
 {% elif report.status == 'expired' %}
 <div class="cp-note">This report was yours to read for 24 hours and is no longer held.
     <a class="fw-semibold" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">Get it again</a>.</div>

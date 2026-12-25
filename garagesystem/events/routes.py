@@ -204,6 +204,10 @@ def add_event(car_id):
         if len(picked) == 1:
             form.title.data = picked[0].name
 
+    # A button for one kind of event, such as "Motor tax renewal" when a car is added.
+    if request.method == 'GET' and request.args.get('type') in [value for value, _ in form.event_type.choices]:
+        form.event_type.data = request.args['type']
+
     if form.validate_on_submit():
         # NCT tests are always carried out by a third-party test centre.
         is_third_party = form.provider_type.data == 'ThirdParty' or form.event_type.data == 'NCT'

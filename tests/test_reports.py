@@ -153,9 +153,10 @@ def test_failure_costs_nothing_and_says_why(admin, car, api):
     report = CarReport.query.one()
     assert (report.status, report.cost_cents) == ('failed', 0)
     assert 'Get a valuation · €0.84' in page and 'cp-num cp-blank' in page     # still no figure, so the way to get one
-    # It is listed among the car's reports as failed, with nothing to open
-    assert 'Valuation <span class="cp-pill cp-pill-red">Failed</span>' in page and 'Could not be fetched, and not charged' in page
-    assert f'/cars/{car.id}/reports/{report.id}"' not in page
+    # It isn't among the car's reports afterwards, and its own address leads back to the car
+    page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'Failed' not in page and 'Could not be fetched' not in page and f'/cars/{car.id}/reports/{report.id}"' not in page
+    assert admin.get(f'/cars/{car.id}/reports/{report.id}').headers['Location'].endswith(f'/cars/{car.id}')
     # ...while one that worked keeps its link and its Open button
     api['answers'] = [Answer(VALUATION)]
     admin.post(f'/cars/{car.id}/reports/order/valuation')
@@ -343,7 +344,7 @@ def test_register_details_sit_apart_from_your_own(admin, car, api):
     admin.post(f'/cars/{car.id}/reports/order/refresh')
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
     yours, register = page.index('Your details'), page.index('From the register')
-    assert yours < page.index('Mileage now') < register < page.index('>Owners<')
+    assert yours < page.index('Mileage now') < register < page.index('>Owners<', register)
     assert 'Last check ' in page and '(you have Burgundy)' in page
 
 

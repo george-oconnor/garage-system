@@ -338,7 +338,7 @@ def test_a_report_still_being_prepared_is_refunded_if_it_then_fails(app, shop, b
     if report.status != 'pending':
         pytest.skip('the provider stand-in has no "still preparing" answer')
     assert Purchase.query.one().status == 'delivered' and stripe.refunds == []
-    page = shop.get(r.headers['Location']).get_data(as_text=True)                 # looking at it asks again
+    page = shop.get(r.headers['Location'], follow_redirects=True).get_data(as_text=True)     # looking at it asks again
     assert CarReport.query.one().status == 'failed'
     assert Purchase.query.one().status == 'refunded' and stripe.refunds == ['pi_cs_test_1'] and 'You have been refunded €2.99.' in page and 'id="refundModal"' in page
 

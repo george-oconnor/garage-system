@@ -996,12 +996,12 @@ def shop():
     for found in sorted(place.cars, key=lambda c: (c.watching, c.id)):
         for r in sorted(found.reports, key=lambda r: (r.date_added, r.id), reverse=True):
             kind = reports.KINDS.get(r.kind)
-            if kind is None:
+            if kind is None or r.status == 'failed':
                 continue
             kept.append({'id': r.id, 'car_id': found.id, 'key': r.kind, 'name': kind.name,
                          'date': shapes.day(r.date_added.date()), 'mileage': r.mileage,
                          'says': reports.headline(r) or None, 'status': r.status,
-                         # One that failed, or whose answer is no longer held, has nothing to open.
+                         # One whose answer is no longer held has nothing to open.
                          'path': f'/cars/{found.id}/reports/{r.id}' if r.status in ('ready', 'pending') else None})
     # A History Check on any car by its plate, in the garage or not (shop.check).
     by_plate = None
