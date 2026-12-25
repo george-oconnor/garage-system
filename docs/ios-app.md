@@ -369,6 +369,8 @@ Everything in it is text ready to show.
  "action": null, "link": null, "footnote": null}
 ```
 
+- A finished History Check also has `slides`, and `greet` true for its first 14
+  days; `docs/ios-check-slides.md` has what is in them and how to show them.
 - `status` is `ready`, `pending`, `failed` or `expired`. Anything but `ready`
   has no blocks: show `notice` (`{"text", "tone"}`). Asking for a `pending`
   report checks on it, and refunds it if it has failed, as opening its page does.

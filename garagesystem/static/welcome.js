@@ -1,12 +1,12 @@
-/* The slides that greet a car just added (templates/cars/_welcome.html). */
+/* Slides over a page: a car just added, a History Check (templates/cars/_welcome.html). */
 document.addEventListener('DOMContentLoaded', function () {
-    var box = document.getElementById('welcomeModal');
+    var box = document.querySelector('.cw');
     if (!box) return;
     var slides = [].slice.call(box.querySelectorAll('.cw-slide'));
     var dots = [].slice.call(box.querySelectorAll('.cw-dots span'));
     var back = box.querySelector('[data-cw="back"]'), next = box.querySelector('[data-cw="next"]');
     var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var key = 'carWelcome' + box.dataset.car, at = 0, run = 0;
+    var key = box.dataset.seen, at = 0, run = 0;
     var modal = new bootstrap.Modal(box);
 
     // Numbers run up to their figure. The figure itself is in the page, so
@@ -35,7 +35,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         dots.forEach(function (d, n) { d.classList.toggle('is-on', n === i); });
         back.hidden = i === 0;
-        next.textContent = i === slides.length - 1 ? 'Go to my car' : 'Next';
+        next.textContent = i === slides.length - 1 ? box.dataset.done : 'Next';
         box.setAttribute('aria-labelledby', 'cw-title-' + i);
         count(slides[i]);
         if (focus) next.focus();

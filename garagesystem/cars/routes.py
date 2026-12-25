@@ -4,7 +4,7 @@ from datetime import datetime, date
 
 from garagesystem import db, limiter, payments, tiers, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
-from garagesystem.cars import cartell, certs, past, photos, plan, reports, welcome
+from garagesystem.cars import cartell, certs, check_slides, past, photos, plan, reports, welcome
 from garagesystem.cars import vin as vins
 from garagesystem.tenancy import (all_cars_query, cars_query, current_garage, garage_id, get_car_or_404,
                                   get_mileage_log_or_404, watched_query)
@@ -567,6 +567,7 @@ def view_report(car_id, report_id):
         findings=reports.check_summary(car, report) if is_check else None,
         past=past.past_life(car, report, worth) if is_check else None,
         life=past.life_chart(report) if is_check else None,
+        slides=check_slides.slides(car, report) if is_check else [], slides_new=check_slides.is_new(report),
         everything=past.everything(report) if is_check else [],
         register=reports.register_sections(report) if report.kind == 'refresh' else None,
         past_years=reports.timeline_by_year(report) if report.kind == 'history_check' else None,

@@ -1,7 +1,9 @@
-{# The greeting for a car just added: a few slides of what the register told
-   us (cars.welcome.slides). It opens by itself once in each browser, and
-   from "See it as slides" on the What We Found card at any time. #}
-<div class="modal fade cw" id="welcomeModal" tabindex="-1" aria-labelledby="cw-title-0" aria-hidden="true" data-car="{{ car.id }}" data-greet="{{ 'yes' if greet else 'no' }}">
+{# Slides over the page: the greeting for a car just added (cars.welcome.slides)
+   and a History Check told in a few (cars.check_slides.slides). They open by
+   themselves once in each browser when `greet` is set, and from any button
+   with data-cw-open at any time. `slides_key` is what the browser remembers
+   them by, `slides_done` what the last button says. #}
+<div class="modal fade cw" id="{{ slides_id }}" tabindex="-1" aria-labelledby="cw-title-0" aria-hidden="true" data-seen="{{ slides_key }}" data-done="{{ slides_done }}" data-greet="{{ 'yes' if greet else 'no' }}">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-fullscreen-sm-down">
         <div class="modal-content cp">
             <button type="button" class="btn-close btn-close-white cw-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -12,13 +14,46 @@
                 {% if display_img %}<div class="cw-photo cw-in"><img src="{{ display_img }}" alt=""{% if car.stock_until %} class="cp-stock"{% endif %}></div>{% endif %}
                 <span class="reg-plate cw-in">{{ car.registration | format_reg }}</span>
                 {% endif %}
+                {% if s.tone %}
+                <svg class="cw-seal cw-{{ s.tone }}" viewBox="0 0 96 96" aria-hidden="true">
+                    <circle cx="48" cy="48" r="43" pathLength="1"/>
+                    {% if s.tone == 'good' %}<path d="M29 50l13 13 26-29" pathLength="1"/>{% else %}<path d="M48 26v28" pathLength="1"/><path d="M48 68v.5" pathLength="1"/>{% endif %}
+                </svg>
+                {% endif %}
                 <h2 class="cw-in" id="cw-title-{{ loop.index0 }}">{{ s.title }}</h2>
                 {% if s.text %}<p class="cw-text cw-in">{{ s.text }}</p>{% endif %}
                 {% if s.numbers %}
                 <div class="cw-numbers">
-                    {% for n in s.numbers %}<div class="cw-in"><p class="cp-num"><span data-count="{{ n.value }}">{{ '{:,}'.format(n.value) }}</span> <small>{{ n.unit }}</small></p><p class="cw-label">{{ n.label }}</p></div>{% endfor %}
+                    {% for n in s.numbers %}<div class="cw-in"><p class="cp-num">{{ n.prefix }}<span data-count="{{ n.value }}">{{ '{:,}'.format(n.value) }}</span>{% if n.unit %} <small>{{ n.unit }}</small>{% endif %}</p><p class="cw-label">{{ n.label }}</p></div>{% endfor %}
                 </div>
                 {% endif %}
+                {% if s.checks %}
+                <ul class="cw-checks">
+                    {% for c in s.checks %}<li class="cw-in"><i class="bi {{ {'good': 'bi-check-circle-fill', 'bad': 'bi-exclamation-circle-fill'}.get(c.tone, 'bi-question-circle') }}{{ ' cw-' ~ c.tone if c.tone }}" aria-hidden="true"></i><span>{{ c.label }}</span><strong>{{ c.value }}</strong></li>{% endfor %}
+                </ul>
+                {% endif %}
+                {% if s.chart %}
+                <div class="cw-wide cw-in">
+                    <svg class="cw-chart" viewBox="0 0 600 190" aria-hidden="true">
+                        <path class="cw-area" d="M10 180{% for p in s.chart %} L{{ 10 + p.x * 5.8 }} {{ 180 - p.y * 1.65 }}{% endfor %} L590 180Z"/>
+                        <path class="cw-line" pathLength="1" d="{% for p in s.chart %}{{ 'M' if loop.first else ' L' }}{{ 10 + p.x * 5.8 }} {{ 180 - p.y * 1.65 }}{% endfor %}"/>
+                        {% for p in s.chart %}<circle cx="{{ 10 + p.x * 5.8 }}" cy="{{ 180 - p.y * 1.65 }}" r="7" style="--at: {{ p.x / 100 }}"/>{% endfor %}
+                    </svg>
+                    <div class="cw-ends" aria-hidden="true">{% for t in s.ticks %}<span>{{ t.label }}</span>{% endfor %}</div>
+                </div>
+                {% endif %}
+                {% if s.bar %}
+                <div class="cw-wide cw-in">
+                    <div class="cw-bar">{% for b in s.bar %}<span style="left: {{ b.left }}%; width: {{ b.width }}%; background: {{ b.colour }}; --at: {{ b.left / 100 }}" title="{{ b.label }}, {{ b.when }}"></span>{% endfor %}</div>
+                    <div class="cw-ticks" aria-hidden="true">{% for t in s.ticks %}<span style="left: {{ t.left }}%">{{ t.label }}</span>{% endfor %}</div>
+                </div>
+                {% endif %}
+                {% if s.years %}
+                <ol class="cw-years">
+                    {% for y in s.years %}<li{% if y.colour %} style="background: {{ y.colour }}; --n: {{ loop.index0 }}"{% elif y.what %} class="cw-covered"{% endif %} title="{{ y.year }}: {{ y.what or 'No test in date' }}"><span aria-hidden="true">{{ "'%02d" % (y.year % 100) }}</span><span class="visually-hidden">{{ y.year }}: {{ y.what or 'No test in date' }}</span></li>{% endfor %}
+                </ol>
+                {% endif %}
+                {% if s.legend %}<div class="cw-legend cw-in">{% for l in s.legend %}<span><i{% if l.colour %} style="background: {{ l.colour }}"{% endif %}></i>{{ l.label }}</span>{% endfor %}</div>{% endif %}
                 {% if s.chips %}<div class="cp-chips cw-chips">{% for c in s.chips %}<span class="cp-chip cw-in">{{ c }}</span>{% endfor %}</div>{% endif %}
                 {% if s.steps %}
                 <ol class="cw-steps">
@@ -30,6 +65,7 @@
                     {% for r in s.rows %}<div class="cw-in"><p class="cp-num cw-row">{{ r.value }}</p><p class="cw-label">{{ r.label }}</p></div>{% endfor %}
                 </div>
                 {% endif %}
+                {% if s.points %}<ul class="cw-points">{% for p in s.points %}<li class="cw-in">{{ p }}</li>{% endfor %}</ul>{% endif %}
                 {% if s.todo %}
                 <div class="cw-todo">
                     {% for t in s.todo %}

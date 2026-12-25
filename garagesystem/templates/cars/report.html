@@ -16,6 +16,7 @@
     <h1>{{ kind.name }}</h1>
     <p class="cp-band-sub"><span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span>
         <span>{{ day_text(report.date_added) }}{% if report.mileage %} · at {{ '{:,}'.format(report.mileage) }} km{% endif %}</span></p>
+    {% if slides %}<div class="cp-actions mt-3"><button type="button" class="cp-btn" data-cw-open>See It As Slides</button></div>{% endif %}
 </section>
 
 <div class="cp-stack">
@@ -206,5 +207,9 @@
 <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
 {% include 'cars/_life_chart.html' %}
 {% include 'cars/_tip.html' %}
+{% endif %}
+{% if slides %}
+{% set display_img = url_for('cars.car_photo', car_id=car.id, v=car.image_custom) if car.image_custom else car.picture %}
+{% with greet = slides_new, slides_id = 'checkModal', slides_key = 'checkSlides' ~ report.id, slides_done = 'Full report' %}{% include 'cars/_welcome.html' %}{% endwith %}
 {% endif %}
 {% endblock content %}

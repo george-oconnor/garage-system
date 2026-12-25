@@ -25,7 +25,7 @@ Everything is text ready to show: the app formats nothing.
 from datetime import date as _date
 from itertools import groupby
 
-from garagesystem.cars import past as pasts, reports
+from garagesystem.cars import check_slides, past as pasts, reports
 from garagesystem.cars.reports import day_text
 
 
@@ -72,6 +72,7 @@ def document(car, report, kind, refunded=None):
         'id': report.id, 'car_id': car.id, 'key': report.kind, 'name': kind.name,
         'date': report.date_added.date().isoformat(), 'mileage': report.mileage, 'status': report.status,
         'notice': None, 'lead': None, 'blocks': [], 'action': None, 'link': None, 'footnote': None,
+        'slides': [], 'greet': False,
     }
     if report.status == 'pending':
         doc['notice'] = {'text': 'The provider is still preparing this report. It usually takes under a minute.'}
@@ -203,6 +204,7 @@ def _year(year):
 def _history_check(doc, car, report):
     outer = report.result.get('report_details') or {}
     details = outer.get('report_details') or {}
+    doc['slides'], doc['greet'] = check_slides.slides(car, report), check_slides.is_new(report)
     findings = reports.check_summary(car, report)
     past = pasts.past_life(car, report, reports.worth(car))
     if past and findings:
