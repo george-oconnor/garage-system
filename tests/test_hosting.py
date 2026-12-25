@@ -34,6 +34,23 @@ def test_no_redirect_unless_configured(app):
     assert app.test_client().get('/privacy', headers={'Host': 'anything.example'}).status_code == 200
 
 
+def test_app_site_association(app):
+    """Apple reads this to treat the phone app and the site as one account for
+    saved passwords: JSON, at this address, for anyone, with no redirect."""
+    anon = app.test_client()
+    r = anon.get('/.well-known/apple-app-site-association')
+    assert r.status_code == 200 and r.mimetype == 'application/json'
+    assert r.get_json() == {'webcredentials': {'apps': ['R24JGBG8AK.com.georgeoc.toomanycars']}}
+    assert 'max-age' in r.headers['Cache-Control']
+    # The settings win where they are set
+    app.config.update(APPLE_TEAM_ID='TEAM123456', APPLE_BUNDLE_ID='ie.example.app')
+    assert anon.get('/.well-known/apple-app-site-association').get_json()['webcredentials']['apps'] == [
+        'TEAM123456.ie.example.app']
+    # On the real host too, and it isn't a page for search engines
+    app.config.update(APPLE_TEAM_ID='', APPLE_BUNDLE_ID='', CANONICAL_HOST='toomanycars.ie')
+    assert anon.get('/.well-known/apple-app-site-association', headers={'Host': 'toomanycars.ie'}).status_code == 200
+
+
 def test_robots(app):
     anon = app.test_client()
     assert 'Disallow: /' in anon.get('/robots.txt').get_data(as_text=True)

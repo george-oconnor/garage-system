@@ -211,6 +211,14 @@ confirmed yet; the site has just sent the link again. Ten tries a minute.
 
 `POST /logout` → `204`. The key stops working.
 
+The site serves `/.well-known/apple-app-site-association` naming the app
+(`R24JGBG8AK.com.georgeoc.toomanycars`) under `webcredentials`. With
+`webcredentials:toomanycars.ie` in the app's Associated Domains, iOS treats
+the two as one account: a password saved for the site is offered above the
+keyboard in the app, one typed into the app is saved under the site's name,
+and sign-up can be offered a strong password. Mark the fields `.username`,
+`.password` and `.newPassword`.
+
 `GET /me` → `{"user": {...}, "garage": {...}, "device": {...}}`
 
 ```json
