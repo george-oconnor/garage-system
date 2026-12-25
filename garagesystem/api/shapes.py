@@ -41,6 +41,17 @@ def garage(g, u):
     }
 
 
+def visitor_car(teaser, image=None):
+    """The car someone with no account looked up, as far as they are shown it
+    (cars.lookup.visitor_teaser)."""
+    return {
+        'registration': teaser['registration'], 'found': bool(teaser['found']), 'name': teaser['name'] or None,
+        'year': teaser['year'], 'county': teaser['county'] or None,
+        'facts': [{'label': label, 'value': value} for label, value in teaser['facts']],
+        'picture': image or None,
+    }
+
+
 def device(d, current=None):
     return {'id': d.id, 'name': d.name, 'model': d.model, 'app_version': d.app_version,
             'notifications': bool(d.push_token), 'signed_in': moment(d.date_added), 'last_seen': moment(d.last_seen),

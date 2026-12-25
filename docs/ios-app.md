@@ -10,24 +10,67 @@ Where this brief and the code disagree, the code wins: the interface lives in
 
 ## Starting with a plate
 
-Someone with no account can start in the app the way they do on the front
-page: with their car's registration. The site's own plate box does the work
-(the robot check, the look-up, the sign-up form beside the car, the
-confirmation email), so the app only has to hand the plate over. Open
+Someone with no account starts in the app the way they do on the front page:
+with their car's registration. The app's own screens do it, over four calls
+that answer without a key. They keep the pages' limits and the same robot
+check, and are tested in `tests/test_visitor_lookup.py`.
 
-`https://toomanycars.ie/#plate=201D12345`
+`GET /api/v1/start` says what can be offered:
 
-in the in-app browser, letters and digits only. The page fills its plate box
-from what follows the `#` and sends it, and the person lands on their car
-with the sign-up form beside it. The plate is after the `#` so the address
-the server is asked for doesn't carry it. The same works on `/check`,
-`/valuation` and `/services`, which have the plate box too. When the browser
-closes, show the sign-in screen: the account has to be confirmed from the
-email before it can sign in.
+```json
+{"sign_up": true, "lookup": true, "robot_check": "https://toomanycars.ie/api/v1/robot-check"}
+```
 
-If sign-up or look-ups are closed the front page has no plate box, so
-nothing is done with the plate and the person sees the page as anyone would.
+`sign_up` false means no new accounts just now; `lookup` false means an
+account can be made but a plate can't be looked up first. `robot_check` is
+null when the site asks for no robot check.
 
+**The robot check.** `robot_check` is a page that holds the site's robot
+check and nothing else. Load it in a `WKWebView` with a script message
+handler named `robot`, kept out of sight. The page posts `{"token": "..."}`
+when it has an answer, `{"token": null}` when that answer has expired, and
+`{"asking": true}` / `{"asking": false}` around the rare times it wants a
+tap, which is when the app makes room to show it. Send the latest token as
+`robot` with each call below. A token is good for one call: afterwards run
+`again()` in the page for a fresh one. A missing or refused token is answered
+with 403 `robot`.
+
+`POST /api/v1/lookup` with `{"registration": "201D12345", "robot": "..."}`
+answers with as much of the car as a visitor is shown:
+
+```json
+{"car": {"registration": "201D12345", "found": true, "name": "2020 Skoda Octavia",
+         "year": 2020, "county": "Dublin", "picture": "https://...",
+         "facts": [{"label": "Colour", "value": "Grey"}, {"label": "NCT due", "value": "March 2031"}]}}
+```
+
+`found` is false, with no facts, when there was nothing to show (no such
+car, or the day's look-ups are used up); `year` and `county` are still read
+from the plate where they can be. Show the facts in the order given. 400
+`invalid` (field `registration`) for something that isn't a plate, 403
+`closed` when look-ups are off, 429 when one phone asks too often.
+
+`POST /api/v1/register` with `first_name`, `last_name`, `email`, `password`
+(8 to 72 characters), `accept_terms` true, `robot`, and `registration` when a
+car was just looked up. It answers 201 `{"email": "..."}` and sends the
+confirmation email; a car that was found goes into the new garage. The answer
+is the same when the address already has an account (its owner is told by
+email), so show "check your email" either way. Nothing is signed in: the
+account has to be confirmed first. 400 `invalid` names the `field` at fault;
+403 `closed` when sign-up is off.
+
+**Back to the app.** A confirmation link asked for from the app (by
+`/register`, or by `/login` on an unconfirmed account) ends on a page that
+opens `toomanycars://signin`, with an "Open the App" button for when the
+phone doesn't go by itself. The app registers the `toomanycars` scheme and
+shows its sign-in screen for that address. The address carries nothing about
+the person; the app remembers which email it signed up with.
+
+**An older site.** A site without these calls answers 404. The app then
+hands the plate to the front page instead, by opening
+`https://toomanycars.ie/#plate=201D12345` in the in-app browser (letters and
+digits only; the page fills its plate box from what follows the `#` and
+sends it), and shows the sign-in screen when the browser closes.
 
 ## Decisions already made
 

@@ -2,7 +2,7 @@
 import os
 from datetime import date as _date, datetime
 
-from flask import current_app, g, jsonify, request
+from flask import current_app, g, jsonify, render_template, request, url_for
 from flask_login import current_user
 
 from garagesystem import db, limiter, memberships, payments, reminders, tiers, uploads
@@ -120,13 +120,147 @@ def login():
     if not _password_matches(user, str(sent.get('password') or '')):
         raise ApiError(401, 'wrong_login', "That email and password don't match.")
     if not user.is_verified:
-        send_verification_email(user)
+        send_verification_email(user, from_app=True)
         db.session.commit()
         raise ApiError(403, 'unconfirmed', f'Confirm your email address first. We have sent the link to {user.email}.')
     device, key = sign_in(user, _text(sent, 'device_name', 100) or 'iPhone', _text(sent, 'device_model', 50),
                           _text(sent, 'app_version', 20))
     return jsonify(key=key, device=shapes.device(device, device), user=shapes.user(user),
                    garage=shapes.garage(user.garage, user) if user.garage else None), 201
+
+
+# ── Before there is an account ──────────────────────────────
+#
+# The app's welcome starts where the front page does: with the car's plate.
+# These do for it what the pages' plate box and sign-up form do, with the
+# same limits and the same robot check, so the screens can be the app's own.
+
+ROBOT = "We couldn't confirm you're not a robot. Try again."
+
+
+def _sign_up_open():
+    from garagesystem.users.utils import registration_open
+    return registration_open()
+
+
+def _lookups_open():
+    from garagesystem.cars.lookup import visitor_lookups_open
+    return _sign_up_open() and visitor_lookups_open()
+
+
+def _robot_passed(sent):
+    from garagesystem.users.utils import turnstile_passed
+    return turnstile_passed(sent.get('robot') if isinstance(sent.get('robot'), str) else '')
+
+
+def _picture_for(data):
+    """A picture of a looked-up car. A nicety: first_picture never raises."""
+    from garagesystem.cars import photos
+    if not (data and data.get('make') and data.get('model')):
+        return None
+    return photos.first_picture(data['make'], data['model'], data.get('year') or None, data.get('colour'),
+                                same_age=True)
+
+
+@api.route('/start')
+def start():
+    """What the welcome can offer: a look-up by plate, an account, and the
+    page that holds the robot check when one is asked for."""
+    from garagesystem.users.utils import turnstile_enabled
+    return jsonify(sign_up=_sign_up_open(), lookup=_lookups_open(),
+                   robot_check=url_for('api.robot_check', _external=True) if turnstile_enabled() else None)
+
+
+@api.route('/robot-check')
+def robot_check():
+    """The robot check on a page of its own, for the app to hold inside its
+    own screens. It hands each answer to the app, and is otherwise empty."""
+    from garagesystem.users.utils import turnstile_enabled
+    if not turnstile_enabled():
+        raise ApiError(404, 'not_found', "That isn't here.")
+    return render_template('api/robot_check.html', site_key=current_app.config['TURNSTILE_SITE_KEY'])
+
+
+@api.route('/lookup', methods=['POST'])
+@limiter.limit('10 per hour; 30 per day')
+def lookup():
+    """Look a car up for someone with no account, as the front page's plate
+    box does (main.routes.visitor_lookup). Answers with as much of the car as
+    a visitor is shown; found is false when there was nothing to show."""
+    import re
+    from garagesystem.cars.lookup import lookup_for_visitor, normalise_registration, visitor_teaser
+    from garagesystem.users.utils import client_ip
+    sent = _sent()
+    if not _lookups_open():
+        raise ApiError(403, 'closed', "Looking a car up isn't on offer just now.")
+    reg = normalise_registration(sent.get('registration') if isinstance(sent.get('registration'), str) else '')
+    if not re.fullmatch(r'[A-Z0-9]{3,12}', reg):
+        raise ApiError(400, 'invalid', 'Enter your registration, like 12-D-12345.', 'registration')
+    if not _robot_passed(sent):
+        raise ApiError(403, 'robot', ROBOT)
+    data = lookup_for_visitor(reg, client_ip()).data
+    return jsonify(car=shapes.visitor_car(visitor_teaser(reg), _picture_for(data)))
+
+
+@api.route('/register', methods=['POST'])
+@limiter.limit('5 per hour; 20 per day')
+def register():
+    """A new account, as the sign-up page makes one (users.routes.register):
+    the same rules for each field, the same robot check, and the same answer
+    whether or not the address already has an account, so this can't be used
+    to find out who does. The account is confirmed from an email, so nothing
+    is signed in here; the email's link ends by opening the app again. registration is the car they looked up, which goes
+    into their garage."""
+    from werkzeug.datastructures import MultiDict
+    from garagesystem import bcrypt
+    from garagesystem.account import purge_stale_data
+    from garagesystem.cars.lookup import add_visitor_car, known
+    from garagesystem.tenancy import create_user_with_garage
+    from garagesystem.users.forms import RegisterForm
+    from garagesystem.users.utils import send_already_registered_email, send_verification_email
+    sent = _sent()
+    if not _sign_up_open():
+        raise ApiError(403, 'closed', 'Registration is not available.')
+    password = sent.get('password') if isinstance(sent.get('password'), str) else ''
+    form = RegisterForm(formdata=MultiDict({
+        'first_name': _text(sent, 'first_name', 200) or '', 'last_name': _text(sent, 'last_name', 200) or '',
+        'email': _text(sent, 'email', 200) or '', 'password': password, 'confirm_password': password,
+    }), meta={'csrf': False})
+    if not form.validate():
+        for name in ('first_name', 'last_name', 'email', 'password'):
+            if form[name].errors:
+                raise ApiError(400, 'invalid', f'{form[name].label.text}: {form[name].errors[0]}', name)
+        raise ApiError(400, 'invalid', "That can't be used to make an account.")
+    if not _yes(sent, 'accept_terms'):
+        raise ApiError(400, 'invalid', 'Agree to the terms and privacy policy to create an account.', 'accept_terms')
+    if not _robot_passed(sent):
+        raise ApiError(403, 'robot', ROBOT)
+
+    purge_stale_data()   # housekeeping: unconfirmed accounts, old lookup records
+    email = form.email.data.strip().lower()
+    existing = User.query.filter(db.func.lower(User.email) == email).first()
+    if existing:
+        # The same answer as a new sign-up; the address's owner gets told by email.
+        if existing.is_verified:
+            send_already_registered_email(existing)
+        else:
+            send_verification_email(existing, from_app=True)
+            db.session.commit()
+    else:
+        user = create_user_with_garage(form.first_name.data, email,
+                                       bcrypt.generate_password_hash(password).decode('utf-8'),
+                                       last_name=form.last_name.data)
+        user.terms_accepted_at = datetime.utcnow()
+        db.session.flush()
+        registration = _text(sent, 'registration', 20)
+        found = known(registration) if registration else None
+        if found:
+            # Only a car that was looked up a moment ago: the picture is found again here,
+            # so the app can't hand in an address of its own.
+            add_visitor_car(user, user.garage.id, registration, _picture_for(found[0]))
+        send_verification_email(user, from_app=True)   # confirming hands them back to the app
+        db.session.commit()
+    return jsonify(email=email), 201
 
 
 @api.route('/logout', methods=['POST'])

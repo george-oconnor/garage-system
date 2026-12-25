@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+{# The robot check on its own, for the phone app to hold inside its own screens
+   (api.robot_check). Each answer is handed to the app as {token}; {asking} says
+   whether the check has something to show, so the app knows when to make room. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="robots" content="noindex">
+<title>Robot check</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { display: flex; justify-content: center; }
+</style>
+</head>
+<body>
+<div id="check"></div>
+<script>
+  function tell(message) {
+    var app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.robot;
+    if (app) { app.postMessage(message); }
+  }
+  // The app asks for a fresh answer after it has spent one.
+  function again() {
+    tell({ token: null });
+    if (window.turnstile) { turnstile.reset('#check'); }
+  }
+  function ready() {
+    turnstile.render('#check', {
+      sitekey: {{ site_key|tojson }},
+      appearance: 'interaction-only',
+      theme: 'dark',
+      callback: function (token) { tell({ token: token }); },
+      'expired-callback': function () { tell({ token: null }); },
+      'error-callback': function () { tell({ token: null, failed: true }); },
+      'before-interactive-callback': function () { tell({ asking: true }); },
+      'after-interactive-callback': function () { tell({ asking: false }); }
+    });
+  }
+</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ready" async defer></script>
+</body>
+</html>

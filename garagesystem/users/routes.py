@@ -210,6 +210,9 @@ def register():
 @users.route('/verify/<token>', methods=['GET', 'POST'])
 @limiter.limit('30 per hour')
 def verify_email(token):
+    # A link asked for from the phone app (send_verification_email) ends by
+    # handing them back to it, where they sign in.
+    from_app = request.args.get('via') == 'app'
     user = User.verify_verification_token(token)
     if user is None:
         flash('That confirmation link is invalid or has expired. Log in to be sent a new one.', 'warning')
@@ -226,6 +229,8 @@ def verify_email(token):
         # to let them straight in, this once. The link does nothing more after.
         if not current_user.is_authenticated:
             login_user(user)
+            if from_app:
+                return render_template('users/confirmed_app.html', title='Email confirmed')
             flash('Email confirmed. Welcome!', 'success')
             held = checks.waiting_for(user, session)
             if held is not None:
@@ -239,6 +244,8 @@ def verify_email(token):
             if len(cars) == 1:
                 return redirect(car_stop(user, cars[0]))
             return redirect(url_for('main.home'))
+    if from_app:
+        return render_template('users/confirmed_app.html', title='Email confirmed')
     if current_user.is_authenticated:
         return redirect(url_for('main.home'))
     flash('Email confirmed. You can now log in.', 'success')
