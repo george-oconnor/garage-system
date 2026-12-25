@@ -13,7 +13,7 @@ by the deploy; everything else arrives with the code.
 | Database | SQLite, `instance/garage.db`, in WAL mode so several workers can share it |
 | Uploads | `instance/uploads/<garage id>/`, private, served by the app |
 | Sessions and rate limits | Redis on this server |
-| Deploys | pushing to `master` runs `deploy.sh` (backs up, migrates, restarts) |
+| Deploys | pushing to `master` runs the tests, then `deploy.sh` (backs up, migrates, restarts) |
 
 SQLite is a deliberate choice: one server, small data, and a backup is one file.
 If the site outgrows it, set `SQLALCHEMY_DATABASE_URI` to a Postgres address and

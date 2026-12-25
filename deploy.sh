@@ -4,7 +4,8 @@
 # to this script in ~/.ssh/authorized_keys (command="...deploy.sh",restrict),
 # so that key can't do anything except trigger a deploy.
 #
-# Pulls the latest master, installs dependencies, applies database migrations
+# Brings the checkout up to the commit the workflow tested (or the latest
+# master when run by hand), installs dependencies, applies database migrations
 # and restarts the app. If the pull updates this script, it re-runs the new
 # version so changes to deploy.sh take effect in the same deploy.
 #
@@ -31,9 +32,21 @@ main() {
         before=$(git rev-parse HEAD)
         echo "==> Current: $(git rev-parse --short HEAD)"
         git fetch --quiet origin master
+
+        # The workflow ends its command with the commit its tests passed on.
+        # Deploy that one, not whatever has reached master since, which no
+        # test has seen yet. It has to be a commit on master.
+        local target=origin/master
+        if [[ "${1:-${SSH_ORIGINAL_COMMAND:-}}" =~ ([0-9a-f]{40})$ ]]; then
+            target=${BASH_REMATCH[1]}
+            if ! git merge-base --is-ancestor "$target" origin/master 2>/dev/null; then
+                echo "!! $target is not on master, not deploying it" >&2
+                exit 1
+            fi
+        fi
         # --ff-only: refuse to deploy if the server checkout has diverged,
         # rather than silently discarding local changes.
-        git merge --ff-only origin/master
+        git merge --ff-only "$target"
 
         if ! git diff --quiet "$before" HEAD -- deploy.sh; then
             echo "==> deploy.sh changed, re-running the new version"
