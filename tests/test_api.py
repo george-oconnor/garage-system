@@ -149,7 +149,7 @@ def test_a_car_in_full_and_nobody_elses(phone):
     assert body['events'][0] == {
         'id': body['events'][0]['id'], 'car_id': car.id, 'title': 'Oil and filters', 'type': 'Service',
         'date': '2026-03-01', 'mileage': 70000, 'cost': 220.0, 'done_by': 'garage', 'garage_name': None,
-        'notes': None, 'expires': None, 'result': None, 'files': []}
+        'notes': None, 'expires': None, 'result': None, 'next_due': None, 'schedule': [], 'files': []}
     r = client.get(f'/api/v1/cars/{theirs.id}', headers=key)
     assert r.status_code == 404 and r.json['error']['code'] == 'not_found'
     assert client.post(f'/api/v1/cars/{theirs.id}/mileage', headers=key, json={'mileage': 5}).status_code == 404

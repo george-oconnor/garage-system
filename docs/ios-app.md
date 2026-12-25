@@ -196,8 +196,14 @@ another phone out.
            "due": [{"key": "tax:7|2026-01-31", "kind": "tax", "title": "Motor tax due", "car_id": 7,
                     "stage": "soon", "due_date": "2026-01-31", "days_left": 37,
                     "due_mileage": null, "km_left": null, "notes": null}]}],
- "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ]}
+ "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ],
+ "can": ["cars", "events", "reports"]}
 ```
+
+- `can` names what the interface has calls for beyond the first version:
+  `cars` (adding, changing and deleting a car), `events` (changing and
+  deleting an event), `reports` (reading a report). Anything not named is
+  still done on the site's own page.
 
 - `due` is everything tracked for the car, most pressing first. `stage` is
   `overdue`, `soon` or `later`. `kind` is `service`, `nct`, `tax`,
@@ -210,13 +216,13 @@ another phone out.
   apart, with nothing due.
 
 `GET /cars/<id>` → `{"car": {...}}`: the same, plus `vin`, `notes`, `bought`,
-`events` (newest first, up to 100; `events_in_all` is the real count),
+`paid`, `bought_mileage`, `events` (newest first, up to 100; `events_in_all` is the real count),
 `mileage_log`, `fuel_log`, `fuel`, `spent_on_upkeep`, `schedule`, `documents`.
 
 ```json
 "events":      [{"id": 31, "car_id": 7, "title": "Front brake pads", "type": "Repair", "date": "2026-11-02",
                  "mileage": 90100, "cost": 189.5, "done_by": "garage", "garage_name": "Main Street Motors",
-                 "notes": null, "expires": null, "result": null,
+                 "notes": null, "expires": null, "result": null, "next_due": null, "schedule": [],
                  "files": [{"kind": "receipt", "title": "Receipt", "pdf": true, "url": "https://.../files/receipt"}]}]
 "mileage_log": [{"id": 12, "date": "2026-11-02", "mileage": 90100, "notes": null, "from": "event"}]
 "fuel_log":    [{"id": 5, "date": "2026-12-01", "mileage": 91000, "litres": 41.2, "cost": 68.5,
@@ -230,6 +236,85 @@ another phone out.
 `from` on a reading is `reading`, `event`, `fuel` or `purchase`: only a plain
 `reading` can be deleted on its own. A file's `url` needs the key. File kinds
 are `receipt`, `test_report` and `certificate`; all but some certificates are PDFs.
+
+#### Adding and changing a car
+
+`POST /cars/lookup` `{"registration": "201-D-12345"}` → what the register
+holds, to start a new car from. It comes off the person's look-up allowance,
+as the site's Add Car page does, and takes a VIN in place of a plate.
+
+```json
+{"found": true, "said": null, "lookups_left": 4,
+ "car": {"registration": "201-D-12345", "make": "Skoda", "model": "Octavia", "variant": "1.6 TDI AMBITION",
+         "year": 2020, "colour": "Grey", "fuel_type": "Diesel", "engine_size": "1.6",
+         "transmission": "Manual", "vin": "TMBAG7NE0L0000001"}}
+```
+
+`found` false is a plate to fill in by hand: `said` says why, and `car` still
+carries the plate and the year read from it. `lookups_left` is `null` when
+there is no limit.
+
+`POST /cars` → `201 {"car": {...}}`, the car in full.
+`PUT /cars/<id>` → `{"car": {...}}`. `DELETE /cars/<id>` → `204`: the car and
+everything logged against it.
+
+| Field | |
+|---|---|
+| `registration`, `make`, `model` | needed |
+| `variant`, `year`, `colour`, `vin`, `engine_size`, `notes` | |
+| `fuel_type` | `Petrol`, `Diesel`, `Electric`, `Hybrid Petrol`, `Hybrid Diesel`, `Other` |
+| `transmission` | `Manual`, `Automatic`, `Semi-Automatic`, `Other` |
+| `mileage`, `unit` | what it reads today. Adding: kept as its first reading. Changing: left out, the car's reading stays as it is. |
+| `bought`, `paid`, `bought_mileage` | the day, the price in euro and the reading when it was bought |
+
+`PUT` replaces the car's details, so send every field: one left out is
+cleared. A plate another car in the garage has is `409 taken`. With no room
+left on the plan, `POST /cars/lookup` and `POST /cars` answer `403 plan` with
+a message to show ("One Car covers one car. A Few is the next step up."):
+offer the plans. The site finds the car's picture itself.
+
+#### The reports a car holds
+
+`/shop` lists them (`kept`), each with a `path` of `/cars/<car>/reports/<id>`.
+
+`GET /cars/<car>/reports/<id>` → `{"report": {...}}`: the report laid out as
+blocks to draw, so the app needs to know nothing about any one kind of report.
+Everything in it is text ready to show.
+
+```json
+{"id": 12, "car_id": 7, "key": "valuation", "name": "Valuation", "date": "2026-12-01", "mileage": 80000,
+ "status": "ready", "notice": null, "lead": "Valued as Skoda Octavia. A guide from Brego market data, not an offer.",
+ "blocks": [{"kind": "figures", "title": "Today", "note": "at 80,000 km",
+             "rows": [{"title": "To buy from a dealer", "value": "€22,767"}],
+             "scale": [{"title": "Trade-in, low", "value": "€16,351", "colour": "#6f8fb5", "at": 0, "on": false}]}],
+ "action": null, "link": null, "footnote": null}
+```
+
+- `status` is `ready`, `pending`, `failed` or `expired`. Anything but `ready`
+  has no blocks: show `notice` (`{"text", "tone"}`). Asking for a `pending`
+  report checks on it, and refunds it if it has failed, as opening its page does.
+- A block is `{"kind", "title", "note", "rows", ...}`. `open` false means it
+  starts folded away. `strip`, on a `rows` block, is a square for each year
+  (`{"label", "tone"}`).
+
+| `kind` | |
+|---|---|
+| `tiles` | a few headline figures: rows of `title`, `value`, `detail`, `tone` |
+| `facts` | label and value pairs: rows of `title`, `value`, `tone`, `note` |
+| `rows` | a list: rows of `title`, `detail`, `value`, `when`, `pill`, `tone`, `colour`, `group`, `note`, `link`, and `lists` (`[{"title", "items": [...]}]`, folded away) |
+| `notes` | things to read: rows of `title`, `detail` |
+| `figures` | a valuation: rows of `title`, `value`, and `scale`, six figures along a bar (`at` is 0 to 100; `on` marks the two typical ones) |
+| `chart` | mileage over the car's life: `line` of `{"date", "km", "source"}` and `marks` of `{"title", "colour", "points": [{"date", "km", "what", "detail"}]}` |
+| `table` | the provider's own tables: `tables` of `{"title", "columns", "groups": [{"title", "rows", "flags"}]}` |
+| `text` | a sentence, in `note` |
+
+- A `tone` is `good`, `bad` or `warn`; a `colour` is a hex colour. Rows that
+  share a `group` sit under it as a heading. A key that has nothing to say is
+  left out of a row.
+- `action` (`{"label", "about"}`) is on a schedule or a dealer history:
+  `POST /cars/<car>/reports/<id>/use` adds its items to the car's schedule,
+  or its visits to the car's events → `{"said": "...", "car": {...}}`.
+- `link` (`{"label", "url"}`) is the provider's own copy, to open in a browser.
 
 `GET /events` → `{"events": [{...}], "in_all": 240}`: every car's events as
 one list, newest first, each in the same shape as a car's `events` (its
@@ -285,8 +370,12 @@ receipt of an event already logged.
 `PUT /cars/<id>/picture` (multipart, one part named `photo`) sets the car's
 own photo → `{"car": {...}}`.
 
-Editing or deleting an event isn't in the interface yet: open the site's
-page for it (see Selling for how to open a page signed in).
+`PUT /events/<id>` → `{"event": {...}, "car": {...}}` takes the fields
+`POST /cars/<id>/events` does, apart from the receipt, and replaces what the
+event says: send every field (a `date` left out is kept). Its receipt stays;
+an event with a receipt stays `garage`. A cost itemised on the site is left
+as it is. `DELETE /events/<id>` → `204`: the event, the reading it made, and
+the files kept with it.
 
 ### The shelf
 
