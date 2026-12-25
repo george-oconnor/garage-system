@@ -107,6 +107,15 @@ class Config:
     STRIPE_LIVE_WEBHOOK_SECRET = _config.get('STRIPE_LIVE_WEBHOOK_SECRET') or ''
     STRIPE_TEST_SECRET_KEY = _config.get('STRIPE_TEST_SECRET_KEY') or ''
     STRIPE_TEST_WEBHOOK_SECRET = _config.get('STRIPE_TEST_WEBHOOK_SECRET') or ''
+    # The phone app. Sales made in it are reported to Apple (garagesystem/apple.py)
+    # with an In-App Purchase key from App Store Connect: its issuer, its id and
+    # where its .p8 file is (a path, inside instance/ unless it starts with /).
+    APPLE_BUNDLE_ID = _config.get('APPLE_BUNDLE_ID') or ''
+    APPLE_ISSUER_ID = _config.get('APPLE_ISSUER_ID') or ''
+    APPLE_KEY_ID = _config.get('APPLE_KEY_ID') or ''
+    APPLE_KEY_FILE = _config.get('APPLE_KEY_FILE') or ''
+    # What Apple keeps of a sale made in the app: 10% in its Small Business Program, 20% outside it.
+    APPLE_COMMISSION_PERCENT = float(_config.get('APPLE_COMMISSION_PERCENT', 10))
     # With both sets of keys: administrators pay with test cards. Everyone
     # else stays on the live keys.
     STRIPE_TEST_MODE = bool(_config.get('STRIPE_TEST_MODE', False))

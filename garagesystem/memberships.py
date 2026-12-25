@@ -253,7 +253,8 @@ def record_payments(garage):
         if payment is None:
             payment = MembershipPayment(stripe_charge_id=charge['id'], garage_id=garage.id, tier=garage.tier,
                                         live=bool(garage.stripe_live), paid_at=datetime.utcfromtimestamp(charge['created']),
-                                        channel=garage.sub_channel, apple_token_id=garage.sub_apple_token_id)
+                                        channel=garage.sub_channel, apple_token_id=garage.sub_apple_token_id,
+                                        subscription_id=garage.stripe_subscription_id)
             db.session.add(payment)
             new += 1
         payment.amount_cents = int(charge.get('amount') or 0) - int(charge.get('amount_refunded') or 0)
