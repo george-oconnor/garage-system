@@ -203,6 +203,17 @@ def _log_in(client, password='correct horse', **kw):
     return client.post('/login', data={'email': 'paul@example.com', 'password': password}, **kw)
 
 
+def test_on_a_phone_the_form_asked_for_comes_before_the_car(app, anon, provider, paul):
+    # Underneath the car, pressing Log in in the header looked as if it did nothing
+    first = 'order-first order-lg-last'
+    assert first not in _look_up(anon, '201D12345')
+    assert first in anon.get('/login', follow_redirects=True).get_data(as_text=True)
+    assert first in _log_in(anon, 'wrong').get_data(as_text=True)
+    # So does a mistake in the sign-up form
+    page = anon.post('/register', data=dict(FORM, confirm_password='something else')).get_data(as_text=True)
+    assert first in page and 'Passwords must match' in page
+
+
 def test_logging_in_beside_the_car_keeps_it(app, anon, provider, paul):
     page = _look_up(anon, '201D12345')
     # Both forms are on the page; the link swaps them without leaving it

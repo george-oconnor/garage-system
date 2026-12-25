@@ -126,12 +126,14 @@ def your_car_page(form=None, login_form=None):
     from garagesystem.users.utils import turnstile_enabled
     from garagesystem import checks
     looked_up = session['visitor_car']
+    logging_in = login_form is not None or request.args.get('login') == '1'
     return render_template(
         'your_car.html', title='Your Car', car=visitor_teaser(looked_up['registration']), image=looked_up.get('image'),
         stock=photos.until_of(looked_up.get('image')) is not None, wants=_wanted_kind(),
         check_price=checks.price_cents() if checks.open_to(current_user) else None,
         form=form or RegisterForm(), login_form=login_form or LoginForm(),
-        logging_in=login_form is not None or request.args.get('login') == '1',
+        logging_in=logging_in,
+        form_first=logging_in or form is not None,      # on a phone, above the car: below it, nothing seems to have happened
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if turnstile_enabled() else None)
 
 
