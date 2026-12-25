@@ -93,6 +93,21 @@ def your_car():
     return your_car_page()
 
 
+@main.route('/your-car/wrong-photo', methods=['POST'])
+@limiter.limit('10 per hour')
+def your_car_wrong_photo():
+    """The visitor says the stock photo beside their car is the wrong car:
+    noted for an administrator, and they are shown a free picture instead."""
+    from garagesystem.cars import photos
+    from garagesystem.cars.lookup import known
+    looked_up = session.get('visitor_car')
+    if looked_up and photos.report(looked_up.get('image'), session.setdefault('reporter', photos.visitor())):
+        data = (known(looked_up['registration']) or ({},))[0]
+        looked_up['image'] = photos.free_picture(data.get('make'), data.get('model'), data.get('year') or None, same_age=True)
+        session['visitor_car'] = looked_up
+    return redirect(url_for('main.your_car'))
+
+
 def _wanted_kind():
     """The report this visitor came for (they used its page's plate box), if it is on sale."""
     from garagesystem.cars import reports
@@ -280,6 +295,19 @@ def wrong_stock_photo(photo_id):
     if not photo.wrong:
         photos.take_down(photo)
     flash('That picture is taken down and won\'t be used again.', 'success')
+    return redirect(url_for('main.settings') + '#stock-photos')
+
+
+@main.route('/settings/stock-photo/<int:photo_id>/right', methods=['POST'])
+@login_required
+def right_stock_photo(photo_id):
+    """This stock photo is the right car after all (Admin page): its reports go."""
+    if not current_user.is_admin:
+        abort(403)
+    from garagesystem import db
+    from garagesystem.cars import photos
+    from garagesystem.models import StockPhoto
+    photos.settle(db.session.get(StockPhoto, photo_id) or abort(404))
     return redirect(url_for('main.settings') + '#stock-photos')
 
 

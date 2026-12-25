@@ -237,14 +237,17 @@ def other_spend(since=None, until=None):
 
 def stock_photos(now=None):
     """The stock photos being shown, for the Admin page: [{'id', 'url',
-    'what', 'when'}], newest first. 'what' is the car it was bought for."""
+    'what', 'when', 'reports'}], the reported first, then the newest. 'what'
+    is the car it was bought for, 'reports' how many people called it wrong."""
     from garagesystem.cars import photos
     from garagesystem.cars.status import tidy_caps
 
     def what(key):                                   # 'ford|focus|2019|red|hatchback'
         make, model, *rest = (key.split('|') + ['', ''])[:5]
         return ' '.join(x for x in [tidy_caps(make.upper()), tidy_caps(model.upper())] + [r.title() for r in rest] if x)
-    return [{'id': p.id, 'url': p.url, 'when': p.issued_at, 'what': what(p.key)} for p in photos.in_use(now)]
+    shown = [{'id': p.id, 'url': p.url, 'when': p.issued_at, 'what': what(p.key), 'reports': len(p.reports)}
+             for p in photos.in_use(now)]
+    return sorted(shown, key=lambda p: -p['reports'])          # the ones somebody called wrong come first
 
 
 def overview(now=None):

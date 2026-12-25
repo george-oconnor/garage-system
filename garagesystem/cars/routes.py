@@ -339,6 +339,17 @@ def car_photo(car_id):
     return uploads.send_upload(car.garage_id, uploads.CAR_IMAGES, car.image_custom)
 
 
+@cars.route('/cars/<int:car_id>/wrong-photo', methods=['POST'])
+@login_required
+def wrong_photo(car_id):
+    """The stock photo on this car is the wrong car: it goes from the car
+    at once and is noted for an administrator (cars/photos.py)."""
+    from garagesystem.cars import photos
+    car = get_car_or_404(car_id)
+    photos.report_on(car, photos.member(current_user))
+    return redirect(url_for('cars.view_car', car_id=car.id))
+
+
 @cars.route('/cars/<int:car_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_car(car_id):

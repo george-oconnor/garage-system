@@ -17,16 +17,19 @@ The service files its pictures by body and trim, and some are filed wrong
 (its 2018-on Focus 'Trend' is a saloon of the shape before). Nothing in its
 answer says so, so a picture an administrator calls the wrong car is taken
 down, never asked for again, and the next one of that model is used.
+Anyone shown a stock photo can say it is the wrong car: their own car
+loses it at once, and the report waits on the Admin page.
 """
 import json
 import re
+import secrets
 from datetime import datetime, timedelta
 
 from flask import current_app
 from sqlalchemy import or_
 
 from garagesystem import db, oneauto
-from garagesystem.models import Car, StockPhoto
+from garagesystem.models import Car, StockPhoto, StockPhotoReport
 
 CENTS = 18                      # what the image service charges for one link
 LASTS = timedelta(days=7)
@@ -227,23 +230,70 @@ def until_of(url):
     return issued.issued_at + LASTS if issued is not None else None
 
 
+def free_picture(make, model, year, same_age=False):
+    """A free picture of the model, or None. Never raises."""
+    from garagesystem.cars.utils import fetch_car_image
+    try:
+        return fetch_car_image(make, model, year, same_age=same_age)
+    except Exception:
+        return None
+
+
+def member(user):
+    """Who a report is from, when they have an account."""
+    return f'u{user.id}'
+
+
+def visitor():
+    """Who a report is from, when they have none: a made-up name that says
+    nothing of them. The site keeps it in their session, so one browser
+    counts once; nothing of the visitor's own is kept."""
+    return 'v' + secrets.token_hex(12)
+
+
+def report(url, who):
+    """Someone shown this picture says it is the wrong car. Noted once a
+    person, for an administrator to decide (Admin page). True when it is a
+    stock photo on show; anything else isn't one to report."""
+    photo = (StockPhoto.query.filter(StockPhoto.url == url, StockPhoto.wrong.is_(False))
+             .order_by(StockPhoto.issued_at.desc()).first()) if url else None
+    if photo is None:
+        return False
+    if not StockPhotoReport.query.filter_by(stock_photo_id=photo.id, who=who).first():
+        db.session.add(StockPhotoReport(stock_photo_id=photo.id, who=who))
+        db.session.commit()
+    return True
+
+
+def report_on(car, who):
+    """The same, of the picture on someone's own car. Their car is theirs
+    to judge: it loses the picture at once for a free one, whatever is
+    decided for everyone else. True when the car was showing a stock photo."""
+    if not car.stock_until:
+        return False
+    report(car.image_url, who)
+    car.image_url, car.image_until = free_picture(car.make, car.model, car.year), None
+    db.session.commit()
+    return True
+
+
+def settle(photo):
+    """An administrator says the picture is the right car: its reports go."""
+    StockPhotoReport.query.filter_by(stock_photo_id=photo.id).delete(synchronize_session=False)
+    db.session.commit()
+
+
 def first_picture(make, model, year, colour=None, body=None, same_age=False):
     """The picture a car starts with: a stock photo if there is one, else a
     free one. body is the lookup's own word for the car's shape where there
     was a lookup (body_in). Never raises: a picture is a nicety."""
-    from garagesystem.cars.utils import fetch_car_image
     try:
         url = stock_photo(make, model, year, colour, body)
     except Exception:
         db.session.rollback()
         current_app.logger.exception('stock photo')
         url = None
-    if url:
-        return url
-    try:
-        return fetch_car_image(make, model, year, same_age=same_age)
-    except Exception:
-        return None
+    return url or free_picture(make, model, year, same_age)
 
 
 def retire(now=None):
@@ -251,15 +301,10 @@ def retire(now=None):
     picture in its place where there is one, and forget the old links.
     Returns how many cars changed. Run by the nightly job; a page never
     shows an expired one in the meantime (Car.picture)."""
-    from garagesystem.cars.utils import fetch_car_image
     now = now or datetime.utcnow()
     changed = 0
     for car in Car.query.filter(Car.image_until.isnot(None), Car.image_until <= now).all():
-        try:
-            car.image_url = fetch_car_image(car.make, car.model, car.year)
-        except Exception:
-            car.image_url = None
-        car.image_until = None
+        car.image_url, car.image_until = free_picture(car.make, car.model, car.year), None
         changed += 1
     # The link goes; the row stays, so what was spent on photos can still be counted.
     StockPhoto.query.filter(StockPhoto.issued_at <= now - LASTS, StockPhoto.url != '').update(

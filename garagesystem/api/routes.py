@@ -218,6 +218,23 @@ def lookup():
     return jsonify(car=shapes.visitor_car(visitor_teaser(reg), _picture_for(looked_up.data, looked_up.raw)))
 
 
+@api.route('/lookup/picture/wrong', methods=['POST'])
+@limiter.limit('10 per hour')
+def lookup_wrong_picture():
+    """Someone with no account says the stock photo of the car they looked
+    up is the wrong car. Noted for an administrator; answers with a free
+    picture to show instead, or none."""
+    from garagesystem.cars import photos
+    from garagesystem.cars.lookup import known
+    sent = _sent()
+    shown = sent.get('picture') if isinstance(sent.get('picture'), str) else ''
+    if not photos.report(shown, photos.visitor()):
+        raise ApiError(404, 'not_found', "That isn't a stock photo on show.")
+    data = (known(sent.get('registration') if isinstance(sent.get('registration'), str) else '') or ({},))[0]
+    free = photos.free_picture(data.get('make'), data.get('model'), data.get('year') or None, same_age=True)
+    return jsonify(picture=free or None, stock_picture=False)
+
+
 @api.route('/lookup/order', methods=['POST'])
 @limiter.limit('20 per hour')
 def lookup_order():
@@ -634,6 +651,16 @@ def set_car_picture(car_id):
     db.session.commit()
     if old:
         uploads.delete_upload(found.garage_id, uploads.CAR_IMAGES, old)
+    return jsonify(car=shapes.car(found))
+
+
+@api.route('/cars/<int:car_id>/picture/wrong', methods=['POST'])
+def wrong_car_picture(car_id):
+    """The stock photo on this car is the wrong car: it goes from the car at
+    once for a free picture, and is noted for an administrator."""
+    from garagesystem.cars import photos
+    found = get_car_or_404(car_id)
+    photos.report_on(found, photos.member(current_user))
     return jsonify(car=shapes.car(found))
 
 

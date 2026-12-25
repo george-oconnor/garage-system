@@ -438,6 +438,13 @@ footer {
 .tmc-under a { color: rgba(255, 255, 255, 0.9); }
 .tmc-found { background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 1px 2px rgba(0, 32, 65, 0.06), 0 8px 24px rgba(0, 32, 65, 0.06); }
 .tmc-found img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.tmc-found img.cp-stock { object-fit: contain; padding: 4%; }      /* a stock photo is a cut-out of the car: shown whole */
+.tmc-found-photo { position: relative; }
+/* On a stock photo: the way to say it is the wrong car. A quiet pill in the picture's corner. */
+.cp-wrong-photo { position: absolute; left: 10px; bottom: 10px; margin: 0; }
+.cp-wrong-photo button { border: 0; border-radius: 999px; padding: 5px 12px; font-size: .875rem; font-weight: 600;
+    background: rgba(0, 32, 65, .78); color: #fff; }
+.cp-wrong-photo button:hover { background: rgba(0, 32, 65, .95); }
 .tmc-found-body { padding: 1.5rem; }
 .tmc-found h1 { margin: 0.9rem 0 1rem; font-size: 1.75rem; font-weight: 800; color: var(--gs-navy); }
 .tmc-facts { list-style: none; margin: 0; padding: 0; }

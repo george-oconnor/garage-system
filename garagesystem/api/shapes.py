@@ -41,6 +41,11 @@ def garage(g, u):
     }
 
 
+def _is_stock(image):
+    from garagesystem.cars import photos
+    return photos.until_of(image) is not None
+
+
 def visitor_car(teaser, image=None):
     """The car someone with no account looked up, as far as they are shown it
     (cars.lookup.visitor_teaser)."""
@@ -48,7 +53,7 @@ def visitor_car(teaser, image=None):
         'registration': teaser['registration'], 'found': bool(teaser['found']), 'name': teaser['name'] or None,
         'year': teaser['year'], 'county': teaser['county'] or None,
         'facts': [{'label': label, 'value': value} for label, value in teaser['facts']],
-        'picture': image or None,
+        'picture': image or None, 'stock_picture': _is_stock(image),
     }
 
 
@@ -99,7 +104,8 @@ def car(c, today=None):
         'id': c.id, 'registration': c.registration, 'make': c.make, 'model': c.model, 'variant': c.variant,
         'year': c.year, 'colour': c.color, 'fuel_type': c.fuel_type, 'transmission': c.transmission,
         'engine_size': c.engine_size, 'mileage': c.latest_mileage, 'picture': picture(c),
-        'own_picture': bool(c.image_custom), 'watching': bool(c.watching), 'due': tracked(c, today),
+        'own_picture': bool(c.image_custom), 'stock_picture': bool(c.stock_until),
+        'watching': bool(c.watching), 'due': tracked(c, today),
         'changed': moment(c.date_modified),
     }
 

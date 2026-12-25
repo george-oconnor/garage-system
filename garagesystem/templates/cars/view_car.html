@@ -102,6 +102,7 @@
         {% if display_img %}<img src="{{ display_img }}" alt="{{ car.make }} {{ car.model }}"{% if car.stock_until %} class="cp-stock"{% endif %}>
         {# A stock photo is only on loan: the way to a picture of their own sits on it. #}
         {% if car.stock_until and not watching %}<a class="cp-own-photo" href="{{ url_for('cars.edit_car', car_id=car.id) }}" data-tip="A stock photo, here until {{ car.stock_until.strftime('%-d %B') }}."><i class="bi bi-camera me-1"></i>Add your own photo</a>{% endif %}
+        {% if car.stock_until %}<form method="POST" action="{{ url_for('cars.wrong_photo', car_id=car.id) }}" class="cp-wrong-photo"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Wrong car?</button></form>{% endif %}
         {% else %}<a href="{{ url_for('cars.edit_car', car_id=car.id) }}"><i class="bi bi-camera me-1"></i>Add a photo</a>{% endif %}
     </div>
     {% endif %}

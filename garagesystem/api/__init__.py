@@ -30,6 +30,8 @@ KEY_PREFIX = 'tmc_'
 OPEN = ('api.status', 'api.login', 'api.start', 'api.robot_check', 'api.lookup', 'api.lookup_order', 'api.register')
 # last_seen is for the Account page's list, so it needn't be written every request.
 SEEN_EVERY = timedelta(minutes=30)
+# Someone with no account can also say the stock photo of the car they looked up is the wrong car.
+OPEN += ('api.lookup_wrong_picture',)
 
 
 class ApiError(Exception):
