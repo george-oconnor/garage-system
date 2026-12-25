@@ -27,10 +27,11 @@ VERSION = 1
 KEY_PREFIX = 'tmc_'
 # Routes that answer without a key: signing in, and what the app's welcome
 # offers someone who has no account yet.
-OPEN = ('api.status', 'api.login', 'api.start', 'api.robot_check', 'api.lookup', 'api.lookup_order', 'api.lookup_wrong_picture',
-        'api.register')
+OPEN = ('api.status', 'api.login', 'api.start', 'api.robot_check', 'api.lookup', 'api.lookup_order', 'api.register')
 # last_seen is for the Account page's list, so it needn't be written every request.
 SEEN_EVERY = timedelta(minutes=30)
+# Someone with no account can also say the stock photo of the car they looked up is the wrong car.
+OPEN += ('api.lookup_wrong_picture',)
 
 
 class ApiError(Exception):
