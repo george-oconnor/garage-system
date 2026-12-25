@@ -31,7 +31,10 @@ is being sold (see "A report before an account" below).
 
 **The robot check.** `robot_check` is a page that holds the site's robot
 check and nothing else. Load it in a `WKWebView` with a script message
-handler named `robot`, kept out of sight. The page posts `{"token": "..."}`
+handler named `robot`, kept out of sight but always in the window at a real
+size (all but transparent will do): a web view that is in no window, or has
+no size, is out of sight to iOS, which slows its timers until the check
+never finishes. The page posts `{"token": "..."}`
 when it has an answer, `{"token": null}` when that answer has expired, and
 `{"asking": true}` / `{"asking": false}` around the rare times it wants a
 tap, which is when the app makes room to show it. Send the latest token as
