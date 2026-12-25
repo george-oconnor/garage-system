@@ -16,27 +16,71 @@
 <body>
 <div id="check"></div>
 <script>
+  var widget = null;        // the check on the page, as turnstile.render names it
+  var lastError = null;     // the last thing the check said went wrong
+  var watching = null;      // the wait for an answer
+  var told = 0;             // how often this page has told the site of trouble
+  var QUIET = 12000;        // how long an answer may take before the check is started afresh
+
   function tell(message) {
     var app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.robot;
     if (app) { app.postMessage(message); }
   }
+  // Trouble is told to the site as well, which is the only place it can be seen from:
+  // a check that never answers makes no request of its own.
+  function report(what) {
+    if (told >= 3) { return; }
+    told += 1;
+    try {
+      fetch({{ url_for('api.robot_check_trouble')|tojson }}, {
+        method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ what: what, error: lastError })
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function watch() {
+    clearTimeout(watching);
+    watching = setTimeout(function () {
+      // No answer and nothing asked of the person: the check is stuck. Start it afresh.
+      report('no answer');
+      tell({ token: null, error: lastError || 'no answer' });
+      build();
+    }, QUIET);
+  }
   // The app asks for a fresh answer after it has spent one.
   function again() {
     tell({ token: null });
-    if (window.turnstile) { turnstile.reset('#check'); }
+    if (!window.turnstile) { return; }
+    if (widget === null) { build(); return; }
+    turnstile.reset(widget);
+    watch();
   }
-  function ready() {
-    turnstile.render('#check', {
+  function build() {
+    if (widget !== null) {
+      try { turnstile.remove(widget); } catch (e) {}
+      widget = null;
+    }
+    widget = turnstile.render('#check', {
       sitekey: {{ site_key|tojson }},
       appearance: 'interaction-only',
       theme: 'dark',
-      callback: function (token) { tell({ token: token }); },
-      'expired-callback': function () { tell({ token: null }); },
-      'error-callback': function () { tell({ token: null, failed: true }); },
-      'before-interactive-callback': function () { tell({ asking: true }); },
-      'after-interactive-callback': function () { tell({ asking: false }); }
+      callback: function (token) { clearTimeout(watching); lastError = null; tell({ token: token }); },
+      'expired-callback': function () { tell({ token: null }); watch(); },
+      'error-callback': function (code) {
+        lastError = String(code === undefined ? 'error' : code);
+        tell({ token: null, failed: true, error: lastError });
+        // A key or a hostname the check won't have is not going to mend itself: say so at once.
+        if (/^(110[12]|400)/.test(lastError)) { report('refused to run'); }
+      },
+      'timeout-callback': function () { lastError = 'timeout'; tell({ token: null, error: lastError }); watch(); },
+      'unsupported-callback': function () { lastError = 'unsupported'; tell({ token: null, error: lastError }); report('unsupported'); },
+      // While it waits for a tap there is nothing stuck: the wait is the person's.
+      'before-interactive-callback': function () { clearTimeout(watching); tell({ asking: true }); },
+      'after-interactive-callback': function () { tell({ asking: false }); watch(); }
     });
+    watch();
   }
+  function ready() { build(); }
 </script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=ready" async defer></script>
 </body>

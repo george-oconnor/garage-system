@@ -427,6 +427,45 @@ def test_the_app_passes_the_same_robot_check(app, anon, provider, robot):
     assert robot[-2:] == ['human', 'human']
 
 
+def test_trouble_with_the_apps_robot_check_is_passed_on(app, anon, provider, robot, monkeypatch):
+    """Nothing crashes when the check fails, so it is said out loud: a
+    warning to Sentry for an answer turned down, and for whatever the
+    check's own page reports from inside the app."""
+    said = []
+    monkeypatch.setattr('sentry_sdk.capture_message', lambda message, level=None, **k: said.append((level, message)))
+    page = anon.get('/api/v1/robot-check').get_data(as_text=True)
+    assert '"/api/v1/robot-check/trouble"' in page and 'turnstile.remove(widget)' in page
+
+    # The app's check gave it nothing to send
+    assert anon.post('/api/v1/lookup', json={'registration': '201D12345'}).status_code == 403
+    assert said[-1] == ('warning', "The app's robot check: turned down (no answer sent)")
+    # Cloudflare said no, in its own words
+    class No:
+        def json(self):
+            return {'success': False, 'error-codes': ['timeout-or-duplicate']}
+    monkeypatch.setattr('garagesystem.users.utils.requests.post', lambda *a, **k: No())
+    assert anon.post('/api/v1/lookup', json={'registration': '201D12345', 'robot': 'used'}).status_code == 403
+    assert said[-1] == ('warning', "The app's robot check: turned down (timeout-or-duplicate)")
+    assert provider == []
+
+    # The page inside the app: the check never answered, with the last thing it said was wrong
+    r = anon.post('/api/v1/robot-check/trouble', json={'what': 'no answer', 'error': '300030'})
+    assert r.status_code == 204 and said[-1] == ('warning', "The app's robot check: no answer (300030)")
+    # Anything at all can be posted here, so it is cut down to plain words
+    r = anon.post('/api/v1/robot-check/trouble', json={'what': '<b>No Answer</b>\n' + 'x' * 500, 'error': {'a': 1}})
+    assert r.status_code == 204 and len(said[-1][1]) < 240 and '<' not in said[-1][1] and '\n' not in said[-1][1]
+    assert anon.post('/api/v1/robot-check/trouble', data='not json').status_code == 204
+    # ...and only a few times an hour from one address
+    from garagesystem import limiter
+    limiter.enabled = True
+    limiter.reset()
+    try:
+        codes = [anon.post('/api/v1/robot-check/trouble', json={'what': 'no answer'}).status_code for _ in range(7)]
+        assert codes == [204] * 6 + [429]
+    finally:
+        limiter.enabled = False
+
+
 def test_the_pages_robot_check_still_reads_its_form(app, anon, provider, robot):
     _look_up(anon, '201D12345')
     assert provider == []                                   # no answer on the form: no look-up

@@ -39,6 +39,21 @@ tap, which is when the app makes room to show it. Send the latest token as
 `again()` in the page for a fresh one. A missing or refused token is answered
 with 403 `robot`.
 
+A message may also carry `error`: the check's own code for what last went
+wrong (Cloudflare's client-side error codes, or `timeout`, `unsupported`,
+`no answer`), for the app to show beside its own words. The page looks after
+itself: a check that has given no answer in twelve seconds, and isn't
+waiting for a tap, is thrown away and started afresh. Keep the web view's
+cookies and storage between launches (`WKWebsiteDataStore.default()`):
+Cloudflare asks for that, and a check that starts from nothing every time
+fails more.
+
+Nothing crashes when the check fails, so the site says it out loud, as a
+warning in its log and in Sentry: an answer it turned down, with
+Cloudflare's reason, and whatever the page reports to
+`POST /api/v1/robot-check/trouble` (that it gave no answer, or can't run).
+The page makes that call itself; the app has nothing to do.
+
 `POST /api/v1/lookup` with `{"registration": "201D12345", "robot": "..."}`
 answers with as much of the car as a visitor is shown:
 
