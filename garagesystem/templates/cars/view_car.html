@@ -14,7 +14,7 @@
 {# What can be bought for this car, for the cards that stand empty until it is. #}
 {% set check_kind = report_kinds | selectattr('key', 'equalto', 'history_check') | first %}
 {% set value_kind = report_kinds | selectattr('key', 'equalto', 'valuation') | first %}
-{% macro price(kind) %}€{{ '%.2f' | format(report_price(kind) / 100) }}{% endmacro %}
+{% macro price(kind) %}{% set cents = report_price(kind) %}{% if cents %}€{{ '%.2f' | format(cents / 100) }}{% else %}Free{% endif %}{% endmacro %}
 
 {# One event as a row. `full` is the Events tab: the year is in the heading
    above, and the note and any valid-until date are shown. #}
@@ -572,7 +572,7 @@
         </div>
         {% endif %}
         <p class="mb-0">A history check adds the rest: finance owed, write-offs, past tests, tax changes, old adverts and mileage readings, laid out as a timeline.
-            {% for kind in report_kinds if kind.key == 'history_check' %}<a class="fw-semibold" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">Get the history check · €{{ '%.2f' | format(report_price(kind) / 100) }}</a>{% endfor %}</p>
+            {% for kind in report_kinds if kind.key == 'history_check' %}<a class="fw-semibold" href="{{ url_for('cars.order_report', car_id=car.id, kind=kind.key) }}">Get the history check · {{ price(kind) }}</a>{% endfor %}</p>
     </div>
     {% endif %}
 </div>
@@ -616,7 +616,7 @@
                 {% if o.tag %}<p class="cp-label rp-tag">{{ o.tag }}</p>{% endif %}
                 <div class="d-flex justify-content-between align-items-start gap-3">
                     <h3>{{ kind.name }}</h3>
-                    <span class="cp-num rp-price">€{{ '%.2f' | format(report_price(kind) / 100) }}</span>
+                    <span class="cp-num rp-price">{{ price(kind) }}</span>
                 </div>
                 <p class="cp-meta">{{ o.blurb }}</p>
                 {# The button sits on the card's bottom edge, so a row of cards has its buttons in line; when the

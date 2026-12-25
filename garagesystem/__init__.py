@@ -201,7 +201,10 @@ def create_app():
     def _report_price(kind):
         """What this report costs the person looking at the page, in cents."""
         from flask_login import current_user
+        from garagesystem import vouchers
         from garagesystem.cars import reports
+        if vouchers.held(current_user, kind.key) is not None:
+            return 0
         garage = current_user.garage if current_user.is_authenticated else None
         return reports.price_cents(kind, current_user, garage) or 0
 

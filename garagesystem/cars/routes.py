@@ -479,9 +479,11 @@ def order_report(car_id, kind):
     or with ?card=1 pays like a customer, to try the checkout."""
     car = get_car_or_404(car_id)
     kind = reports.KINDS.get(kind)
-    if kind is None or kind not in reports.on_offer(current_user):
+    from garagesystem import vouchers
+    voucher = vouchers.held(current_user, kind.key) if kind is not None else None
+    if kind is None or (voucher is None and kind not in reports.on_offer(current_user)):
         abort(404)
-    card_price = reports.customer_price(kind, current_garage()) if payments.open_to(current_user) else None
+    card_price = reports.customer_price(kind, current_garage()) if payments.open_to(current_user) and voucher is None else None
     by_card = card_price is not None and (not current_user.is_admin or request.values.get('card') == '1')
     problem = reports.missing_for(car, kind)
     if request.method == 'POST' and not problem and by_card:
@@ -499,8 +501,11 @@ def order_report(car_id, kind):
                 current_app.logger.error(f'purchase {purchase.id}: {e}')
                 flash("Card payment isn't working just now. Nothing was charged.", 'danger')
     elif request.method == 'POST' and not problem:
-        annual_km = compute_car_insights(car).get('annual_mileage')
-        report, error = reports.order(car, kind, current_user, annual_km=annual_km)
+        if voucher is not None:
+            report, error = vouchers.use(voucher, car, kind, current_user)
+        else:
+            annual_km = compute_car_insights(car).get('annual_mileage')
+            report, error = reports.order(car, kind, current_user, annual_km=annual_km)
         if report is None:
             flash(error, 'danger')
             return redirect(url_for('cars.view_car', car_id=car.id))
@@ -520,7 +525,7 @@ def order_report(car_id, kind):
                            needs_mileage=kind.needs_mileage and not car.latest_mileage, today=date.today(),
                            checkout_event=checkout_event,
                            offer=reports.offer(car, kind), previous=reports.latest(car, kind.key),
-                           by_card=by_card, price=card_price if by_card else kind.cost_cents,
+                           by_card=by_card, price=card_price if by_card else kind.cost_cents, free=voucher is not None,
                            try_card=card_price is not None and not by_card, test_card=payments.test_mode())
 
 

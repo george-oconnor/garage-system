@@ -301,6 +301,24 @@ def set_tier(garage_id):
     return redirect(url_for('main.settings'))
 
 
+@main.route('/settings/free-check/<int:user_id>', methods=['POST'])
+@login_required
+def free_check(user_id):
+    """Give this person a free History Check, or take back an unused one (Admin page)."""
+    if not current_user.is_admin:
+        abort(403)
+    from garagesystem import db, vouchers
+    from garagesystem.models import User
+    user = db.session.get(User, user_id) or abort(404)
+    if request.form.get('give') == '1':
+        vouchers.give(user, 'history_check')
+        flash(f'{user.display_name} has a free History Check.', 'success')
+    else:
+        vouchers.take_back(user, 'history_check')
+        flash(f'{user.display_name} no longer has a free History Check.', 'success')
+    return redirect(url_for('main.settings'))
+
+
 @main.route('/settings/stock-photo/<int:photo_id>/wrong', methods=['POST'])
 @login_required
 def wrong_stock_photo(photo_id):

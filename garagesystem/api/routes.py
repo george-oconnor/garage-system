@@ -945,7 +945,7 @@ def _keep_receipt(pdf, garage_id, event_id):
 def shop():
     """What can be bought, and what has been. The app shows the list and
     opens each thing's own page on the site (web_link) to buy it."""
-    from garagesystem import checks
+    from garagesystem import checks, vouchers
     from garagesystem.cars import reports
     place = current_garage()
     selling = payments.open_to(current_user)
@@ -962,6 +962,8 @@ def shop():
                 price = reports.customer_price(kind, place)
                 if price is None:
                     continue
+                if vouchers.held(current_user, kind.key) is not None:
+                    price = 0
                 have = reports.latest(found, kind.key)
                 on_sale.append({
                     'car_id': found.id, 'key': kind.key, 'name': kind.name, 'about': kind.blurb, 'price': price / 100,

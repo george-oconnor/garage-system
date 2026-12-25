@@ -41,8 +41,14 @@
         <a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Back to the car</a>
         {% else %}
         <p class="cp-label mt-4">Price</p>
-        <p class="cp-figure">€{{ '%.2f'|format(price / 100) }}</p>
-        {% if by_card %}
+        <p class="cp-figure">{% if free %}Free{% else %}€{{ '%.2f'|format(price / 100) }}{% endif %}</p>
+        {% if free %}
+        <form method="POST" class="d-flex flex-wrap gap-2 mt-4">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="cp-do">Get my free {{ kind.name }}</button>
+            <a class="cp-quiet" href="{{ url_for('cars.view_car', car_id=car.id) }}">Cancel</a>
+        </form>
+        {% elif by_card %}
         <form method="POST"{% if checkout_event %} data-ga-submit='{{ checkout_event | tojson }}'{% endif %}>
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if current_user.is_admin %}<input type="hidden" name="card" value="1">{% endif %}

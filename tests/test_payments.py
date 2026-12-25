@@ -567,3 +567,66 @@ def test_analytics_hears_of_a_refund_and_not_of_an_administrator(app, shop, buye
     _db.session.commit()
     page = client.get(f'/cars/{own.id}/reports/order/valuation?card=1').get_data(as_text=True)
     assert 'Pay €2.99' in page and 'data-ga-submit' not in page and _events(page) == []
+
+
+# ── A free one, given by an administrator ───────────────────
+
+def test_a_free_history_check_is_given_used_once_and_costs_them_nothing(app, shop, buyer, stripe, api, client):
+    from garagesystem import vouchers
+    from garagesystem.models import ReportVoucher
+    app.config['REPORT_SALES_OPEN'] = True
+    url = _order_url(buyer, 'history_check')
+    assert '€19.99' in shop.get(url).get_data(as_text=True)
+    # Only an administrator gives one, and giving twice gives one
+    assert shop.post(f'/settings/free-check/{buyer.id}', data={'give': '1'}).status_code == 403
+    for _ in range(2):
+        client.post(f'/settings/free-check/{buyer.id}', data={'give': '1'})
+    assert ReportVoucher.query.filter_by(user_id=buyer.id, used_at=None).count() == 1
+    assert 'Take back' in client.get('/settings').get_data(as_text=True)
+    car_page = shop.get(f'/cars/{buyer.car_id}').get_data(as_text=True)
+    assert 'Get the history check · Free' in car_page and '€3.99' in car_page       # the others keep their price
+    # A car with no mileage: they are asked for it, and the voucher waits
+    MileageLog.query.filter_by(car_id=buyer.car_id).delete()
+    _db.session.commit()
+    page = shop.get(url).get_data(as_text=True)
+    assert "The car's mileage today" in page and 'Get my free' not in page
+    shop.post(url)
+    assert vouchers.held(buyer, 'history_check') is not None and not CarReport.query.count()
+    r = shop.post(f'/cars/{buyer.car_id}/mileage/add', data={'mileage': '91000', 'mileage_unit': 'km', 'date': '2026-12-25', 'next': url})
+    page = shop.get(r.headers['Location']).get_data(as_text=True)
+    assert 'Get my free History Check' in page and '91,000 km' in page and '€19.99' not in page and 'Stripe' not in page
+    # It fails: nothing is lost. Then it works, once.
+    from garagesystem.cars import reports
+    answers = [('failed', None, 'Nothing on record', 0), ('pending', '{}', None, 1440)]
+    asked = []
+
+    def ask(car, kind, mileage, annual_km, waits=()):
+        asked.append((kind.key, mileage))
+        return answers.pop(0)
+    real, reports._ask = reports._ask, ask
+    try:
+        shop.post(url)
+        assert vouchers.held(buyer, 'history_check') is not None
+        r = shop.post(url)
+    finally:
+        reports._ask = real
+    report = CarReport.query.filter_by(status='pending').one()
+    assert r.headers['Location'].endswith(f'/reports/{report.id}') and asked == [('history_check', 91000)] * 2
+    assert vouchers.held(buyer, 'history_check') is None and Purchase.query.count() == 0
+    assert '€19.99' in shop.get(url).get_data(as_text=True)
+    # Still being prepared, and then it can't be had: theirs again
+    from garagesystem import payments
+    payments.report_failed(report)
+    assert vouchers.held(buyer, 'history_check') is not None
+    client.post(f'/settings/free-check/{buyer.id}', data={'give': '0'})
+    assert ReportVoucher.query.count() == 0
+
+
+def test_a_free_report_goes_with_the_account(app, buyer):
+    from garagesystem import vouchers
+    from garagesystem.account import delete_account, export_data
+    from garagesystem.models import ReportVoucher
+    vouchers.give(buyer, 'history_check')
+    assert export_data(buyer)['free_reports'][0]['kind'] == 'history_check'
+    delete_account(buyer)
+    assert ReportVoucher.query.count() == 0

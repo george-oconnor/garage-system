@@ -588,6 +588,9 @@ question, so give the browser a Done button of the app's own.
 
 - `needs` is a sentence when something is missing before it can be ordered
   (a VIN, a mileage reading); the site's page says the same and how to fix it.
+- A `price` of 0 in `reports` is a free one this person has been given: show
+  "Free", and open its `path` as usual, without Apple's notice about paying
+  outside the app, since nothing is paid.
 - `have` is the path of the newest one already held for that car, if any.
 - `bought[].status` is `paid` (being fetched), `delivered`, `refunded` or
   `refund_due`; `path` is there once it is delivered.
