@@ -40,6 +40,22 @@ Re-tests must be conducted within 4,000kms and 21 calendar days.
 ODOMETER READINGS
 The recipient of this Pass Statement should check that the odometer reading entered on this statement is correct.
 """
+# The commercial certificate as a phone's scanning app reads it: no units, the
+# dates in a row above the readings, and the side panel's text running into both.
+CRW = """
+                                                     Certificate of Roadworthiness
+ 3.   Place and date oftest/Ait agus data na tastala: IE              22-12-2026
+ 4.   Odometer/Odaimeadar                                                        (R6dacmhainneacht
+                                                                                 2012 agus nuair a dh6anfaidh
+ Date/Data   22_ 12_2026    Date/Data   19-05-2026    Date/Data    05-12-2024    ar dhiosca
+                                                                                 lena mbalneann an deimMiu.
+ Reading·/leamh·  320440    Reading•/Leamh·  314051   Reading·/Leamh'  311310    This Certificate relates only
+ 7.   Test result/toradh tastala:                                       PASS
+ 8.   CRW expiry date/Data eaga:                                  15-11-2027
+"Readings based on those taken at 3 most recent CVR Tests from 09/2013 onwards.
+                                                                       320440
+                                                                   22-12-2026
+"""
 
 
 def _pdf(text):
@@ -70,6 +86,22 @@ def test_readings_are_found_with_their_dates():
     table = 'Odometer reading history\n  19/05/2026    314,051 km\n  14 Nov 2024  no reading\n  02.11.2024    301 200 km\n'
     assert certs.readings_in(table) == [(date(2024, 11, 2), 301200), (date(2026, 5, 19), 314051)]
     assert certs.readings_in('Service due at 320,000 km by 01/02/2027') == []
+
+
+def test_a_commercial_certificate_has_its_dates_above_its_readings():
+    every = [(date(2024, 12, 5), 311310), (date(2026, 5, 19), 314051), (date(2026, 12, 22), 320440)]
+    assert certs.readings_in(CRW) == every
+    # Only its own test is known to be a pass.
+    assert certs.holds_certificate(CRW) and certs.results_in(CRW) == {date(2026, 12, 22): 'Pass'}
+    # A date that can't be read loses its own reading and no other; nor does the next test become the pass.
+    assert certs.readings_in(CRW.replace('19-05-2026', '49-05-2026')) == [every[0], every[2]]
+    unread = CRW.replace('22_ 12_2026', '2Z-1Z-2026')
+    assert certs.readings_in(unread) == every[:2] and certs.results_in(unread) == {}
+    # With a label lost there is no telling which reading goes with which date.
+    assert certs.readings_in(CRW.replace('Reading•/Leamh·', '')) == []
+    # A vehicle's first test leaves the other columns empty.
+    first = CRW.replace('19-05-2026', '').replace('05-12-2024', '').replace('314051', '').replace('311310', '')
+    assert certs.readings_in(first) == [every[2]]
 
 
 def test_only_readings_not_already_logged_are_added(db):
