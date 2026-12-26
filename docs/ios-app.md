@@ -259,7 +259,7 @@ another phone out.
  "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ],
  "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
             "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
- "can": ["cars", "events", "reports"]}
+ "can": ["cars", "events", "lines", "papers", "reports"]}
 ```
 
 - `gifts` are free reports George has given this person and they haven't used:
@@ -295,7 +295,11 @@ another phone out.
 "events":      [{"id": 31, "car_id": 7, "title": "Front brake pads", "type": "Repair", "date": "2026-11-02",
                  "mileage": 90100, "cost": 189.5, "done_by": "garage", "garage_name": "Main Street Motors",
                  "notes": null, "expires": null, "result": null, "next_due": null, "schedule": [],
-                 "files": [{"kind": "receipt", "title": "Receipt", "pdf": true, "url": "https://.../files/receipt"}]}]
+                 "files": [{"kind": "receipt", "title": "Receipt", "pdf": true, "url": "https://.../files/receipt"}],
+                 "covers": ["Brake fluid"], "garage_address": null, "invoice_number": "INV-204", "commercial": false,
+                 "cards": ["Fix the brakes"], "takes_lines": false,
+                 "lines": [{"id": 4, "description": "Alternator", "kind": "Parts", "part_number": "YLE500400",
+                            "quantity": 1, "unit_cost": 180, "shipping": 9.5, "total": 189.5, "from_shelf": false}]}]
 "mileage_log": [{"id": 12, "date": "2026-11-02", "mileage": 90100, "notes": null, "from": "event"}]
 "fuel_log":    [{"id": 5, "date": "2026-12-01", "mileage": 91000, "litres": 41.2, "cost": 68.5,
                  "full_tank": true, "station": "Circle K", "notes": null, "l_per_100km": 5.4}]
@@ -447,6 +451,26 @@ service automatically.
 
 `PUT /events/<id>/receipt` (multipart, `receipt` parts) adds or replaces the
 receipt of an event already logged.
+
+`lines` on an event are the parts and work it lists, `covers` the names of the
+schedule's lines it covers, `cards` the whiteboard cards it finished, and
+`commercial` is true for a CVRT. Where `takes_lines` is true (and `can` has
+`lines`), `POST /events/<id>/lines` adds one: `description`, `kind` (`Parts`,
+`Labour`, `Consumables` or `Other`), `part_number`, `quantity`, `unit_cost`,
+`shipping`, and `shelf_id` to take it off the shelf, which fills in whatever is
+left out; `400 not_enough` when the shelf hasn't that many. `DELETE
+/events/<id>/lines/<id>` removes one, and what came from the shelf goes back.
+Both answer `{"event": {...}, "car": {...}}`. An event also takes
+`garage_address` and `invoice_number`.
+
+`PUT /events/<id>/files/<kind>` (multipart, `file` parts: one PDF, or up to six
+photos), where `kind` is `certificate` or `test_report`, adds or replaces that
+paper on a test → `{"event": {...}, "car": {...}, "said": ["Added 2 readings
+from it to the mileage history: ..."]}`. The odometer readings printed on it are
+logged; `said` is what to tell the owner about that. Only a passed test takes a
+`certificate`. `DELETE` on the same address → `{"event": {...}, "car": {...}}`
+removes the paper; readings logged from it stay. `can` has `papers` where the
+site takes these.
 
 `PUT /cars/<id>/picture` (multipart, one part named `photo`) sets the car's
 own photo → `{"car": {...}}`.

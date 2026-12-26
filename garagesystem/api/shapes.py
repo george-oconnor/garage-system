@@ -6,8 +6,10 @@ from flask import url_for
 
 from garagesystem import tiers
 from garagesystem.board.utils import car_due_specs
-from garagesystem.cars import welcome
+from garagesystem.cars import certs, welcome
 from garagesystem.cars.utils import compute_fuel_stats
+from garagesystem.models import Task
+from garagesystem.tenancy import tasks_query
 
 # How much of a car's history one answer carries.
 RECENT = 100
@@ -123,11 +125,17 @@ def fill(f, per_log=None):
             'l_per_100km': (per_log or {}).get(f.id)}
 
 
+def _commercial(e):
+    """Whether this is the commercial test (CVRT), which has its own names for things."""
+    return e.event_type == 'NCT' and certs.is_commercial(e.car, e)
+
+
 def files_of(e):
     """The documents kept with an event, each with the address to fetch it."""
     found = []
     for which, name, title in (('receipt', e.invoice_filename, 'Receipt'),
-                               ('test_report', e.nct_cert_filename, 'Test report'),
+                               ('test_report', e.nct_cert_filename, 'Pass statement' if _commercial(e) and e.nct_result == 'Pass'
+                                else 'Test report'),
                                ('certificate', e.certificate_filename, 'Certificate')):
         if name:
             found.append({'kind': which, 'title': title, 'pdf': name.lower().endswith('.pdf'),
@@ -135,13 +143,45 @@ def files_of(e):
     return found
 
 
-def event(e):
+def line(item):
+    """One line of the work done: a part, labour and so on."""
+    return {'id': item.id, 'description': item.description, 'kind': item.item_type, 'part_number': item.part_number,
+            'quantity': item.quantity, 'unit_cost': item.unit_cost, 'shipping': item.shipping_cost or 0,
+            'total': item.total, 'from_shelf': item.stock_item_id is not None}
+
+
+def takes_lines(e):
+    """Whether work and parts can be listed on it: not on a test, nor where
+    the garage's invoice gives the cost (events.routes.add_line_item)."""
+    return e.event_type != 'NCT' and not e.uses_invoice
+
+
+def cards_of(found):
+    """The whiteboard cards these events finished: {event id: [title]}."""
+    cards = {}
+    ids = [e.id for e in found]
+    if ids:
+        for task in tasks_query().filter(Task.event_id.in_(ids)).order_by(Task.id):
+            cards.setdefault(task.event_id, []).append(task.title)
+    return cards
+
+
+def events(found):
+    cards = cards_of(found)
+    return [event(e, cards) for e in found]
+
+
+def event(e, cards=None):
+    cards = cards_of([e]) if cards is None else cards
     return {
         'id': e.id, 'car_id': e.car_id, 'title': e.title, 'type': e.event_type, 'date': day(e.date),
         'mileage': e.mileage_at_event, 'cost': e.total_cost or None,
         'done_by': 'garage' if e.provider_type == 'ThirdParty' else 'me', 'garage_name': e.garage_name,
         'notes': e.notes, 'expires': day(e.expiry_date), 'result': e.nct_result, 'next_due': day(e.nct_next_due),
         'schedule': [i.id for i in e.schedule_items], 'files': files_of(e),
+        'covers': [i.name for i in e.schedule_items], 'garage_address': e.garage_address,
+        'invoice_number': e.invoice_number, 'commercial': _commercial(e), 'cards': cards.get(e.id, []),
+        'lines': [line(i) for i in sorted(e.line_items, key=lambda i: i.id)], 'takes_lines': takes_lines(e),
     }
 
 
@@ -167,14 +207,14 @@ def schedule_line(item):
 def car_in_full(c, today=None):
     """The car with its recent history, for the car's own screen."""
     stats = compute_fuel_stats(c.ordered_fuel_logs)
-    events = sorted(c.service_events, key=lambda e: (e.date, e.id), reverse=True)
-    documents = [dict(f, event_id=e.id, event_title=e.title, date=day(e.date)) for e in events for f in files_of(e)]
+    history = sorted(c.service_events, key=lambda e: (e.date, e.id), reverse=True)
+    documents = [dict(f, event_id=e.id, event_title=e.title, date=day(e.date)) for e in history for f in files_of(e)]
     whole = car(c, today)
     whole.update({
         'vin': c.vin, 'notes': c.notes, 'bought': day(c.purchase_date), 'paid': c.purchase_price,
         'bought_mileage': c.purchase_mileage,
-        'events': [event(e) for e in events[:RECENT]],
-        'events_in_all': len(events),
+        'events': events(history[:RECENT]),
+        'events_in_all': len(history),
         'mileage_log': [reading(m) for m in sorted(c.mileage_logs, key=lambda m: (m.date, m.id), reverse=True)[:RECENT]],
         'fuel_log': [fill(f, stats.get('per_log')) for f in
                      sorted(c.fuel_logs, key=lambda f: (f.date, f.id), reverse=True)[:RECENT]],

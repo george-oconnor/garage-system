@@ -34,7 +34,7 @@ def test_a_new_car_starts_from_what_the_register_says(phone, provider):
     assert r.status_code == 200 and r.json['found'] is False and r.json['said'] and r.json['car']['make'] is None
     assert r.json['car']['registration'] == '00-D-1' and r.json['car']['year'] == 2000
     assert client.post('/api/v1/cars/lookup', headers=key, json={}).status_code == 400
-    assert client.get('/api/v1/garage', headers=key).json['can'] == ['cars', 'events', 'reports']
+    assert client.get('/api/v1/garage', headers=key).json['can'] == ['cars', 'events', 'lines', 'papers', 'reports']
     assert client.post('/api/v1/cars/lookup', json={'registration': '201D12345'}).status_code == 401
 
 
@@ -136,7 +136,7 @@ def test_changing_an_event(phone):
     sent = r.json['event']
     assert sent == dict(made, title='Brake fluid and pads', type='Maintenance', date='2026-03-02', mileage=90200,
                         cost=180.5, done_by='garage', garage_name='Main Street Motors', notes='Fronts only.',
-                        schedule=[line.id])
+                        schedule=[line.id], covers=['Brake fluid'])
     assert r.json['car']['mileage'] == 90200
     reading = MileageLog.query.one()                            # the event's reading follows it
     assert reading.mileage == 90200 and reading.date == date(2026, 3, 2) and reading.source_event_id == made['id']

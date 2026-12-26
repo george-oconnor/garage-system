@@ -1,5 +1,6 @@
 """The app's data interface (garagesystem/api)."""
 import io
+import os
 from datetime import date, timedelta
 
 import pytest
@@ -149,7 +150,9 @@ def test_a_car_in_full_and_nobody_elses(phone):
     assert body['events'][0] == {
         'id': body['events'][0]['id'], 'car_id': car.id, 'title': 'Oil and filters', 'type': 'Service',
         'date': '2026-03-01', 'mileage': 70000, 'cost': 220.0, 'done_by': 'garage', 'garage_name': None,
-        'notes': None, 'expires': None, 'result': None, 'next_due': None, 'schedule': [], 'files': []}
+        'notes': None, 'expires': None, 'result': None, 'next_due': None, 'schedule': [], 'files': [],
+        'covers': [], 'garage_address': None, 'invoice_number': None, 'commercial': False, 'cards': [], 'lines': [],
+        'takes_lines': True}
     r = client.get(f'/api/v1/cars/{theirs.id}', headers=key)
     assert r.status_code == 404 and r.json['error']['code'] == 'not_found'
     assert client.post(f'/api/v1/cars/{theirs.id}/mileage', headers=key, json={'mileage': 5}).status_code == 404
@@ -239,6 +242,135 @@ def test_a_receipt_that_is_not_one_and_adding_one_later(phone):
                    data={'receipt': (io.BytesIO(b'%PDF-1.4 a receipt'), 'r.pdf')})
     assert r.status_code == 200 and r.json['event']['files'][0]['pdf'] is True
     assert ServiceEvent.query.get(event.id).invoice_filename
+
+
+def test_the_parts_on_a_job(phone):
+    from garagesystem.models import Task
+    client, key = phone
+    car = make_car()
+    event = make_event(car, date(2026, 12, 6), 'Repair', title='Alternator Replacement')
+    event.line_items.append(EventLineItem(description='Alternator', part_number='YLE500400', unit_cost=180, shipping_cost=9.5))
+    belt = StockItem(garage_id=car.garage_id, name='Aux belt', category='Belts', part_number='PQS500', quantity=2,
+                     unit='pcs', unit_cost=20)
+    db.session.add_all([belt, Task(garage_id=car.garage_id, title='Sort the charging', event_id=event.id, status='done')])
+    db.session.commit()
+    at = f'/api/v1/events/{event.id}/lines'
+
+    def shown():
+        return client.get(f'/api/v1/cars/{car.id}', headers=key).json['car']['events'][0]
+
+    sent = shown()
+    assert sent['takes_lines'] and sent['cards'] == ['Sort the charging'] and sent['commercial'] is False
+    assert [{k: v for k, v in line.items() if k != 'id'} for line in sent['lines']] == [
+        {'description': 'Alternator', 'kind': 'Parts', 'part_number': 'YLE500400', 'quantity': 1.0, 'unit_cost': 180.0,
+         'shipping': 9.5, 'total': 189.5, 'from_shelf': False}]
+    assert client.get('/api/v1/events', headers=key).json['events'][0] == sent
+
+    r = client.post(at, headers=key, json={'description': 'Fitting', 'kind': 'Labour', 'quantity': 1.5, 'unit_cost': 40})
+    assert r.status_code == 201 and r.json['event']['cost'] == 249.5
+    # Off the shelf, which fills in what isn't sent.
+    r = client.post(at, headers=key, json={'shelf_id': belt.id, 'quantity': 1})
+    line = r.json['event']['lines'][-1]
+    assert (line['description'], line['part_number'], line['unit_cost'], line['from_shelf']) == ('Aux belt', 'PQS500', 20.0, True)
+    assert belt.quantity == 1
+    r = client.post(at, headers=key, json={'shelf_id': belt.id, 'quantity': 5})
+    assert r.status_code == 400 and r.json['error']['code'] == 'not_enough' and belt.quantity == 1
+    for bad in ({}, {'description': 'x', 'kind': 'Magic'}, {'description': 'x', 'quantity': 0}, {'description': 'x', 'unit_cost': -1}):
+        assert client.post(at, headers=key, json=bad).status_code == 400
+    assert client.post(at, headers=key, json={'shelf_id': 9999}).status_code == 404
+
+    r = client.delete(f"{at}/{line['id']}", headers=key)
+    assert r.status_code == 200 and len(r.json['event']['lines']) == 2 and belt.quantity == 2      # back on the shelf
+    assert client.delete(f"{at}/{line['id']}", headers=key).status_code == 404
+
+    test = make_event(car, date(2026, 12, 22), 'NCT', title='CVRT Test', nct_result='Pass')
+    test.nct_cert_filename = 'nct_1_abc.pdf'
+    db.session.commit()
+    sent = shown()
+    assert sent['commercial'] and not sent['takes_lines'] and sent['files'][0]['title'] == 'Pass statement'
+    assert client.post(f'/api/v1/events/{test.id}/lines', headers=key, json={'description': 'x'}).status_code == 400
+
+
+def test_a_garages_address_and_invoice_number(phone):
+    client, key = phone
+    car = make_car()
+    db.session.commit()
+    job = {'title': 'Brakes', 'type': 'Repair', 'done_by': 'garage', 'garage_name': 'Main Street Motors'}
+    sent = client.post(f'/api/v1/cars/{car.id}/events', headers=key,
+                       json=dict(job, garage_address='1 Main Street', invoice_number='INV-204')).json['event']
+    assert (sent['garage_address'], sent['invoice_number']) == ('1 Main Street', 'INV-204')
+    at = f"/api/v1/events/{sent['id']}"
+    sent = client.put(at, headers=key, json=job).json['event']                 # an older app doesn't send them
+    assert (sent['garage_address'], sent['invoice_number']) == ('1 Main Street', 'INV-204')
+    sent = client.put(at, headers=key, json=dict(job, garage_address='', invoice_number='7')).json['event']
+    assert (sent['garage_address'], sent['invoice_number']) == (None, '7')
+
+
+def test_a_tests_papers_are_replaced_and_removed(phone, monkeypatch):
+    from garagesystem import uploads
+    from garagesystem.cars import certs
+    from tests.test_certs import CRW, _pdf
+    client, key = phone
+    car = make_car()
+    event = make_event(car, date(2026, 12, 22), 'NCT', title='CVRT Test', mileage=320440, nct_result='Pass')
+    db.session.commit()
+    at = f'/api/v1/events/{event.id}/files/certificate'
+
+    def put(data, name='c.pdf', to=at):
+        return client.put(to, headers=key, content_type='multipart/form-data', data={'file': (io.BytesIO(data), name)})
+
+    def kept():
+        return uploads.existing_path(car.garage_id, uploads.NCT_CERTS, event.certificate_filename)
+
+    r = put(_pdf('Nothing on it'))
+    assert r.status_code == 200 and r.json['said'] == ["Couldn't find any dated odometer readings on that file."]
+    first = kept()
+    monkeypatch.setattr(certs, 'text_of', lambda path: CRW)
+    r = put(_jpeg().getvalue(), 'c.jpg')                        # a photo is kept as a PDF
+    assert [(f['kind'], f['pdf']) for f in r.json['event']['files']] == [('certificate', True)]
+    assert '311,310 km on 5 Dec 2024' in r.json['said'][0] and r.json['car']['id'] == car.id
+    second = kept()
+    assert second and second != first and not os.path.exists(first)
+
+    # Something that isn't a document leaves the one there alone.
+    r = put(b'not a picture at all')
+    assert r.status_code == 400 and r.json['error']['field'] == 'file' and kept() == second
+    assert client.put(at, headers=key).status_code == 400
+
+    readings = len(car.mileage_logs)
+    r = client.delete(at, headers=key)
+    assert r.status_code == 200 and r.json['event']['files'] == [] and not os.path.exists(second)
+    assert len(car.mileage_logs) == readings                    # what it said stays logged
+    assert client.delete(at, headers=key).status_code == 404
+
+    # The report holds the certificate here; without the report it doesn't.
+    report = at.replace('certificate', 'test_report')
+    assert put(_pdf('x'), to=report).status_code == 200 and event.certificate_in_report
+    assert client.delete(report, headers=key).status_code == 200 and not event.certificate_in_report
+
+    # Only a passed test has a certificate, only a test has papers, and a receipt isn't one.
+    failed = make_event(car, date(2026, 5, 19), 'NCT', nct_result='Fail')
+    job = make_event(car, date(2026, 5, 20), 'Repair')
+    db.session.commit()
+    assert put(_pdf('x'), to=f'/api/v1/events/{failed.id}/files/certificate').status_code == 400
+    assert put(_pdf('x'), to=f'/api/v1/events/{job.id}/files/test_report').status_code == 400
+    assert client.delete(f'/api/v1/events/{job.id}/files/receipt', headers=key).status_code == 404
+
+
+def test_another_garages_test_papers_are_not_there(phone):
+    from garagesystem.models import Garage
+    client, key = phone
+    other = Garage(name='Next door')
+    db.session.add(other)
+    db.session.flush()
+    event = make_event(make_car(garage_id=other.id), date(2026, 5, 1), 'NCT', nct_result='Pass')
+    event.certificate_filename = 'cert_1_abc.pdf'
+    db.session.commit()
+    at = f'/api/v1/events/{event.id}/files/certificate'
+    assert client.delete(at, headers=key).status_code == 404
+    assert client.put(at, headers=key, content_type='multipart/form-data',
+                      data={'file': (io.BytesIO(b'%PDF-1.4'), 'c.pdf')}).status_code == 404
+    assert event.certificate_filename == 'cert_1_abc.pdf'
 
 
 def test_a_photo_of_the_car(phone):
