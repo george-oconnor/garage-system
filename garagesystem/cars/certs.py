@@ -34,9 +34,16 @@ _MONTHS = {m: i for i, m in enumerate(
     ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
 _NUMBER = r'(?<![\d,.])(\d{1,3}(?:[,. ]\d{3})+|\d{3,7})'
 _READING = re.compile(_NUMBER + r'\s*(kilometres|kilometers|kms|km|miles|mls|mi)(?![A-Za-z])', re.I)
-_DATE = re.compile(r'(?<!\d)(\d{1,2})\s?[-/.]\s?(\d{1,2}|[A-Za-z]{3,9})\s?[-/.]\s?((?:19|20)\d{2})(?!\d)')
+# A scanner's own text can take a printed dash for an underscore.
+_DATE = re.compile(r'(?<!\d)(\d{1,2})\s?[-/._]\s?(\d{1,2}|[A-Za-z]{3,9})\s?[-/._]\s?((?:19|20)\d{2})(?!\d)')
 _ODOMETER = re.compile(r'od[o0]m[ea]t', re.I)
 FOLLOWING_LINES = 6      # a table of readings under an "Odometer" heading
+# The commercial certificate's table: a row of dates over a row of readings with
+# no unit, each figure after its own label ("Date/Dáta", "Reading/Léamh").
+_DATE_LABEL = re.compile(r'\bDate\b', re.I)
+_READING_LABEL = re.compile(r'\bReading(?!s)', re.I)
+_PLAIN_READING = re.compile(_NUMBER + r'(?!\d)(?:\s*(miles|mls|mi)\b)?', re.I)
+ROW_GAP = 3              # the row of readings is at most this many lines below its dates
 _VERDICT = re.compile(r'(?:NCT\s+Report|TEST\s+RESULT)\s*:?\s*(PASS|FAIL)', re.I)
 _CERTIFICATE = re.compile(r'NCT\s+CERTIFICATE|CERTIFICATE\s+OF\s+ROADWORTHINESS', re.I)
 _NOT_ONE = re.compile(r'NOT\s+AN?\s+(?:NCT\s+)?CERTIFICATE', re.I)      # a pass statement says so of itself
@@ -52,25 +59,54 @@ def _day(match):
         return None
 
 
+def _km(number, unit):
+    value = int(re.sub(r'\D', '', number))
+    return round(value * MILES_TO_KM) if (unit or '').lower().startswith('m') else value
+
+
+def _columns(lines, at):
+    """The commercial certificate's table, when its row of dates is line `at`:
+    [(date, km)] in the order printed, the certificate's own test first, with
+    None for a column that couldn't be read. [] when the line isn't one."""
+    if _READING_LABEL.search(lines[at]):    # an NCT certificate has each reading and its date on one line
+        return []
+    margin, *cells = _DATE_LABEL.split(lines[at])
+    days = [_DATE.search(cell) for cell in cells]
+    # The row starts with its label; "CRW expiry date" and "Place and date of test" don't.
+    if not any(days) or re.search(r'[^\W\d_]{3}', margin):
+        return []
+    for line in lines[at + 1:at + 1 + ROW_GAP]:
+        values = [_PLAIN_READING.search(cell) for cell in _READING_LABEL.split(line)[1:]]
+        if not any(values):
+            continue
+        if len(values) != len(days):        # a label was lost, so which goes with which is a guess
+            return []
+        pairs = [(_day(d) if d else None, _km(*v.groups()) if v else None) for d, v in zip(days, values)]
+        return [pair if None not in pair else None for pair in pairs]
+    return []
+
+
 def readings_in(text):
     """Dated odometer readings found in a certificate's text, oldest first:
     [(date, km)]. A reading counts when it sits on a line that says
-    "odometer", or in the few lines under one, and has a date beside it.
+    "odometer", or in the few lines under one, and has a date beside it or,
+    on a commercial certificate, in the row above it.
     Miles are turned into km."""
     found, since_heading = {}, FOLLOWING_LINES + 1
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for at, line in enumerate(lines):
         heading = bool(_ODOMETER.search(line))
         since_heading = 0 if heading else since_heading + 1
         if since_heading > FOLLOWING_LINES:
             continue
+        for day, value in filter(None, _columns(lines, at)):
+            found.setdefault(day, value)
         dates = [(m.start(), _day(m)) for m in _DATE.finditer(line)]
-        dates = [(at, day) for at, day in dates if day is not None]
+        dates = [(start, day) for start, day in dates if day is not None]
         for reading in _READING.finditer(line):
             if not dates:
                 break
-            value = int(re.sub(r'\D', '', reading.group(1)))
-            if reading.group(2).lower().startswith('m'):
-                value = round(value * MILES_TO_KM)
+            value = _km(*reading.groups())
             # The date that goes with a reading is the one just after it, else the nearest.
             after = [d for d in dates if d[0] >= reading.end()]
             _, day = min(after or dates, key=lambda d: abs(d[0] - reading.end()))
@@ -93,12 +129,18 @@ def results_in(text):
     is itself a pass for its own test; the earlier tests it lists could have
     gone either way, so those are left out."""
     found, verdict = {}, None
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for at, line in enumerate(lines):
         said = _VERDICT.search(line)
         if said:
             verdict = said.group(1).capitalize()
         elif _heads_certificate(line):
             verdict = 'certificate'
+        columns = _columns(lines, at) if verdict == 'certificate' else []
+        if columns:
+            if columns[0]:
+                found.setdefault(columns[0][0], 'Pass')
+            verdict = None
         if verdict is None or not _ODOMETER.search(line) or not _READING.search(line):
             continue
         day = next((d for d in (_day(m) for m in _DATE.finditer(line)) if d is not None), None)
