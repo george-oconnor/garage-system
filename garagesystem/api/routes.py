@@ -14,7 +14,8 @@ from garagesystem.models import (Car, CarReport, Device, EventLineItem, FuelLog,
                                  ServiceEvent, StockItem, User)
 from garagesystem.shelf.forms import STOCK_CATEGORIES, STOCK_UNITS
 from garagesystem.tenancy import (all_cars_query, current_garage, events_query, garage_id, get_car_or_404,
-                                  get_event_or_404, get_fuel_log_or_404, get_mileage_log_or_404, get_stock_or_404,
+                                  get_event_or_404, get_fuel_log_or_404, get_line_item_or_404,
+                                  get_mileage_log_or_404, get_stock_or_404,
                                   stock_query, tasks_query)
 
 EVENT_TYPES = ('Service', 'Repair', 'Maintenance', 'NCT', 'Tax', 'Insurance', 'Inspection', 'Modification',
@@ -457,7 +458,7 @@ def car(car_id):
 
 # What the app can do on its own screens and no longer needs a page of the
 # site for. /garage sends it, so an app can tell which calls are here.
-CAN = ['cars', 'events', 'reports']
+CAN = ['cars', 'events', 'lines', 'papers', 'reports']
 
 
 # ── Adding and changing a car ───────────────────────────────
@@ -673,7 +674,7 @@ def events():
     offset = max(request.args.get('offset', default=0, type=int) or 0, 0)
     found = events_query()
     rows = found.order_by(ServiceEvent.date.desc(), ServiceEvent.id.desc()).offset(offset).limit(limit).all()
-    return jsonify(events=[shapes.event(e) for e in rows], in_all=found.count())
+    return jsonify(events=shapes.events(rows), in_all=found.count())
 
 
 @api.route('/cars/<int:car_id>/picture')
@@ -783,6 +784,8 @@ def add_event(car_id):
         car_id=found.id, title=_text(sent, 'title', 200, required=True), event_type=kind,
         provider_type='ThirdParty' if by_garage else 'Self', date=_day(sent, 'date', _date.today()),
         mileage_at_event=_km(sent), garage_name=_text(sent, 'garage_name', 200) if by_garage else None,
+        garage_address=_text(sent, 'garage_address', 300) if by_garage else None,
+        invoice_number=_text(sent, 'invoice_number', 100) if by_garage else None,
         notes=_text(sent, 'notes', 5000), total_cost_override=_number(sent, 'cost', most=1_000_000),
         nct_result=result or None,
         nct_next_due=_day(sent, 'next_due', future=True) if result == 'Pass' else None,
@@ -825,6 +828,11 @@ def change_event(event_id):
     event.garage_name = _text(sent, 'garage_name', 200) if by_garage else None
     if not by_garage:
         event.garage_address = event.invoice_number = None
+    else:                           # an app from before these were sent leaves them out
+        if 'garage_address' in sent:
+            event.garage_address = _text(sent, 'garage_address', 300)
+        if 'invoice_number' in sent:
+            event.invoice_number = _text(sent, 'invoice_number', 100)
     event.notes = _text(sent, 'notes', 5000)
     if not event.line_items:        # itemised on the site: its lines are its cost
         event.total_cost_override = _number(sent, 'cost', most=1_000_000)
@@ -872,6 +880,54 @@ def delete_event(event_id):
     return '', 204
 
 
+@api.route('/events/<int:event_id>/lines', methods=['POST'])
+def add_line(event_id):
+    """A part, labour or anything else on a job, taken off the shelf when
+    `shelf_id` names an item there (events.routes.add_line_item)."""
+    from garagesystem.events.forms import ITEM_TYPES
+    from garagesystem.events.routes import _take_from_stock
+    event = get_event_or_404(event_id)
+    if not shapes.takes_lines(event):
+        raise ApiError(400, 'invalid', "Parts can't be listed on a test, or on a job whose invoice gives its cost.")
+    sent = _sent()
+    kinds = [key for key, _ in ITEM_TYPES]
+    kind = sent.get('kind') or 'Parts'
+    if kind not in kinds:
+        raise ApiError(400, 'invalid', 'kind must be one of: ' + ', '.join(kinds) + '.', 'kind')
+    stock = None
+    if sent.get('shelf_id'):
+        stock = get_stock_or_404(_number(sent, 'shelf_id', int, most=2 ** 31 - 1))
+    quantity = _number(sent, 'quantity', least=0.001, most=1_000_000)
+    quantity = 1.0 if quantity is None else quantity
+    cost = _number(sent, 'unit_cost', most=1_000_000)
+    if cost is None:
+        cost = (stock.unit_cost if stock else None) or 0
+    item = EventLineItem(
+        description=_text(sent, 'description', 300, required=stock is None) or stock.name, item_type=kind,
+        part_number=_text(sent, 'part_number', 100) or (stock.part_number if stock else None), quantity=quantity,
+        unit_cost=cost, shipping_cost=_number(sent, 'shipping', most=1_000_000) or 0)
+    if stock is not None:
+        if not _take_from_stock(stock, quantity):
+            raise ApiError(400, 'not_enough', f'Only {stock.quantity:g} {stock.unit} of {stock.name} on the shelf.',
+                           'quantity')
+        item.stock_item_id = stock.id
+    event.line_items.append(item)
+    db.session.commit()
+    return jsonify(event=shapes.event(event), car=shapes.car(event.car)), 201
+
+
+@api.route('/events/<int:event_id>/lines/<int:line_id>', methods=['DELETE'])
+def remove_line(event_id, line_id):
+    """Take a line off a job. What came from the shelf goes back."""
+    from garagesystem.events.routes import _return_stock
+    item = get_line_item_or_404(event_id, line_id)
+    event = item.event
+    _return_stock(item)
+    event.line_items.remove(item)
+    db.session.commit()
+    return jsonify(event=shapes.event(event), car=shapes.car(event.car))
+
+
 @api.route('/events/<int:event_id>/receipt', methods=['PUT', 'POST'])
 def set_receipt(event_id):
     """Add the receipt to an event already logged, or replace it."""
@@ -902,7 +958,62 @@ def event_file(event_id, which):
     return uploads.send_upload(event.car.garage_id, kind, name)
 
 
-# ── Receipts ────────────────────────────────────────────────
+def _test_paper(event_id, which):
+    """The event, and the column that names this one of a test's papers."""
+    event = get_event_or_404(event_id)
+    column = {'test_report': 'nct_cert_filename', 'certificate': 'certificate_filename'}.get(which)
+    if column is None:
+        raise ApiError(404, 'not_found', "That isn't here.")
+    return event, column
+
+
+@api.route('/events/<int:event_id>/files/<which>', methods=['PUT', 'POST'])
+def set_test_paper(event_id, which):
+    """Add a test's report or certificate, or replace it, and log the odometer
+    readings printed on it as the site does (events.routes.add_certificate).
+    One PDF, or up to six photos, each in a part named `file`."""
+    from garagesystem.cars import certs
+    from garagesystem.events.routes import _delete_nct_cert
+    event, column = _test_paper(event_id, which)
+    if event.event_type != 'NCT':
+        raise ApiError(400, 'invalid', 'Only a test has these papers.')
+    if which == 'certificate' and event.nct_result != 'Pass':
+        raise ApiError(400, 'invalid', 'Only a passed test has a certificate.')
+    files = [f for f in request.files.getlist('file') if f and f.filename]
+    if not files:
+        raise ApiError(400, 'missing', 'file is needed.', 'file')
+    pdf = _papers_pdf(files, 'file', 'document')
+    old = getattr(event, column)
+    setattr(event, column, _keep_pdf(pdf, event.car.garage_id, uploads.NCT_CERTS,
+                                     f"{'cert' if which == 'certificate' else 'nct'}_{event.id}"))
+    db.session.commit()
+    if old:
+        _delete_nct_cert(old)
+    result = certs.read_into_history(event.car, event, getattr(event, column))
+    said = [message for message, _ in certs.told(result)]
+    if result is None:
+        said.append("Couldn't find any dated odometer readings on that file.")
+    db.session.commit()
+    return jsonify(event=shapes.event(event), car=shapes.car(event.car), said=said)
+
+
+@api.route('/events/<int:event_id>/files/<which>', methods=['DELETE'])
+def remove_test_paper(event_id, which):
+    """Take a test's report or certificate off it. Readings logged from it stay."""
+    from garagesystem.events.routes import _delete_nct_cert
+    event, column = _test_paper(event_id, which)
+    old = getattr(event, column)
+    if not old:
+        raise ApiError(404, 'not_found', "That isn't here.")
+    setattr(event, column, None)
+    if which == 'test_report':
+        event.certificate_in_report = False
+    db.session.commit()
+    _delete_nct_cert(old)
+    return jsonify(event=shapes.event(event), car=shapes.car(event.car))
+
+
+# ── Receipts and test papers ────────────────────────────────
 
 def _room_for_uploads():
     """The same limit the pages keep: a garage's uploads stop at its plan's size."""
@@ -916,35 +1027,43 @@ def _room_for_uploads():
 
 
 def _receipt_pdf(files):
-    """The receipt as one PDF's bytes: the PDF that was sent, or its photos
-    as pages. Events keep their receipt as a PDF, which is what the pages and
-    the History PDF expect."""
+    """Events keep their receipt as a PDF, which is what the pages and the
+    History PDF expect."""
+    return _papers_pdf(files, 'receipt', 'receipt')
+
+
+def _papers_pdf(files, field, called):
+    """What was sent as one PDF's bytes: the PDF itself, or its photos as pages."""
     import io
     _room_for_uploads()
     if len(files) == 1 and uploads.is_pdf(files[0]):
         return files[0].read()
     if len(files) > RECEIPT_PAGES:
-        raise ApiError(400, 'invalid', f'A receipt can have up to {RECEIPT_PAGES} photos.', 'receipt')
+        raise ApiError(400, 'invalid', f'A {called} can have up to {RECEIPT_PAGES} photos.', field)
     from PIL import Image, ImageOps, UnidentifiedImageError
     pages = []
     for upload in files:
         if uploads.image_extension(upload) is None:
-            raise ApiError(400, 'invalid', 'A receipt is a PDF, or JPEG, PNG or WebP photos.', 'receipt')
+            raise ApiError(400, 'invalid', f'A {called} is a PDF, or JPEG, PNG or WebP photos.', field)
         try:
             picture = ImageOps.exif_transpose(Image.open(upload.stream))
             picture.thumbnail((RECEIPT_EDGE, RECEIPT_EDGE))
             pages.append(picture.convert('RGB'))
         except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-            raise ApiError(400, 'invalid', "One of those photos couldn't be read.", 'receipt')
+            raise ApiError(400, 'invalid', "One of those photos couldn't be read.", field)
     out = io.BytesIO()
     pages[0].save(out, 'PDF', save_all=True, append_images=pages[1:], resolution=150)
     return out.getvalue()
 
 
 def _keep_receipt(pdf, garage_id, event_id):
+    return _keep_pdf(pdf, garage_id, uploads.INVOICES, f'invoice_{event_id}')
+
+
+def _keep_pdf(pdf, garage_id, kind, prefix):
     import uuid
-    filename = f'invoice_{event_id}_{uuid.uuid4().hex[:12]}.pdf'
-    path = uploads.upload_path(garage_id, uploads.INVOICES, filename)
+    filename = f'{prefix}_{uuid.uuid4().hex[:12]}.pdf'
+    path = uploads.upload_path(garage_id, kind, filename)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'wb') as out:
         out.write(pdf)
