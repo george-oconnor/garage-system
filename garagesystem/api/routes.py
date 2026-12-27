@@ -95,6 +95,13 @@ def _km(sent, name='mileage', required=False):
     return convert_mileage_to_km(number, 'mi' if unit == 'miles' else 'km')
 
 
+def _by_garage(sent, kind):
+    """Whether a garage did the job. A receipt doesn't say so: it may be for
+    the parts of a job someone did themself."""
+    return (kind == 'NCT' or sent.get('done_by') == 'garage'
+            or (sent.get('done_by') != 'me' and bool(_text(sent, 'garage_name', 200))))
+
+
 def _raise_mileage(car, km):
     if km and (car.current_mileage is None or km > car.current_mileage):
         car.current_mileage = km
@@ -775,7 +782,7 @@ def add_event(car_id):
     if kind not in EVENT_TYPES:
         raise ApiError(400, 'invalid', 'type must be one of: ' + ', '.join(EVENT_TYPES) + '.', 'type')
     receipts = [f for f in request.files.getlist('receipt') if f and f.filename]
-    by_garage = sent.get('done_by') == 'garage' or kind == 'NCT' or bool(receipts) or bool(_text(sent, 'garage_name', 200))
+    by_garage = _by_garage(sent, kind)
     result = sent.get('result') if kind == 'NCT' else None
     if result not in (None, '', 'Pass', 'Fail'):
         raise ApiError(400, 'invalid', 'result must be Pass or Fail.', 'result')
@@ -815,8 +822,7 @@ def change_event(event_id):
     kind = sent.get('type') or event.event_type
     if kind not in EVENT_TYPES:
         raise ApiError(400, 'invalid', 'type must be one of: ' + ', '.join(EVENT_TYPES) + '.', 'type')
-    by_garage = (sent.get('done_by') == 'garage' or kind == 'NCT' or bool(event.invoice_filename)
-                 or bool(_text(sent, 'garage_name', 200)))
+    by_garage = _by_garage(sent, kind)
     result = sent.get('result') if kind == 'NCT' else None
     if result not in (None, '', 'Pass', 'Fail'):
         raise ApiError(400, 'invalid', 'result must be Pass or Fail.', 'result')
@@ -938,7 +944,6 @@ def set_receipt(event_id):
     receipt = _receipt_pdf(receipts)
     old = event.invoice_filename
     event.invoice_filename = _keep_receipt(receipt, event.car.garage_id, event.id)
-    event.provider_type = 'ThirdParty'
     db.session.commit()
     if old:
         uploads.delete_upload(event.car.garage_id, uploads.INVOICES, old)

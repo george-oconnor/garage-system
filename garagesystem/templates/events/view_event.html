@@ -38,7 +38,9 @@
         </div>
         <iframe class="ev-paper" src="{{ url_for('events.view_invoice', event_id=event.id) }}" title="Invoice"></iframe>
     </div>
-    {% elif not is_test %}
+    {% endif %}
+    {# With an invoice, only what was listed before it was added. #}
+    {% if not is_test and (event.line_items or not event.uses_invoice) %}
     <div class="cp-card">
         <div class="cp-head cp-pad pb-0">
             <h2>Work Done And Parts</h2>
@@ -78,6 +80,8 @@
         {% endif %}
     </div>
 
+    {% endif %}
+    {% if not is_test and not event.uses_invoice %}
     <div class="cp-card cp-pad">
         <div class="cp-head"><h2>Add A Line</h2></div>
         <form method="POST" action="{{ url_for('events.add_line_item', event_id=event.id) }}">
@@ -151,6 +155,9 @@
         {% if event.invoice_number %}{% call fact('Invoice number') %}{{ event.invoice_number }}{% endcall %}{% endif %}
         {% if event.provider_type == 'ThirdParty' and not is_test %}
         {% call fact('Invoice') %}{% if event.invoice_filename %}<a href="{{ url_for('events.view_invoice', event_id=event.id) }}" target="_blank" rel="noopener">View PDF</a>{% else %}<a href="{{ url_for('events.edit_event', event_id=event.id) }}">Add it</a>{% endif %}{% endcall %}
+        {% endif %}
+        {% if event.provider_type != 'ThirdParty' and event.invoice_filename %}
+        {% call fact('Receipt') %}<a href="{{ url_for('events.view_invoice', event_id=event.id) }}" target="_blank" rel="noopener">View PDF</a>{% endcall %}
         {% endif %}
         {% if is_test %}
         {% call fact('Result') %}{% if event.nct_result %}<span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% else %}—{% endif %}{% endcall %}
