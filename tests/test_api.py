@@ -373,6 +373,45 @@ def test_another_garages_test_papers_are_not_there(phone):
     assert event.certificate_filename == 'cert_1_abc.pdf'
 
 
+def test_a_receipt_leaves_a_job_done_yourself_as_it_is(phone, user):
+    from tests.conftest import login
+    client, key = phone
+    car = make_car()
+    event = make_event(car, date(2026, 12, 6), 'Repair', title='Alternator Replacement', provider_type='Self')
+    event.line_items.append(EventLineItem(description='New alternator', unit_cost=180))
+    db.session.commit()
+    pdf = lambda: (io.BytesIO(b'%PDF-1.4 a receipt'), 'r.pdf')
+    r = client.put(f'/api/v1/events/{event.id}/receipt', headers=key, content_type='multipart/form-data', data={'receipt': pdf()})
+    sent = r.json['event']
+    assert sent['done_by'] == 'me' and sent['takes_lines'] and sent['files'][0]['kind'] == 'receipt'
+    # Changing it in the app, and logging a job with its receipt, say who did it and are believed.
+    r = client.put(f'/api/v1/events/{event.id}', headers=key, json={'title': 'Alternator', 'type': 'Repair', 'done_by': 'me'})
+    assert r.json['event']['done_by'] == 'me' and r.json['event']['files']
+    r = client.post(f'/api/v1/cars/{car.id}/events', headers=key, content_type='multipart/form-data',
+                    data={'title': 'Wipers', 'cost': '30', 'done_by': 'me', 'receipt': pdf()})
+    wipers = ServiceEvent.query.get(r.json['event']['id'])
+    assert r.json['event']['done_by'] == 'me' and wipers.invoice_filename
+
+    # The site shows the parts and the receipt, and editing there keeps the receipt and a cost typed in the app.
+    site = client.application.test_client()
+    login(site, user)
+    page = site.get(f'/events/{event.id}').get_data(as_text=True)
+    assert 'New alternator' in page and 'Add A Line' in page and f'/events/{event.id}/invoice' in page
+    form = {'title': 'Wiper blades', 'event_type': 'Repair', 'provider_type': 'Self', 'date': '2026-12-06', 'mileage_at_event_unit': 'km'}
+    kept = wipers.invoice_filename
+    assert site.post(f'/events/{wipers.id}/edit', data=form).status_code == 302
+    assert (wipers.title, wipers.invoice_filename, wipers.total_cost) == ('Wiper blades', kept, 30)
+    assert site.get(f'/events/{wipers.id}/invoice').status_code == 200
+
+    # One already marked as a garage's shows its parts, and is put right without losing anything.
+    event.provider_type = 'ThirdParty'
+    db.session.commit()
+    page = site.get(f'/events/{event.id}').get_data(as_text=True)
+    assert 'New alternator' in page and 'Add A Line' not in page
+    assert site.post(f'/events/{event.id}/edit', data=form).status_code == 302
+    assert event.provider_type == 'Self' and event.invoice_filename and len(event.line_items) == 1 and event.total_cost == 180
+
+
 def test_a_photo_of_the_car(phone):
     client, key = phone
     car = make_car()

@@ -302,6 +302,7 @@ def edit_event(event_id):
         fresh = []      # test documents uploaded just now, to read for odometer readings
         event.title = form.title.data.strip()
         event.event_type = form.event_type.data
+        was_third_party = event.provider_type == 'ThirdParty'
         # NCT tests are always carried out by a third-party test centre.
         event.provider_type = 'ThirdParty' if event.event_type == 'NCT' else form.provider_type.data
         event.date = form.date.data
@@ -333,14 +334,18 @@ def edit_event(event_id):
                     _return_stock(item)
                     db.session.delete(item)
         else:
-            # Switched to Self — clear third-party-only fields and delete invoice
-            if event.invoice_filename:
+            # Done by the owner — clear third-party-only fields. What's on file
+            # stays: it can be the receipt for the parts, added from the app.
+            if form.remove_invoice.data and event.invoice_filename:
                 _delete_invoice(event.invoice_filename)
                 event.invoice_filename = None
             event.garage_name = None
             event.garage_address = None
             event.invoice_number = None
-            event.total_cost_override = None
+            # A cost typed in the app for a job of one's own has no field here, so it is
+            # kept, unless it was the garage's or the lines say what the job cost.
+            if was_third_party or event.line_items:
+                event.total_cost_override = None
 
         # NCT-specific handling
         if event.event_type == 'NCT':

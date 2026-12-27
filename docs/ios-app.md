@@ -477,8 +477,8 @@ own photo → `{"car": {...}}`.
 
 `PUT /events/<id>` → `{"event": {...}, "car": {...}}` takes the fields
 `POST /cars/<id>/events` does, apart from the receipt, and replaces what the
-event says: send every field (a `date` left out is kept). Its receipt stays;
-an event with a receipt stays `garage`. A cost itemised on the site is left
+event says: send every field (a `date` left out is kept). Its receipt stays,
+and doesn't say who did the job: only `done_by` does. A cost itemised on the site is left
 as it is. `DELETE /events/<id>` → `204`: the event, the reading it made, and
 the files kept with it.
 
