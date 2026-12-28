@@ -57,6 +57,16 @@ document.addEventListener('DOMContentLoaded', function () {
         if (x > 0 && at) show(at - 1);
     });
 
+    // A tap on either side turns them too, as in a story: the left third goes back and the rest goes on.
+    // Anything with a job of its own keeps its taps, text being selected isn't one, and the last slide stays.
+    var stage = box.querySelector('.cw-stage');
+    stage.addEventListener('click', function (e) {
+        if (e.target.closest('a, button') || String(window.getSelection())) return;
+        var side = stage.getBoundingClientRect();
+        if (e.clientX - side.left < side.width / 3) { if (at) show(at - 1); }
+        else if (at < slides.length - 1) show(at + 1);
+    });
+
     var mileage = box.querySelector('[data-cw-mileage]');
     if (mileage) mileage.addEventListener('click', function () {
         box.addEventListener('hidden.bs.modal', function () {

@@ -69,7 +69,8 @@ and swiping are `garagesystem/static/welcome.js`. The numbers below are from the
 - Along the bottom: Back on the left (outlined, not on the first slide), dots
   in the middle, Next on the right (filled `#1c91d4`). Corners 10 pt. The
   current dot is white and stretches from 8 to 24 pt wide over 0.3 s; the others are white at 35%.
-- Next on the last slide says "Go to my car". Swiping works both ways too.
+- Next on the last slide says "Go to my car". Swiping works both ways too, and so does a tap:
+  the left third of the slide goes back, the rest goes on, and the last slide stays.
 
 *What's on them*
 
