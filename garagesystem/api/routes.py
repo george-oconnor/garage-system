@@ -472,7 +472,7 @@ def car(car_id):
 
 # What the app can do on its own screens and no longer needs a page of the
 # site for. /garage sends it, so an app can tell which calls are here.
-CAN = ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'people', 'reports', 'watching']
+CAN = ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'people', 'plan', 'reports', 'watching']
 
 
 # ── The people in the garage ────────────────────────────────
@@ -1464,6 +1464,127 @@ def web_link():
         if token is None:
             raise ApiError(400, 'invalid', "That isn't a purchase token.", 'purchase_token')
     return jsonify(url=inapp.web_link(g.device, path[:500], token), expires_in=inapp.LINK_LASTS)
+
+
+# ── The garage's plan ───────────────────────────────────────
+#
+# Changing a membership on the app's own screen. Joining is still done on the
+# site's pricing page. The sums are Stripe's (garagesystem/memberships.py).
+
+def _loses(place, tier):
+    """What a smaller plan would mean for this garage, in words."""
+    if not tiers.enforced():
+        return []
+    said = []
+    others = [m for m in place.members if m.role != 'owner']
+    if others and tiers.of(place).members and not tier.members:
+        who = (others[0].user.full_name or others[0].user.display_name if len(others) == 1
+               else f'The {len(others)} people you share with')
+        said.append(f"{who} won't be able to open your garage.")
+    have = sum(1 for c in place.cars if not c.watching)
+    if tier.cars is not None and have > tier.cars:
+        said.append(f"You'll keep all {have} cars, but {tier.name} is for "
+                    f"{'one' if tier.cars == 1 else f'up to {tier.cars}'}, so you can't add another.")
+    return said
+
+
+def _plan(place):
+    member = memberships.has_membership(place)
+    credit = memberships.credit(place) if member else None
+    return jsonify(
+        garage=shapes.garage(place, current_user), member=member, interval=place.sub_interval if member else None,
+        late=member and place.sub_status == 'past_due', credit=credit / 100 if credit else None,
+        plans=[{'key': t.key, 'name': t.name, 'month': t.month_cents / 100, 'year': t.year_cents / 100, 'cars': t.cars,
+                'current': t.key == tiers.of(place).key, 'includes': [words for words, _ in t.includes],
+                'loses': _loses(place, t)}
+               for t in tiers.TIERS.values()] if member or memberships.open_to(current_user) else [])
+
+
+def _member_garage():
+    place = _owned_garage()
+    if not memberships.has_membership(place):
+        raise ApiError(409, 'no_membership', "You don't have a membership to change.")
+    return place
+
+
+def _not_now(place, e):
+    current_app.logger.error(f'plan of garage {place.id} (app): {e}')
+    return ApiError(503, 'try_again', "That isn't working just now. Nothing has changed.")
+
+
+@api.route('/membership')
+@limiter.limit('120 per hour')
+def membership():
+    return _plan(_owned_garage())
+
+
+@api.route('/membership/quote', methods=['POST'])
+@limiter.limit('60 per hour')
+def membership_quote():
+    """What another plan would cost or credit today. Nothing is changed."""
+    place, sent = _member_garage(), _sent()
+    tier = tiers.TIERS.get(sent.get('plan') if isinstance(sent.get('plan'), str) else '')
+    interval = sent.get('interval')
+    if tier is None or not tier.month_cents:
+        raise ApiError(400, 'invalid', "That isn't a plan.", 'plan')
+    if interval not in ('month', 'year'):
+        raise ApiError(400, 'invalid', 'interval must be month or year.', 'interval')
+    try:
+        found = memberships.quote(place, tier, interval)
+    except memberships.NoChange as e:
+        raise ApiError(409, 'no_change', str(e))
+    except payments.PaymentError as e:
+        raise _not_now(place, e)
+    return jsonify(plan=tier.key, name=tier.name, interval=interval, price=memberships.cents(tier, interval) / 100,
+                   charge=found['charge'] / 100, credit=found['credit'] / 100, renews=shapes.moment(found['renews']),
+                   card=found['card'], loses=_loses(place, tier), ticket=found['ticket'],
+                   path=f'/membership/switch/{tier.key}/{interval}')
+
+
+@api.route('/membership/switch', methods=['POST'])
+@limiter.limit('20 per hour')
+def membership_switch():
+    """Make the change a quote was for, at what it said or not at all."""
+    from garagesystem import inapp
+    place, sent = _member_garage(), _sent()
+    token = None
+    if sent.get('purchase_token'):
+        token = inapp.keep_token(current_user, sent.get('purchase_token'))
+        if token is None:
+            raise ApiError(400, 'invalid', "That isn't a purchase token.", 'purchase_token')
+    try:
+        memberships.switch(place, _text(sent, 'ticket', 2000, required=True), token.id if token else None, in_app=True)
+    except memberships.NoChange as e:
+        raise ApiError(409, 'no_change', str(e))
+    except payments.PaymentError as e:
+        if e.status == 402:
+            current_app.logger.warning(f'plan of garage {place.id} (app): {e}')
+            raise ApiError(402, 'card', "Your bank didn't take the payment, so your plan hasn't changed.")
+        current_app.logger.error(f'plan of garage {place.id} (app): {e}')
+        # It may have gone through with only the answer lost: Stripe's webhook then says so.
+        raise ApiError(503, 'unsure', "We didn't hear back from the bank. Check your plan before trying again.")
+    return _plan(place)
+
+
+@api.route('/membership/cancel', methods=['POST'])
+@limiter.limit('20 per hour')
+def membership_cancel():
+    return _set_ending(True)
+
+
+@api.route('/membership/keep', methods=['POST'])
+@limiter.limit('20 per hour')
+def membership_keep():
+    return _set_ending(False)
+
+
+def _set_ending(ending):
+    place = _member_garage()
+    try:
+        memberships.set_ending(place, ending)
+    except payments.PaymentError as e:
+        raise _not_now(place, e)
+    return _plan(place)
 
 
 # ── The shelf ───────────────────────────────────────────────

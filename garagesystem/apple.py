@@ -31,7 +31,7 @@ import requests
 from flask import current_app
 
 from garagesystem import db
-from garagesystem.models import AppleLine, AppleToken, MembershipPayment, Purchase
+from garagesystem.models import AppleLine, AppleToken, Garage, MembershipPayment, Purchase
 
 LIVE = 'https://api.storekit.apple.com/externalPurchase/v1/reports'
 SANDBOX = 'https://api.storekit-sandbox.apple.com/externalPurchase/v1/reports'
@@ -122,6 +122,11 @@ def _period(payment):
     tier = tiers.TIERS.get(payment.tier)
     if tier is not None and tier.year_cents and abs(payment.amount_cents - tier.year_cents) <= 1:
         return 'year', 365
+    if tier is not None and abs(payment.amount_cents - tier.month_cents) > 1 and payment.garage_id:
+        # Neither price: the difference paid on changing plan part-way through.
+        garage = db.session.get(Garage, payment.garage_id)
+        if garage is not None and garage.sub_interval == 'year':
+            return 'year', 365
     return 'month', 30
 
 

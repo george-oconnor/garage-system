@@ -5,7 +5,7 @@ import re
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
-from garagesystem import analytics, checks, csrf, db, limiter, memberships, payments, sharing, tiers, units
+from garagesystem import analytics, checks, csrf, db, inapp, limiter, memberships, payments, sharing, tiers, units
 from garagesystem.cars import reports
 from garagesystem.models import Car, Purchase
 from garagesystem.main.routes import front_door
@@ -539,14 +539,51 @@ def membership_manage():
         return redirect(url_for('users.account'))
 
 
+def _stripe_page(find):
+    """Open one of Stripe's pages about this garage's membership: the app
+    opens these in its browser, so they are plain links. Nothing changes
+    until the person does something there."""
+    garage = current_garage()
+    if not memberships.has_membership(garage) or not sharing.owns(current_user, garage):
+        abort(404)
+    try:
+        return redirect(find(garage, url_for('shop.membership_back', _external=True)), code=303)
+    except payments.PaymentError as e:
+        current_app.logger.error(f'membership page for garage {garage.id}: {e}')
+        flash("That isn't working just now. Try again in a minute.", 'danger')
+        return redirect(url_for('users.account'))
+
+
+@shop.route('/membership/card')
+@login_required
+@limiter.limit('30 per hour')
+def membership_card():
+    """Put another card on the membership."""
+    return _stripe_page(memberships.card_page)
+
+
+@shop.route('/membership/switch/<tier>/<interval>')
+@login_required
+@limiter.limit('30 per hour')
+def membership_switch(tier, interval):
+    """Agree to one change of plan on Stripe's page, where the bank can ask
+    for its own approval. The app sends people here when it can't take the payment."""
+    chosen = tiers.TIERS.get(tier)
+    if chosen is None or not chosen.month_cents or interval not in memberships.INTERVALS:
+        abort(404)
+    return _stripe_page(lambda garage, back: memberships.switch_page(garage, chosen, interval, back))
+
+
 @shop.route('/membership/back')
 @login_required
 def membership_back():
     """Back from Stripe's manage pages: pick up whatever they changed."""
     garage = current_garage()
-    before = analytics.membership_standing(garage)
+    before, plan = analytics.membership_standing(garage), memberships.standing(garage)
     try:
         memberships.sync(garage)
+        if inapp.in_app():
+            memberships.moved_in_app(garage, plan, inapp.token_id())
     except payments.PaymentError as e:
         current_app.logger.warning(f'membership sync for garage {garage.id}: {e}')
     analytics.membership_moved(before, garage)
