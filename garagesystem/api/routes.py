@@ -1229,7 +1229,7 @@ def shop():
     if memberships.open_to(current_user):
         now = tiers.of(place)
         plans = [{'key': t.key, 'name': t.name, 'month': t.month_cents / 100, 'year': t.year_cents / 100,
-                  'cars': t.cars, 'current': t.key == now.key, 'includes': [words for words, _ in t.includes]}
+                  'cars': t.cars, 'current': t.key == now.key, 'includes': _includes(t)}
                  for t in tiers.TIERS.values() if t.month_cents]
     saving = tiers.saving(place) if selling else None
     on_sale = []
@@ -1276,6 +1276,11 @@ def shop():
                    kept=kept, by_plate=by_plate, saving=_saving(saving),
                    # An administrator can have a report on the site's own credit, from its page on the site.
                    site_credit=bool(selling and current_user.is_admin))
+
+
+def _includes(tier):
+    """The lines of a plan, saying which aren't done yet, as the pricing page does."""
+    return [words if tiers.built(flag) else f'{words} (soon)' for words, flag in tier.includes]
 
 
 def _saving(tier):
@@ -1483,8 +1488,7 @@ def _loses(place, tier):
         said.append(f"{who} won't be able to open your garage.")
     have = sum(1 for c in place.cars if not c.watching)
     if tier.cars is not None and have > tier.cars:
-        said.append(f"You'll keep all {have} cars, but {tier.name} is for "
-                    f"{'one' if tier.cars == 1 else f'up to {tier.cars}'}, so you can't add another.")
+        said.append(f"You'll keep all {have} cars, but won't be able to add more.")
     return said
 
 
@@ -1495,7 +1499,7 @@ def _plan(place):
         garage=shapes.garage(place, current_user), member=member, interval=place.sub_interval if member else None,
         late=member and place.sub_status == 'past_due', credit=credit / 100 if credit else None,
         plans=[{'key': t.key, 'name': t.name, 'month': t.month_cents / 100, 'year': t.year_cents / 100, 'cars': t.cars,
-                'current': t.key == tiers.of(place).key, 'includes': [words for words, _ in t.includes],
+                'current': t.key == tiers.of(place).key, 'includes': _includes(t),
                 'loses': _loses(place, t)}
                for t in tiers.TIERS.values()] if member or memberships.open_to(current_user) else [])
 

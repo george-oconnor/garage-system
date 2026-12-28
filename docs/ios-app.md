@@ -378,6 +378,9 @@ Somebody who isn't a `member` joins on the site's pricing page (`plans_path`), w
   Show Apple's notice before a switch with a `charge`.
 - `POST /membership/cancel` ends it when what is paid for runs out; `POST /membership/keep` takes that back.
 - `/membership/card`, through `/web-link`, is where the card is changed.
+- `path` and `/membership/card` are Stripe's own pages. Opening one from the app notes it on the subscription, so a
+  dearer plan agreed there within two hours counts as sold in the app, whether the person comes back or only
+  Stripe's webhook says so.
 
 Switching, cancelling and keeping answer as `GET /membership` does.
 

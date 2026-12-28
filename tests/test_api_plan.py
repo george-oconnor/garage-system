@@ -3,7 +3,7 @@ and switch), against a stand-in for Stripe that keeps its sums."""
 import base64
 import json
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pytest
 import requests
@@ -120,6 +120,9 @@ def test_before_joining(bea):
     body = bea('GET', '/membership').json
     assert (body['member'], body['interval'], body['credit']) == (False, None, None)
     assert [(p['key'], p['current']) for p in body['plans']] == [('free', True), ('few', False), ('many', False)]
+    # What a plan doesn't do yet is marked, as it is on the pricing page
+    lines = body['plans'][1]['includes']
+    assert 'Up to five cars' in lines and 'NCT date re-checked twice a year (soon)' in lines
     for where in ('/membership/cancel', '/membership/keep'):
         assert bea('POST', where).json['error']['code'] == 'no_membership'
     assert bea('POST', '/membership/quote', plan='few', interval='year').status_code == 409
@@ -271,7 +274,7 @@ def test_only_the_owner(app, bea, stripe):
     loses = {p['key']: p['loses'] for p in bea('GET', '/membership').json['plans']}
     assert loses['many'] == []
     assert loses['few'] == ["Mary Murphy won't be able to open your garage.",
-                            "You'll keep all 6 cars, but A Few is for up to 5, so you can't add another."]
+                            "You'll keep all 6 cars, but won't be able to add more."]
     assert _quote(bea, 'few')['loses'] == loses['few']
 
 
@@ -295,20 +298,38 @@ def test_the_pages_for_a_card_and_for_the_banks_approval(app, bea, stripe):
     assert login(app.test_client(), stranger).get('/membership/card').status_code == 404
 
 
+@pytest.mark.parametrize('comes_back', [True, False])
 @pytest.mark.parametrize('via_app', [True, False])
-def test_a_dearer_plan_agreed_on_stripes_page(app, bea, stripe, via_app):
+def test_a_dearer_plan_agreed_on_stripes_page(app, bea, stripe, via_app, comes_back):
+    """It is sold in the app when the app opened the page, whether they follow
+    the way back or just shut the browser and Stripe's webhook says it."""
     sub = bea.join('few')
     web = login(app.test_client(), _db.session.get(User, bea.user_id))
     with web.session_transaction() as kept:
-        kept['via_app'] = via_app
+        kept['via_app'], kept['app_token'] = via_app, 7 if via_app else None
+    web.get('/membership/switch/many/year')
     sub['items']['data'][0]['price'] = stripe.prices[memberships.price_id(tiers.TIERS['many'], 'year')]
     stripe.taken.append({'id': 'ch_9', 'status': 'succeeded', 'amount': 1700, 'created': int(time.time())})
-    _db.session.add(MembershipPayment(stripe_charge_id='ch_9', garage_id=bea.garage().id, amount_cents=1700, live=True,
-                                      paid_at=datetime.utcnow()))          # the webhook got there first
-    _db.session.add(MembershipPayment(stripe_charge_id='ch_0', garage_id=bea.garage().id, amount_cents=3500, live=True,
-                                      paid_at=datetime.utcnow() - timedelta(days=180)))
-    _db.session.commit()
-    web.get('/membership/back')
+    told = lambda: app.test_client().post('/stripe/webhook', **_signed(_event('customer.subscription.updated', sub)))
+    if comes_back:
+        web.get('/membership/back')
+    told()
+    told()                                          # Stripe may say it more than once
     assert bea.garage().tier == 'many'
-    channels = {p.stripe_charge_id: p.channel for p in MembershipPayment.query}
-    assert channels == {'ch_9': 'ios' if via_app else None, 'ch_0': None}
+    paid = MembershipPayment.query.one()
+    assert (paid.channel, paid.apple_token_id) == (('ios', 7) if via_app else (None, None))
+    assert (sub.get('metadata') or {}).get('channel') == ('ios' if via_app else None)
+
+
+def test_a_page_opened_in_the_app_long_ago_or_for_a_smaller_plan(app, bea, stripe):
+    sub = bea.join('many')
+    price = lambda key: stripe.prices[memberships.price_id(tiers.TIERS[key], 'year')]
+    told = lambda: app.test_client().post('/stripe/webhook', **_signed(_event('customer.subscription.updated', sub)))
+    sub['metadata'] = {'app_page': str(int(time.time())), 'app_page_token': '7'}
+    sub['items']['data'][0]['price'] = price('few')
+    told()
+    assert bea.garage().tier == 'few' and bea.garage().sub_channel is None
+    sub['metadata']['app_page'] = str(int(time.time()) - memberships.APP_PAGE_LASTS - 60)
+    sub['items']['data'][0]['price'] = price('many')
+    told()
+    assert bea.garage().tier == 'many' and bea.garage().sub_channel is None

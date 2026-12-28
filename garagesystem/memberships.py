@@ -25,7 +25,7 @@ allowances.
 """
 import hashlib
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from flask import current_app
 from itsdangerous import BadData, URLSafeTimedSerializer
@@ -197,6 +197,7 @@ def finish(garage, session_id):
 
 def apply(garage, subscription):
     """Make the garage match a subscription as Stripe describes it."""
+    before = standing(garage)
     status = subscription.get('status')
     item = ((subscription.get('items') or {}).get('data') or [{}])[0]
     price = item.get('price') or {}
@@ -222,7 +223,45 @@ def apply(garage, subscription):
         garage.sub_status = garage.sub_interval = garage.sub_renews_at = garage.sub_ending = None
         garage.sub_channel = garage.sub_apple_token_id = None
     db.session.commit()
+    _sold_in_app(garage, subscription, before)
     return garage
+
+
+# How long after the app opened one of Stripe's pages a change made there is taken to be that visit's.
+APP_PAGE_LASTS = 2 * 60 * 60
+
+
+def _opened_in_app(garage):
+    """Note on the subscription that the app has just opened one of Stripe's
+    pages about it. Whoever hears of a change first (the person coming back,
+    or Stripe's webhook when they shut the browser instead) can then tell."""
+    from garagesystem import inapp
+    if not inapp.in_app() or not garage.stripe_subscription_id or garage.sub_channel == inapp.IOS:
+        return
+    try:
+        _stripe('POST', f'/subscriptions/{garage.stripe_subscription_id}', {
+            'metadata[app_page]': int(time.time()), 'metadata[app_page_token]': str(inapp.token_id() or '')})
+    except PaymentError as e:
+        current_app.logger.error(f'garage {garage.id}: page opened in the app not noted: {e}')
+
+
+def _sold_in_app(garage, subscription, before):
+    """A dearer plan taken on a page the app opened was sold in the app: the
+    payments from here on say so (record_payments), as start() has it."""
+    from garagesystem import inapp
+    about, after = subscription.get('metadata') or {}, standing(garage)
+    opened = str(about.get('app_page') or '')
+    if (garage.sub_channel == inapp.IOS or not before or not after or not opened.isdigit()
+            or time.time() - int(opened) > APP_PAGE_LASTS
+            or cents(tiers.TIERS[after[0]], after[1]) <= cents(tiers.TIERS[before[0]], before[1])):
+        return
+    token = str(about.get('app_page_token') or '')
+    garage.sub_channel, garage.sub_apple_token_id = inapp.IOS, int(token) if token.isdigit() else None
+    db.session.commit()
+    try:
+        _stripe('POST', f'/subscriptions/{garage.stripe_subscription_id}', _in_app(token))
+    except PaymentError as e:
+        current_app.logger.error(f'garage {garage.id}: NOT MARKED AS SOLD IN THE APP in Stripe, do it by hand: {e}')
 
 
 def sync(garage):
@@ -368,6 +407,7 @@ def _portal_configuration():
 def portal(garage, return_url, flow=None):
     """The address of Stripe's manage pages for this garage, or of the one
     page of them that `flow` (Stripe's flow_data) asks for."""
+    _opened_in_app(garage)
     data = {'customer': garage.stripe_customer_id, 'return_url': return_url, **(flow or {})}
     try:
         data['configuration'] = _portal_configuration()
@@ -508,24 +548,6 @@ def switch(garage, ticket, in_app_token=None, in_app=False):
 def _in_app(token_id):
     from garagesystem import inapp
     return {'metadata[channel]': inapp.IOS, 'metadata[apple_token]': str(token_id or '')}
-
-
-def moved_in_app(garage, before, token_id):
-    """Back in the app's browser from Stripe's pages: if a dearer plan was
-    taken there, it was sold in the app. before is standing() from beforehand."""
-    from garagesystem import inapp
-    after = standing(garage)
-    if not before or not after or before == after or garage.sub_channel == inapp.IOS:
-        return
-    if cents(tiers.TIERS[after[0]], after[1]) <= cents(tiers.TIERS[before[0]], before[1]):
-        return
-    apply(garage, _stripe('POST', f'/subscriptions/{garage.stripe_subscription_id}', _in_app(token_id)))
-    note_payments(garage)
-    # Stripe's own word of the payment may have got here first.
-    for payment in MembershipPayment.query.filter(MembershipPayment.garage_id == garage.id, MembershipPayment.channel.is_(None),
-                                                  MembershipPayment.paid_at >= datetime.utcnow() - timedelta(hours=1)):
-        payment.channel, payment.apple_token_id = garage.sub_channel, garage.sub_apple_token_id
-    db.session.commit()
 
 
 def standing(garage):

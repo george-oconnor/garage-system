@@ -5,7 +5,7 @@ import re
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
-from garagesystem import analytics, checks, csrf, db, inapp, limiter, memberships, payments, sharing, tiers, units
+from garagesystem import analytics, checks, csrf, db, limiter, memberships, payments, sharing, tiers, units
 from garagesystem.cars import reports
 from garagesystem.models import Car, Purchase
 from garagesystem.main.routes import front_door
@@ -579,11 +579,9 @@ def membership_switch(tier, interval):
 def membership_back():
     """Back from Stripe's manage pages: pick up whatever they changed."""
     garage = current_garage()
-    before, plan = analytics.membership_standing(garage), memberships.standing(garage)
+    before = analytics.membership_standing(garage)
     try:
         memberships.sync(garage)
-        if inapp.in_app():
-            memberships.moved_in_app(garage, plan, inapp.token_id())
     except payments.PaymentError as e:
         current_app.logger.warning(f'membership sync for garage {garage.id}: {e}')
     analytics.membership_moved(before, garage)
