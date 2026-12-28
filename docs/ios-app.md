@@ -381,7 +381,7 @@ Everything in it is text ready to show.
   has no blocks: show `notice` (`{"text", "tone"}`). Asking for a `pending`
   report checks on it, and refunds it if it has failed, as opening its page does.
 - A block is `{"kind", "title", "note", "rows", ...}`. `open` false means it
-  starts folded away. `strip`, on a `rows` block, is a square for each year
+  starts folded away, except a `Timeline`, which opens as a page of its own. `strip`, on a `rows` block, is a square for each year
   (`{"label", "tone"}`).
 
 | `kind` | |

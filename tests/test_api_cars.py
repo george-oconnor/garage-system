@@ -305,6 +305,10 @@ def test_a_history_check_laid_out_for_the_app(phone):
     assert headline[2] == {'title': 'Mileage', 'value': 'Consistent', 'tone': 'good', 'detail': '1 readings'}
     assert headline[3] == {'title': 'Tests passed', 'value': '1', 'detail': 'since 2020'}
     titled = {b['title']: b for b in doc['blocks'] if b['title']}
+    # The fact cards sit under the headline figures, before the chart and the long lists.
+    order = [b['title'] for b in doc['blocks'] if b['kind'] not in ('tiles', 'notes')]
+    assert order[:5] == ['Identity and Owners', 'Finance and Write-Off', 'Tests and Tax', 'Its Life in One Picture', 'Who Has Had It']
+    assert order.index('Timeline') < order.index('Mileage Readings') and len(order) == len(set(order))
     assert titled['Test History']['rows'] == [{'title': 'NCT', 'detail': 'Passed 1 Feb 2024'}]
     assert [s for s in titled['Test History']['strip'] if s.get('tone')] == [{'label': "'24", 'tone': 'good'}]
     assert titled['Tax History']['rows'][0] == {'title': 'Taxed to 31 Jan 2027', 'detail': 'Recorded 20 Jan 2026',
