@@ -167,3 +167,17 @@ def test_no_style_is_named_like_an_advert():
     assert len(files) > 20
     found = {(os.path.basename(f), m) for f in files for m in re.findall(r'(?<![\w-])ads?-[a-z][\w-]*', open(f).read())}
     assert not found
+
+
+def test_the_installed_sentry_takes_the_settings_it_is_given(monkeypatch):
+    """The tests run without Sentry, so a version that refuses one of these would first be met on the server."""
+    import sentry_sdk
+    from garagesystem import create_app
+    from garagesystem.config import Config
+    given = {}
+    monkeypatch.setattr(Config, 'SENTRY_DSN', 'https://key@sentry.example/1', raising=False)
+    monkeypatch.setattr(sentry_sdk, 'init', lambda **options: given.update(options))
+    create_app()
+    assert given['dsn'] == 'https://key@sentry.example/1'
+    # No address, so nothing can be sent; a setting it doesn't know is a TypeError.
+    sentry_sdk.Client(**{**given, 'dsn': None, 'default_integrations': False})
