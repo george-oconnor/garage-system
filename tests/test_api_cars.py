@@ -204,7 +204,7 @@ def test_a_valuation_laid_out_for_the_app(phone):
     assert {k: doc[k] for k in ('id', 'car_id', 'key', 'name', 'date', 'mileage', 'status', 'notice', 'action')} == {
         'id': row.id, 'car_id': car.id, 'key': 'valuation', 'name': 'Valuation', 'date': '2026-12-01',
         'mileage': 80000, 'status': 'ready', 'notice': None, 'action': None}
-    assert doc['lead'] is None and doc['footnote'] == '* A guide based on market data from Brego, not an offer to buy the car.'
+    assert doc['lead'] is None and doc['footnote'] == '* A guide based on market data from Brego, not an offer or guaranteed valuation.'
     today, = _blocks(doc, 'tiles')
     assert today['title'] == 'Today' and _blocks(doc, 'compare') == []             # one provider: nothing to compare
     assert today['rows'] == [{'title': 'To buy from a dealer', 'value': '€22,767*'},

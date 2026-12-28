@@ -379,7 +379,7 @@ Everything in it is text ready to show.
             {"kind": "compare", "sets": [{"title": "To buy from a dealer",
              "average": {"title": "Average", "value": "€21,900", "at": 76.8},
              "points": [{"title": "Brego", "value": "€22,767", "at": 86}, {"title": "Cartell", "value": "€21,000", "at": 67.2}]}]}],
- "action": null, "link": null, "footnote": "* A guide based on market data from Brego and Cartell, not an offer to buy the car."}
+ "action": null, "link": null, "footnote": "* A guide based on market data from Brego and Cartell, not an offer or guaranteed valuation."}
 ```
 
 - A finished History Check also has `slides`, and `greet` true for its first 14

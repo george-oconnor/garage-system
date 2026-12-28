@@ -822,7 +822,7 @@ def euros(ends):
 
 def small_print(found):
     """What the asterisk on a valuation's headline prices stands for, for the foot of the page."""
-    return f"* A guide based on market data from {' and '.join(v['name'] for v in found)}, not an offer to buy the car."
+    return f"* A guide based on market data from {' and '.join(v['name'] for v in found)}, not an offer or guaranteed valuation."
 
 
 def compared(found):
