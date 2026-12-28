@@ -1,9 +1,9 @@
 """A report a car holds, laid out for the phone app to draw on its own screen.
 
 The report's page (templates/cars/report.html) decides what is said and in
-what order; this says the same as a list of plain blocks, so the app needs no
-knowledge of any one kind of report. Each block is {'kind', 'title', 'note',
-'rows', ...}:
+what order, but for a History Check's fact cards, which come sooner here; this
+says the same as a list of plain blocks, so the app needs no knowledge of any
+one kind of report. Each block is {'kind', 'title', 'note', 'rows', ...}:
 
   tiles    a few headline figures: rows of {title, value, detail, tone}
   facts    label and value pairs: rows of {title, value, tone, note}
@@ -207,9 +207,14 @@ def _history_check(doc, car, report):
     doc['slides'], doc['greet'] = check_slides.slides(car, report), check_slides.is_new(report)
     findings = reports.check_summary(car, report)
     past = pasts.past_life(car, report, reports.worth(car))
+    # On a phone there is no side column for the fact cards, so they come before the long lists.
+    cards = [b for b in _check_facts(details) if b]
+    facts = [b for b in cards if b['kind'] == 'facts']
     if past and findings:
-        _past(doc, car, report, findings, past)
-    doc['blocks'] += _check_facts(details)
+        _past(doc, car, report, findings, past, facts)
+    else:
+        doc['blocks'] += facts
+    doc['blocks'] += [b for b in cards if b['kind'] != 'facts']
     if outer.get('car_history_check_report_public_url'):
         doc['link'] = {'label': "Open It on Cartell's Site", 'url': outer['car_history_check_report_public_url']}
     if outer.get('car_history_check_report_id'):
@@ -228,7 +233,8 @@ def _history_check(doc, car, report):
                         for g in (t.get('groups') or [t])]} for t in tables]))
 
 
-def _past(doc, car, report, check, past):
+def _past(doc, car, report, check, past, facts):
+    """The past-life view's blocks, with the fact cards after the headline figures."""
     blocks = doc['blocks']
     blocks.append(_block('tiles', None, [
         dict(_verdict(check['finance'], 'None', 'Yes'), title='Finance owed'),
@@ -245,6 +251,7 @@ def _past(doc, car, report, check, past):
     if past['numbers']:
         blocks.append(_block('tiles', None, [{'title': n['label'], 'value': n['big'], 'detail': n['aside']}
                                              for n in past['numbers']]))
+    blocks += facts
     life = pasts.life_chart(report)
     if life and life['line']:
         blocks.append(_block(
