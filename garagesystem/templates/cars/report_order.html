@@ -42,6 +42,10 @@
         {% else %}
         <p class="cp-label mt-4">Price</p>
         <p class="cp-figure">{% if free %}Free{% else %}€{{ '%.2f'|format(price / 100) }}{% endif %}</p>
+        {% if plan_price %}
+        <p>With the {{ saving.name }} plan it would be €{{ '%.2f'|format(plan_price / 100) }}, {{ saving.report_discount }}% less.
+            <a class="fw-semibold" href="{{ url_for('main.pricing') }}">See the plans</a></p>
+        {% endif %}
         {% if free %}
         <form method="POST" class="d-flex flex-wrap gap-2 mt-4">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

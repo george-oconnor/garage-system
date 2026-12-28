@@ -1,0 +1,231 @@
+"""Reports chosen and ordered on the app's own screens: a car looked up by
+its plate, the order, Stripe's page and back (api.routes, api.pages)."""
+import pytest
+
+from garagesystem import db as _db, payments
+from garagesystem.api import sign_in
+from garagesystem.models import AppleToken, Car, MileageLog, Purchase, VehicleLookup
+from tests.test_checks import CHECK, member, world  # noqa: F401  (fixtures)
+from tests.test_inapp import _apple_token
+from tests.test_payments import FAILED
+from tests.test_reports import Answer, VALUATION
+
+PLATE = '201-D-12345'
+
+
+@pytest.fixture
+def phone(app, member):
+    _, key = sign_in(member, 'iPhone')
+    client = app.test_client()
+
+    class Phone:
+        browser = app.test_client()
+
+        def get(self, path):
+            return client.get('/api/v1' + path, headers={'Authorization': f'Bearer {key}'})
+
+        def post(self, where, **sent):
+            return client.post('/api/v1' + where, json=sent, headers={'Authorization': f'Bearer {key}'})
+
+        def order(self, report='history_check', price=19.99, **more):
+            return self.post('/orders', **{'report': report, 'registration': PLATE, 'mileage': 90000, 'unit': 'km',
+                                           'price': price, 'agree': True, **more})
+
+        def follow(self, url):
+            """The app's browser, from the link to wherever it stops on this site."""
+            r = self.browser.get(url.replace('http://localhost', ''))
+            while r.status_code in (302, 303) and not r.headers['Location'].startswith('https://checkout'):
+                r = self.browser.get(r.headers['Location'].replace('http://localhost', ''))
+            return r
+    return Phone()
+
+
+@pytest.fixture
+def plans(app):
+    app.config.update(MEMBERSHIPS_OPEN=True, TIERS_ENFORCED=True)
+
+
+def _tier(member, tier):
+    member.garage.tier = tier
+    _db.session.commit()
+
+
+# ── Choosing ────────────────────────────────────────────────
+
+def test_a_plate_is_answered_with_the_car_and_its_reports(plans, phone, world):
+    body = phone.post('/shop/plate', registration=PLATE).json
+    assert body['car']['found'] and body['car']['name'] and body['car']['registration'] == '201D12345' and body['car_id'] is None
+    assert [(r['key'], r['price'], r['plan_price'], r['asks_distance']) for r in body['reports']] == [
+        ('history_check', 19.99, None, False), ('valuation', 2.99, 2.39, False), ('forecast', 3.99, 3.19, True)]
+    assert body['later'] == ['Dealer Service History', 'Factory Build Sheet']
+    assert body['saving'] == {'plan': 'Too Many', 'percent': 20, 'month': 7.99}
+    assert body['lookups_left'] == 2 and Car.query.count() == 0
+    phone.post('/shop/plate', registration=PLATE)                      # a moment later: nothing more is used
+    assert len(world['lookups']) == 1
+    assert phone.post('/shop/plate', registration='!').status_code == 400
+
+
+def test_someone_on_the_top_plan_has_the_discount_and_no_nudge(plans, phone, member):
+    _tier(member, 'many')
+    body = phone.post('/shop/plate', registration=PLATE).json
+    assert [(r['price'], r['plan_price']) for r in body['reports']] == [(19.99, None), (2.39, None), (3.19, None)]
+    assert body['saving'] is None and phone.get('/shop').json['saving'] is None
+
+
+def test_no_saving_is_mentioned_while_plans_arent_sold(phone):
+    body = phone.post('/shop/plate', registration=PLATE).json
+    assert body['saving'] is None and all(r['plan_price'] is None for r in body['reports'])
+
+
+def test_a_plate_the_register_doesnt_know(phone):
+    body = phone.post('/shop/plate', registration='00D1').json
+    assert body['car']['found'] is False and body['reports'] == [] and body['later'] == []
+
+
+def test_a_car_already_in_the_garage(phone, member, world):
+    car = Car(garage_id=member.garage.id, registration='201-D-12345', make='Skoda', model='Octavia', year=2020)
+    _db.session.add(car)
+    _db.session.commit()
+    assert phone.post('/shop/plate', registration='201d12345').json['car_id'] == car.id and world['lookups'] == []
+
+
+def test_running_out_of_lookups_offers_the_next_plan(plans, phone, member):
+    for n in range(3):
+        assert phone.post('/shop/plate', registration=f'201D{n + 1}').status_code == 200
+    r = phone.post('/shop/plate', registration='201D9')
+    assert r.status_code == 403 and r.json['error'] == {
+        'code': 'plan', 'message': "You've used the 3 plate lookups that come with One Car. A Few comes with 10 every 30 days."}
+    assert phone.post('/shop/plate', registration='201D1').status_code == 200          # one already looked up is still there
+    # The same when adding a car.
+    added = phone.post('/cars/lookup', registration='201D9').json
+    assert added['found'] is False and added['more_lookups'] == 'A Few comes with 10 every 30 days.'
+    _tier(member, 'few')
+    member.lookups_made = 0
+    added = phone.post('/cars/lookup', registration='201D9').json
+    assert added['found'] and added['more_lookups'] is None
+
+
+def test_running_out_on_the_top_plan_offers_nothing(plans, phone, member):
+    from datetime import datetime
+    _tier(member, 'many')
+    _db.session.add_all([VehicleLookup(user_id=member.id, garage_id=member.garage.id, registration=f'201D{n}', provider='oneauto',
+                                       success=True, charged=True, date_added=datetime.utcnow()) for n in range(100, 130)])
+    _db.session.commit()
+    assert phone.post('/shop/plate', registration=PLATE).json['error'] == {
+        'code': 'lookups', 'message': "You've used your 30 plate lookups for the last 30 days."}
+
+
+def test_the_website_says_so_too(app, plans, member):
+    from tests.conftest import login
+    member.lookups_made = 3
+    _db.session.commit()
+    page = login(app.test_client(), member).get('/cars/new').get_data(as_text=True)
+    assert 'A Few comes with 10 every 30 days.' in page and 'See the plans' in page
+
+
+# ── Ordering ────────────────────────────────────────────────
+
+def test_a_check_ordered_paid_for_and_read(phone, world):
+    phone.post('/shop/plate', registration=PLATE)
+    r = phone.order(purchase_token=_apple_token())
+    assert r.status_code == 201, r.json
+    purchase = Purchase.query.one()
+    assert purchase.channel == 'ios' and purchase.apple_token_id == AppleToken.query.one().id and purchase.amount_cents == 1999
+    # The browser goes straight on to Stripe's page.
+    assert phone.follow(r.json['url']).headers['Location'].startswith('https://checkout.stripe.test/')
+    assert phone.get(f'/orders/{purchase.id}').json == {'order': purchase.id, 'status': 'created', 'car_id': None, 'path': None}
+    world['stripe'].pay(purchase.stripe_session_id)
+    world['answers'] = [Answer(CHECK)]
+    page = phone.browser.get(f'/app/paid/{purchase.id}').get_data(as_text=True)
+    assert 'Your History Check is ready' in page and 'toomanycars://done' in page
+    car = Car.query.one()
+    assert car.watching and car.latest_mileage == 90000
+    done = phone.get(f'/orders/{purchase.id}').json
+    assert done['status'] == 'delivered' and done['path'] == f'/cars/{car.id}/reports/{done["path"].split("/")[-1]}'
+    assert len(world['calls']) == 1                                     # asking again doesn't order again
+
+
+def test_the_browser_shut_before_coming_back(phone, world):
+    phone.post('/shop/plate', registration=PLATE)
+    order = phone.order().json['order']
+    world['stripe'].pay(Purchase.query.one().stripe_session_id)
+    world['answers'] = [Answer(CHECK)]
+    assert phone.get(f'/orders/{order}').json['status'] == 'delivered'
+
+
+def test_a_valuation_by_plate_is_of_a_car_being_looked_at(plans, phone, world):
+    phone.post('/shop/plate', registration=PLATE)
+    order = phone.order('valuation', 2.99).json['order']
+    world['stripe'].pay(Purchase.query.one().stripe_session_id)
+    world['answers'] = [Answer(VALUATION)]
+    assert phone.get(f'/orders/{order}').json['status'] == 'delivered'
+    assert Car.query.one().watching                                     # the one space on the plan is still free
+
+
+def test_one_that_cannot_be_fetched_is_refunded(phone, world):
+    phone.post('/shop/plate', registration=PLATE)
+    order = phone.order().json['order']
+    world['stripe'].pay(Purchase.query.one().stripe_session_id)
+    world['answers'] = [Answer(FAILED, 400)]
+    assert 'You have been refunded €19.99' in _signed_in(phone, order)
+    assert phone.get(f'/orders/{order}').json['status'] == 'refunded' and Car.query.count() == 0
+
+
+def _signed_in(phone, order):
+    url = phone.post('/web-link', path=f'/app/paid/{order}').json['url']
+    return phone.follow(url).get_data(as_text=True)
+
+
+def test_backing_out_of_stripes_page(phone, world):
+    phone.post('/shop/plate', registration=PLATE)
+    assert 'No payment was taken' in _signed_in(phone, phone.order().json['order'])
+
+
+def test_what_an_order_needs(plans, phone, world):
+    assert phone.order().json['error']['field'] == 'registration'       # not looked up
+    phone.post('/shop/plate', registration=PLATE)
+    for sent, field in (({'agree': False}, 'agree'), ({'mileage': 'lots'}, 'mileage'), ({'price': 1}, 'price'),
+                        ({'report': 'forecast', 'price': 3.99}, 'annual'), ({'report': 'refresh'}, 'report'),
+                        ({'report': 'build_sheet', 'price': 4.99}, 'report'), ({'purchase_token': 'rubbish'}, 'purchase_token')):
+        r = phone.order(**sent)
+        assert r.status_code >= 400 and r.json['error']['field'] == field, (sent, r.json)
+    assert Purchase.query.count() == 0
+    assert phone.order('forecast', 3.99, annual=15000).status_code == 201
+
+
+def test_a_car_in_the_garage(plans, phone, member, world):
+    from datetime import date
+    car = Car(garage_id=member.garage.id, registration='201D12345', make='Skoda', model='Octavia', year=2020)
+    _db.session.add(car)
+    _db.session.commit()
+    listed = {r['key']: r for r in phone.get('/shop').json['reports']}
+    assert listed['valuation']['needs_mileage'] and listed['valuation']['plan_price'] == 2.39
+    assert listed['history_check']['plan_price'] is None and not listed['build_sheet']['needs_mileage']
+    assert phone.order('valuation', 2.99, car_id=car.id).json['error']['code'] == 'needs'
+    _db.session.add(MileageLog(car_id=car.id, date=date.today(), mileage=91000))
+    _db.session.commit()
+    assert {r['key']: r for r in phone.get('/shop').json['reports']}['valuation']['at_mileage'] == 91000
+    assert phone.order('valuation', 2.99, car_id=car.id).status_code == 201
+    purchase = Purchase.query.one()
+    assert purchase.car_id == car.id and purchase.registration is None and purchase.channel == 'ios'
+    assert phone.order('valuation', 2.99, car_id=999).status_code == 404
+
+
+def test_an_order_is_its_buyers_alone(app, phone, world, user):
+    phone.post('/shop/plate', registration=PLATE)
+    order = phone.order().json['order']
+    from tests.conftest import login
+    other = login(app.test_client(), user)
+    assert other.get(f'/app/pay/{order}').status_code == 404 and other.get(f'/app/paid/{order}').status_code == 404
+    _, key = sign_in(user, 'iPhone')
+    assert app.test_client().get(f'/api/v1/orders/{order}', headers={'Authorization': f'Bearer {key}'}).status_code == 404
+
+
+def test_stripe_not_answering(phone, monkeypatch):
+    phone.post('/shop/plate', registration=PLATE)
+
+    def broken(*a, **k):
+        raise payments.PaymentError('down')
+    monkeypatch.setattr(payments, 'open_page', broken)
+    r = phone.order()
+    assert r.status_code == 502 and 'Nothing was charged' in r.json['error']['message']

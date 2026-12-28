@@ -1,0 +1,26 @@
+{% extends "layout.html" %}
+{# Back from Stripe's page for a report ordered in the phone app. The app reads
+   how it went for itself once this browser closes; the button closes it. #}
+{% block head %}{% if purchase.status == 'paid' %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock head %}
+{% block content %}
+<div class="text-center my-5 py-5">
+    {% if purchase.status == 'delivered' %}
+    <h1 class="h3">Your {{ name }} is ready</h1>
+    <p>Go back to the app to read it.</p>
+    {% elif purchase.status == 'paid' %}
+    <div class="spinner-border text-primary mb-4" role="status" aria-hidden="true"></div>
+    <h1 class="h3">Fetching your {{ name }}</h1>
+    <p>Paid. This page moves on by itself.</p>
+    {% elif purchase.status == 'refunded' %}
+    <h1 class="h3">We couldn't fetch your {{ name }}</h1>
+    <p>You have been refunded €{{ '%.2f'|format(purchase.amount_cents / 100) }}.</p>
+    {% elif purchase.status == 'refund_due' %}
+    <h1 class="h3">We couldn't fetch your {{ name }}</h1>
+    <p>Your €{{ '%.2f'|format(purchase.amount_cents / 100) }} will be refunded.</p>
+    {% else %}
+    <h1 class="h3">No payment was taken</h1>
+    <p>Go back to the app to try again.</p>
+    {% endif %}
+    {% if purchase.status != 'paid' %}<a class="btn btn-primary mt-2" href="toomanycars://done">Back to the App</a>{% endif %}
+</div>
+{% endblock content %}

@@ -21,6 +21,10 @@ A Valuation, with or without its forecast, works the same way for someone
 with no account, with one difference: the car is taken to be their own, so it goes into their garage
 as an ordinary car. Only if the garage has no room for another does it go
 under "Cars I'm Looking At" instead.
+
+Someone with an account can also buy either valuation by plate in the phone
+app (api.routes.order). They may only be thinking of buying the car, so it
+goes under "Cars I'm Looking At" whatever the report.
 """
 import json
 import secrets
@@ -91,14 +95,16 @@ def stated_annual_km(purchase):
         return None
 
 
-def begin(registration, mileage_km, data, raw=None, image=None, user=None, garage=None, kind_key=KIND, annual=None):
+def begin(registration, mileage_km, data, raw=None, image=None, user=None, garage=None, kind_key=KIND, annual=None,
+          watching=False):
     """Record what is about to be paid for. Nothing has been charged yet.
-    annual: the km a year a forecast is to be worked out at."""
+    annual: the km a year a forecast is to be worked out at. watching: the car
+    isn't the buyer's own, whatever the report, so it is only looked at."""
     purchase = Purchase(
         user_id=user.id if user is not None else None, garage_id=garage.id if garage is not None else None,
         kind=kind_key, amount_cents=price_cents(garage, kind_key), live=not payments.test_mode(), agreed_at=datetime.utcnow(),
         registration=normalise_registration(registration), mileage=mileage_km, token=secrets.token_urlsafe(32),
-        details=json.dumps({'data': data, 'raw': raw, 'image': image, 'annual_km': annual}))
+        details=json.dumps({'data': data, 'raw': raw, 'image': image, 'annual_km': annual, 'watching': watching}))
     db.session.add(purchase)
     db.session.commit()
     return purchase
@@ -185,7 +191,7 @@ def hand_over(purchase, user, now):
         except ValueError:
             found = {}
         car = car_from(garage.id, reg, found.get('data'), found.get('raw'), found.get('image'),
-                       watching=purchase.kind == KIND or not _room_in(garage, user))
+                       watching=purchase.kind == KIND or bool(found.get('watching')) or not _room_in(garage, user))
         if car is None:
             return payments.refund(purchase, 'The car could not be identified.')
     # A check's reading is the advert's, kept only for a car that has none. A valuation's is the
