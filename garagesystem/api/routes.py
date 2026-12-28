@@ -5,13 +5,13 @@ from datetime import date as _date, datetime
 from flask import current_app, g, jsonify, render_template, request, url_for
 from flask_login import current_user
 
-from garagesystem import db, limiter, memberships, payments, reminders, tiers, units, uploads
+from garagesystem import db, limiter, memberships, payments, reminders, sharing, tiers, units, uploads
 from garagesystem.account import delete_account, deletion_blocker
 from garagesystem.api import ApiError, VERSION, api, shapes, sign_in
 from garagesystem.cars.utils import change_reading, convert_mileage_to_km, first_reading
 from garagesystem.cars.forms import FUEL_TYPES, TRANSMISSIONS
-from garagesystem.models import (Car, CarReport, Device, EventLineItem, FuelLog, MaintenanceSchedule, MileageLog,
-                                 PART_STATUSES, ServiceEvent, StockItem, TASK_STATUSES, Task, TaskPart, User)
+from garagesystem.models import (Car, CarReport, Device, EventLineItem, FuelLog, GarageInvite, MaintenanceSchedule,
+                                 MileageLog, PART_STATUSES, ServiceEvent, StockItem, TASK_STATUSES, Task, TaskPart, User)
 from garagesystem.shelf.forms import STOCK_CATEGORIES, STOCK_UNITS
 from garagesystem.tenancy import (all_cars_query, current_garage, events_query, garage_id, get_car_or_404,
                                   get_event_or_404, get_fuel_log_or_404, get_line_item_or_404,
@@ -466,7 +466,91 @@ def car(car_id):
 
 # What the app can do on its own screens and no longer needs a page of the
 # site for. /garage sends it, so an app can tell which calls are here.
-CAN = ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'reports', 'watching']
+CAN = ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'people', 'reports', 'watching']
+
+
+# ── The people in the garage ────────────────────────────────
+#
+# What the Garage card on the Account page does (people.routes), under the
+# same rules (garagesystem/sharing.py). Every answer is the whole of it as it
+# now stands, so the app's screen has nothing to work out.
+
+def _people():
+    place = current_garage()
+    owner = sharing.owns(current_user, place)
+    return jsonify(
+        garage=shapes.garage(place, current_user),
+        people=[shapes.person(m, current_user) for m in place.members],
+        invites=[{'id': i.id, 'email': i.email, 'sent': shapes.day(i.date_added.date())}
+                 for i in sharing.waiting(place)] if owner else [],
+        can_invite=sharing.can_invite(current_user, place),
+        garages=[{'id': m.garage_id, 'name': m.garage.name, 'here': m.garage_id == place.id}
+                 for m in sharing.open_to(current_user)])
+
+
+def _owned_garage():
+    place = current_garage()
+    if not sharing.owns(current_user, place):
+        raise ApiError(403, 'not_allowed', "Only the garage's owner can do that.")
+    return place
+
+
+@api.route('/garage/people')
+def people():
+    return _people()
+
+
+@api.route('/garage', methods=['PUT'])
+def rename_garage():
+    place = _owned_garage()
+    place.name = ' '.join(_text(_sent(), 'name', 100, required=True).split())
+    db.session.commit()
+    return _people()
+
+
+@api.route('/garage/invites', methods=['POST'])
+@limiter.limit('10 per hour')
+def invite_to_garage():
+    place = _owned_garage()
+    if not sharing.can_invite(current_user, place):
+        raise ApiError(403, 'plan', "Your plan doesn't include sharing your garage.")
+    _, problem = sharing.invite(place, _text(_sent(), 'email', 200, required=True), current_user)
+    if problem:
+        raise ApiError(409, 'not_invited', problem, 'email')
+    return _people(), 201
+
+
+@api.route('/garage/invites/<int:invite_id>', methods=['DELETE'])
+def cancel_garage_invite(invite_id):
+    found = GarageInvite.query.filter_by(id=invite_id, garage_id=_owned_garage().id, accepted_at=None).first_or_404()
+    db.session.delete(found)
+    db.session.commit()
+    return _people()
+
+
+@api.route('/garage/people/<int:user_id>', methods=['DELETE'])
+def remove_from_garage(user_id):
+    if sharing.remove(_owned_garage(), user_id) is None:
+        raise ApiError(404, 'not_found', "They aren't in this garage.")
+    return _people()
+
+
+@api.route('/garage/leave', methods=['POST'])
+def leave_garage():
+    place = current_garage()
+    if sharing.owns(current_user, place):
+        raise ApiError(409, 'owner', "It's your garage, so you can't leave it.")
+    sharing.remove(place, current_user.id)
+    g.pop('garage', None)          # tenancy keeps it for the request: they are in their own now
+    return _people()
+
+
+@api.route('/garage/switch', methods=['POST'])
+def switch_garage():
+    """Work in another of their garages. It is one setting for the person, so the site follows it."""
+    if not sharing.switch(db.session.get(User, current_user.id), _number(_sent(), 'id', int, required=True)):
+        raise ApiError(404, 'not_found', "That isn't one of your garages.")
+    return _people()
 
 
 # ── Adding and changing a car ───────────────────────────────
@@ -1365,6 +1449,10 @@ def web_link():
     path = safe_next(sent.get('path') if isinstance(sent.get('path'), str) else '', None)
     if path is None or path.startswith('/api/'):
         raise ApiError(400, 'invalid', 'path must be a page on this site, like /pricing.', 'path')
+    if path == '/settings' and not current_user.is_admin:
+        # Apps up to update 20.4 open this for "People and Settings". It is the site's own
+        # settings now, for its administrator; a garage's are on the Account page.
+        path = '/account'
     token = None
     if sent.get('purchase_token'):
         token = inapp.keep_token(current_user, sent.get('purchase_token'))
@@ -1606,6 +1694,17 @@ def set_units():
     wrong = units.choose(current_user, sent.get('distance'), sent.get('economy'))
     if wrong:
         raise ApiError(400, 'invalid', f"That isn't one of the choices for {wrong}.", wrong)
+    db.session.commit()
+    return jsonify(user=shapes.user(current_user))
+
+
+@api.route('/account/reminders', methods=['PUT'])
+def set_reminder_emails():
+    """Whether reminders are emailed, as the switch on the Account page has it."""
+    sent = _sent()
+    if not isinstance(sent.get('emails'), bool):
+        raise ApiError(400, 'invalid', 'emails must be true or false.', 'emails')
+    current_user.reminder_emails = sent['emails']
     db.session.commit()
     return jsonify(user=shapes.user(current_user))
 

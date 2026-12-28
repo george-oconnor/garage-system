@@ -225,7 +225,7 @@ and sign-up can be offered a strong password. Mark the fields `.username`,
 
 ```json
 "user":   {"id": 1, "first_name": "Sam", "last_name": "Byrne", "email": "a@b.ie",
-           "units": {"distance": "km", "economy": "l_per_100km"}}
+           "units": {"distance": "km", "economy": "l_per_100km"}, "reminder_emails": true}
 "garage": {"id": 1, "name": "Sam's garage", "role": "owner", "cars": 2,
            "plan": {"key": "few", "name": "A Few", "cars": 5, "renews": "2027-01-25T00:00:00Z", "ending": false}}
 "device": {"id": 3, "name": "iPhone", "model": "iPhone17,1", "app_version": "1.0", "notifications": true,
@@ -324,6 +324,31 @@ Empty when nothing is known. `welcome` is the slides that greet a car just
 added, empty after 14 days, for a car being watched, and when there is too
 little to say; `docs/ios-welcome.md` has what is in them and how to show them.
 Adding a car (`POST /cars`) answers with both.
+
+#### The people in the garage
+
+Where `can` lists `people`. `GET /garage/people` →
+
+```json
+{"garage": {...},
+ "people": [{"id": 1, "name": "Sam Byrne", "role": "owner", "you": true}],
+ "invites": [{"id": 4, "email": "a@b.ie", "sent": "2026-12-28"}],
+ "can_invite": true,
+ "garages": [{"id": 1, "name": "Sam's garage", "here": true}]}
+```
+
+Each of these answers with the same thing as it then stands:
+
+- `PUT /garage` `{"name": "..."}` renames it.
+- `POST /garage/invites` `{"email": "..."}` emails an invitation, `201`. `403 plan`
+  when the plan doesn't include sharing; `409 not_invited` with the reason.
+- `DELETE /garage/invites/<id>` cancels one, `DELETE /garage/people/<id>` removes someone.
+- `POST /garage/leave` for someone who isn't the owner; they are back in their own garage.
+- `POST /garage/switch` `{"id": 1}` works in another of `garages`. Everything held
+  on the phone belongs to the garage it was read in, so drop it and read again.
+
+Renaming, inviting, cancelling and removing are the owner's: `403 not_allowed` for anyone else.
+`invites` is empty for them. An invitation is accepted on the site, from its email.
 
 #### Adding and changing a car
 
@@ -606,6 +631,8 @@ the slides' figures with their own `unit`) already comes in the person's units, 
 read the garage again after changing them. A reading typed in miles goes up with
 `"unit": "miles"`. When something is edited and a reading goes back as it was shown,
 the site keeps the km it had.
+
+`PUT /account/reminders` `{"emails": true}` → `{"user": {...}}`, with `reminder_emails` in it.
 
 `DELETE /account` `{"password": "..."}` → `204`. Deletes the account and, if
 nobody else is in it, the garage and everything in it, and cancels a paid
