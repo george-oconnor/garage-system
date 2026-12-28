@@ -106,6 +106,27 @@ def next_up(tier):
     return TIERS[ORDER[place + 1]] if place + 1 < len(ORDER) else None
 
 
+def saving(garage):
+    """The first tier above this garage's that takes more off reports, when
+    the person looking could buy it, or None. It is what a report could have
+    cost them, so it is only said while discounts are really given."""
+    if garage is None or not enforced() or not can_buy():
+        return None
+    now = of(garage)
+    return next((TIERS[k] for k in ORDER[ORDER.index(now.key) + 1:] if TIERS[k].report_discount > now.report_discount), None)
+
+
+def more_lookups(garage):
+    """What the next tier up gives by way of plate lookups, in words, for
+    someone who has used theirs. None at the top, or when plans aren't sold."""
+    if garage is None or not enforced() or not can_buy():
+        return None
+    higher = next_up(of(garage))
+    if higher is None:
+        return None
+    return f'{higher.name} comes with {higher.lookups} every {higher.lookup_days} days.'
+
+
 def can_buy():
     """Whether the person looking can pay for a tier (memberships.py)."""
     from garagesystem import memberships

@@ -27,11 +27,12 @@ def purchase_return(purchase_id):
     purchase = Purchase.query.filter_by(id=purchase_id, garage_id=garage_id()).first()
     if purchase is None:
         abort(404)
-    _ask_stripe(purchase)
+    ask_stripe(purchase)
     return _outcome(purchase)
 
 
-def _ask_stripe(purchase):
+def ask_stripe(purchase):
+    """Bring a purchase up to date with what Stripe says of it."""
     if purchase.status in ('created', 'paid'):
         paid_for = payments.read_session(purchase)
         if paid_for is not None:
@@ -216,7 +217,7 @@ def check_result(token):
     if purchase is None:
         abort(404)
     kind = reports.KINDS.get(purchase.kind) or checks.kind()
-    _ask_stripe(purchase)
+    ask_stripe(purchase)
 
     if current_user.is_authenticated:
         if purchase.status == 'held':

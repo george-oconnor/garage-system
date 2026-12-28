@@ -465,7 +465,7 @@ def car(car_id):
 
 # What the app can do on its own screens and no longer needs a page of the
 # site for. /garage sends it, so an app can tell which calls are here.
-CAN = ['cars', 'events', 'lines', 'papers', 'reports']
+CAN = ['cars', 'events', 'lines', 'orders', 'papers', 'reports']
 
 
 # ── Adding and changing a car ───────────────────────────────
@@ -531,6 +531,8 @@ def look_up_car():
     found = bool(data.get('make'))
     return jsonify(found=found, said=None if found else (result.error or NOT_FOUND_MESSAGE),
                    lookups_left=lookups_remaining(current_user),
+                   # What a bigger plan gives, for someone who has used theirs up; null otherwise.
+                   more_lookups=tiers.more_lookups(current_garage()) if result.source == 'limit' else None,
                    car={'registration': '' if by_vin else reg, 'make': tidy_caps(data.get('make')) or None,
                         'model': tidy_caps(data.get('model')) or None, 'variant': data.get('variant') or None,
                         'year': year,
@@ -1091,6 +1093,7 @@ def shop():
         plans = [{'key': t.key, 'name': t.name, 'month': t.month_cents / 100, 'year': t.year_cents / 100,
                   'cars': t.cars, 'current': t.key == now.key, 'includes': [words for words, _ in t.includes]}
                  for t in tiers.TIERS.values() if t.month_cents]
+    saving = tiers.saving(place) if selling else None
     on_sale = []
     if selling:
         for found in sorted(place.cars, key=lambda c: (c.watching, c.id)):
@@ -1098,12 +1101,17 @@ def shop():
                 price = reports.customer_price(kind, place)
                 if price is None:
                     continue
+                less = reports.price_on(kind, saving)
                 if vouchers.held(current_user, kind.key) is not None:
-                    price = 0
+                    price, less = 0, None
                 have = reports.latest(found, kind.key)
                 on_sale.append({
                     'car_id': found.id, 'key': kind.key, 'name': kind.name, 'about': kind.blurb, 'price': price / 100,
+                    'plan_price': less / 100 if less else None,
                     'needs': reports.missing_for(found, kind),
+                    # Asked for at the car's latest reading, so it is worth showing which.
+                    'at_mileage': found.latest_mileage if kind.needs_mileage else None,
+                    'needs_mileage': bool(kind.needs_mileage and not found.latest_mileage),
                     'have': f'/cars/{found.id}/reports/{have.id}' if have else None,
                     'path': f'/cars/{found.id}/reports/order/{kind.key}'})
     bought = []
@@ -1134,7 +1142,165 @@ def shop():
         by_plate = {'key': kind.key, 'name': kind.name, 'about': kind.blurb, 'price': checks.price_cents(place) / 100,
                     'path': '/check'}
     return jsonify(selling=bool(selling or plans), plans=plans, plans_path='/pricing', reports=on_sale, bought=bought,
-                   kept=kept, by_plate=by_plate)
+                   kept=kept, by_plate=by_plate, saving=_saving(saving),
+                   # An administrator can have a report on the site's own credit, from its page on the site.
+                   site_credit=bool(selling and current_user.is_admin))
+
+
+def _saving(tier):
+    """What a bigger plan takes off reports, for someone who isn't on it."""
+    return {'plan': tier.name, 'percent': tier.report_discount, 'month': tier.month_cents / 100} if tier else None
+
+
+# What can be bought by plate for a car that isn't in the garage, and what has
+# to wait until it is because it is asked for by the car's VIN.
+def _plate_kinds():
+    from garagesystem import checks
+    return (checks.KIND, checks.VALUATION, checks.FORECAST)
+
+
+@api.route('/shop/plate', methods=['POST'])
+@limiter.limit('30 per hour')
+def shop_plate():
+    """Look a car up by its plate to choose a report for it. It comes off
+    the same allowance as adding a car; one looked up lately costs nothing.
+    A car already in the garage is answered with its id: its own reports
+    are in /shop. The car is shown as a visitor is shown it."""
+    from garagesystem import checks
+    from garagesystem.cars import reports
+    from garagesystem.cars.lookup import (allowance, lookup_vehicle, lookups_remaining, normalise_registration,
+                                          visitor_teaser)
+    from garagesystem.shop.routes import PLATE
+    if not checks.open_to(current_user):
+        raise ApiError(404, 'not_found', "Reports aren't on sale just now.")
+    reg = normalise_registration(_text(_sent(), 'registration', 20, required=True))
+    if not PLATE.fullmatch(reg):
+        raise ApiError(400, 'invalid', 'Enter a registration, like 12-D-12345.', 'registration')
+    mine = _car_with(reg)
+    if mine is not None:
+        return jsonify(car_id=mine.id, car=None, reports=[], later=[], saving=None, lookups_left=lookups_remaining(current_user))
+    place = current_garage()
+    result = lookup_vehicle(reg, current_user, garage_id())
+    if result.source == 'limit':
+        most, days = allowance(current_user)
+        used = (f"You've used the {most} plate lookups that come with {tiers.of(place).name}." if days is None
+                else f"You've used your {most} plate lookups for the last {days} days.")
+        more = tiers.more_lookups(place)
+        # 'plan': a bigger one would help, so the app offers the plans.
+        raise ApiError(403, 'plan' if more else 'lookups', f'{used} {more}' if more else used)
+    teaser = visitor_teaser(reg)
+    found = bool(result.data and teaser['found'])
+    saving = tiers.saving(place)
+    offered = []
+    for key in _plate_kinds() if found else ():
+        kind = reports.KINDS[key]
+        less = reports.price_on(kind, saving)
+        offered.append({'key': key, 'name': kind.name, 'about': kind.blurb, 'price': checks.price_cents(place, key) / 100,
+                        'plan_price': less / 100 if less else None, 'asks_distance': key == checks.FORECAST})
+    later = [kind.name for kind in reports.KINDS.values()
+             if found and kind.needs == 'vin' and reports.customer_price(kind, place) is not None]
+    return jsonify(car_id=None, car=shapes.visitor_car(teaser, _picture_for(result.data, result.raw) if found else None),
+                   reports=offered, later=later, saving=_saving(saving), lookups_left=lookups_remaining(current_user))
+
+
+def _car_with(reg):
+    from garagesystem.cars.lookup import normalise_registration
+    return next((c for c in all_cars_query() if normalise_registration(c.registration) == reg), None)
+
+
+@api.route('/orders', methods=['POST'])
+@limiter.limit('30 per hour')
+def order():
+    """Order a report from the app's own screen, which has already said what
+    the site's order pages say (cars.order_report, shop.check). Nothing is
+    charged here: it answers with an address that opens Stripe's page in the
+    app's browser, signed in, and the order's id to ask about afterwards.
+
+    For a car in the garage send car_id; for any other, registration (looked
+    up a moment ago through /shop/plate), mileage and unit, and for a
+    forecast annual. price is what the app showed: if it has changed, nothing
+    is ordered."""
+    from garagesystem import checks, inapp, vouchers
+    from garagesystem.cars import reports
+    from garagesystem.cars.lookup import known, normalise_registration, visitor_teaser
+    sent = _sent()
+    if not payments.open_to(current_user):
+        raise ApiError(404, 'not_found', "Reports aren't on sale just now.")
+    place = current_garage()
+    kind = reports.KINDS.get(sent.get('report') if isinstance(sent.get('report'), str) else '')
+    price = reports.customer_price(kind, place) if kind is not None and reports.configured() else None
+    if price is None:
+        raise ApiError(404, 'not_found', "That report isn't on sale just now.", 'report')
+    if not _yes(sent, 'agree'):
+        raise ApiError(400, 'invalid', 'Agree to have it delivered straight away.', 'agree')
+    if round((_number(sent, 'price', required=True) or 0) * 100) != price:
+        raise ApiError(409, 'price', f'The price is now €{price / 100:.2f}. Check it and try again.', 'price')
+    token = None
+    if sent.get('purchase_token'):
+        token = inapp.keep_token(current_user, sent.get('purchase_token'))
+        if token is None:
+            raise ApiError(400, 'invalid', "That isn't a purchase token.", 'purchase_token')
+
+    car = None
+    if sent.get('car_id') is not None:
+        car = get_car_or_404(_number(sent, 'car_id', int, required=True))
+    else:
+        reg = normalise_registration(_text(sent, 'registration', 20, required=True))
+        car = _car_with(reg)            # added since it was looked up: its own record is used
+    if car is not None:
+        if vouchers.held(current_user, kind.key) is not None:
+            raise ApiError(409, 'free', f'You have a free {kind.name} waiting. Use that instead.')
+        if kind not in reports.on_offer(current_user, car):
+            raise ApiError(404, 'not_found', "That report isn't on sale for this car.", 'report')
+        problem = reports.missing_for(car, kind)
+        if problem:
+            raise ApiError(409, 'needs', problem)
+        purchase = payments.begin(car, kind, current_user, place, price)
+    else:
+        if kind.key not in _plate_kinds():
+            raise ApiError(404, 'not_found', 'That report needs the car to be in your garage.', 'report')
+        found = known(reg)
+        if not found or not visitor_teaser(reg)['found']:
+            raise ApiError(404, 'not_found', 'Look the car up again first.', 'registration')
+        km = checks.to_km(sent.get('mileage'), sent.get('unit'))
+        if km is None:
+            raise ApiError(400, 'invalid', "Enter the car's mileage, in numbers.", 'mileage')
+        annual = None
+        if kind.key == checks.FORECAST:
+            annual = checks.annual_km(sent.get('annual'), sent.get('unit'))
+            if annual is None:
+                raise ApiError(400, 'invalid', 'Enter how far the car is driven in a year, in numbers.', 'annual')
+        purchase = checks.begin(reg, km, found[0], found[1], _picture_for(found[0], found[1]), current_user, place,
+                                kind.key, annual, watching=True)
+    # Bought in the app, though this request isn't its browser's (inapp.py).
+    purchase.channel, purchase.apple_token_id = inapp.IOS, token.id if token else None
+    db.session.commit()
+    try:
+        payments.checkout(purchase, kind, car, current_user,
+                          return_url=url_for('app_pages.paid', purchase_id=purchase.id, _external=True),
+                          cancel_url=url_for('app_pages.paid', purchase_id=purchase.id, _external=True))
+    except payments.PaymentError as e:
+        current_app.logger.error(f'purchase {purchase.id}: {e}')
+        raise ApiError(502, 'payment', "Card payment isn't working just now. Nothing was charged.")
+    return jsonify(order=purchase.id, expires_in=inapp.LINK_LASTS,
+                   url=inapp.web_link(g.device, url_for('app_pages.pay', purchase_id=purchase.id), token)), 201
+
+
+@api.route('/orders/<int:purchase_id>')
+@limiter.limit('120 per hour')
+def order_status(purchase_id):
+    """How an order stands, once the app's browser has closed. Asks Stripe,
+    as coming back from its page does, so it is right even when that page
+    was shut before it could go anywhere."""
+    from garagesystem.models import Purchase
+    from garagesystem.shop.routes import ask_stripe
+    purchase = Purchase.query.filter_by(id=purchase_id, user_id=current_user.id).first()
+    if purchase is None:
+        raise ApiError(404, 'not_found', "That order isn't here.")
+    ask_stripe(purchase)
+    ready = purchase.status == 'delivered' and purchase.car_id and purchase.report_id
+    return jsonify(order=purchase.id, status=purchase.status, car_id=purchase.car_id,
+                   path=f'/cars/{purchase.car_id}/reports/{purchase.report_id}' if ready else None)
 
 
 @api.route('/web-link', methods=['POST'])
