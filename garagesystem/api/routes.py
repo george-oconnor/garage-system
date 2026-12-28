@@ -1163,11 +1163,14 @@ def _saving(tier):
     return {'plan': tier.name, 'percent': tier.report_discount, 'month': tier.month_cents / 100} if tier else None
 
 
-# What can be bought by plate for a car that isn't in the garage, and what has
-# to wait until it is because it is asked for by the car's VIN.
-def _plate_kinds():
+def _plate_kinds(data):
+    """What can be bought by plate for a car that isn't in the garage, given
+    what the register said of it. The reports asked for by VIN are among them
+    when it gave one."""
     from garagesystem import checks
-    return (checks.KIND, checks.VALUATION, checks.FORECAST)
+    from garagesystem.cars import reports
+    by_vin = [k.key for k in reports.KINDS.values() if k.needs == 'vin'] if (data.get('vin') or '').strip() else []
+    return [checks.KIND, checks.VALUATION, checks.FORECAST, *by_vin]
 
 
 @api.route('/shop/plate', methods=['POST'])
@@ -1203,13 +1206,17 @@ def shop_plate():
     found = bool(result.data and teaser['found'])
     saving = tiers.saving(place)
     offered = []
-    for key in _plate_kinds() if found else ():
+    kinds = _plate_kinds(result.data) if found else []
+    for key in kinds:
         kind = reports.KINDS[key]
+        if reports.customer_price(kind, place) is None:
+            continue
         less = reports.price_on(kind, saving)
         offered.append({'key': key, 'name': kind.name, 'about': kind.blurb, 'price': checks.price_cents(place, key) / 100,
-                        'plan_price': less / 100 if less else None, 'asks_distance': key == checks.FORECAST})
+                        'plan_price': less / 100 if less else None, 'asks_distance': key == checks.FORECAST,
+                        'needs_mileage': kind.needs_mileage})
     later = [kind.name for kind in reports.KINDS.values()
-             if found and kind.needs == 'vin' and reports.customer_price(kind, place) is not None]
+             if found and kind.needs == 'vin' and kind.key not in kinds and reports.customer_price(kind, place) is not None]
     return jsonify(car_id=None, car=shapes.visitor_car(teaser, _picture_for(result.data, result.raw) if found else None),
                    reports=offered, later=later, saving=_saving(saving), lookups_left=lookups_remaining(current_user))
 
@@ -1228,8 +1235,8 @@ def order():
     app's browser, signed in, and the order's id to ask about afterwards.
 
     For a car in the garage send car_id; for any other, registration (looked
-    up a moment ago through /shop/plate), mileage and unit, and for a
-    forecast annual. price is what the app showed: if it has changed, nothing
+    up a moment ago through /shop/plate), mileage and unit when the report
+    needs a reading, and for a forecast annual. price is what the app showed: if it has changed, nothing
     is ordered."""
     from garagesystem import checks, inapp, vouchers
     from garagesystem.cars import reports
@@ -1268,13 +1275,14 @@ def order():
             raise ApiError(409, 'needs', problem)
         purchase = payments.begin(car, kind, current_user, place, price)
     else:
-        if kind.key not in _plate_kinds():
-            raise ApiError(404, 'not_found', 'That report needs the car to be in your garage.', 'report')
         found = known(reg)
         if not found or not visitor_teaser(reg)['found']:
             raise ApiError(404, 'not_found', 'Look the car up again first.', 'registration')
+        if kind.key not in _plate_kinds(found[0]):
+            raise ApiError(404, 'not_found', 'That report needs the car to be in your garage.', 'report')
+        # An app from before needs_mileage sends a reading whatever the report: it is kept.
         km = checks.to_km(sent.get('mileage'), sent.get('unit'))
-        if km is None:
+        if km is None and (kind.needs_mileage or sent.get('mileage') not in (None, '')):
             raise ApiError(400, 'invalid', "Enter the car's mileage, in numbers.", 'mileage')
         annual = None
         if kind.key == checks.FORECAST:

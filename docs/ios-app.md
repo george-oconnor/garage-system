@@ -746,13 +746,15 @@ report for it. It comes off the look-up allowance; one looked up lately is free.
 {"car_id": null, "lookups_left": 2,
  "car": {"registration": "201D12345", "found": true, "name": "Skoda Octavia", "...": "as in /lookup"},
  "reports": [{"key": "valuation", "name": "Valuation", "about": "...", "price": 2.99, "plan_price": 2.39,
-              "asks_distance": false}],
- "later": ["Dealer Service History", "Factory Build Sheet"],
+              "asks_distance": false, "needs_mileage": true}],
+ "later": [],
  "saving": {"plan": "Too Many", "percent": 20, "month": 7.99}}
 ```
 
 `car_id` is set, and nothing else, when the car is one of the garage's own.
-`later` is what can be had once it is in the garage. With no look-ups left the
+`reports` has the Dealer Service History and the Factory Build Sheet too when
+the register gave the car's VIN; `later` names them when it didn't. Ask for the
+mileage only when `needs_mileage` is true. With no look-ups left the
 answer is `403`: code `plan` when a bigger plan has more (offer the plans),
 `lookups` when none does. The message says which.
 
