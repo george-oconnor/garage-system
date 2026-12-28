@@ -373,13 +373,13 @@ Everything in it is text ready to show.
 
 ```json
 {"id": 12, "car_id": 7, "key": "valuation", "name": "Valuation", "date": "2026-12-01", "mileage": 80000,
- "status": "ready", "notice": null, "lead": "Valued as Skoda Octavia. A guide, not an offer.",
+ "status": "ready", "notice": null, "lead": null,
  "blocks": [{"kind": "tiles", "title": "Average of Brego and Cartell",
-             "rows": [{"title": "To buy from a dealer", "value": "€21,900"}]},
+             "rows": [{"title": "To buy from a dealer", "value": "€21,900*"}]},
             {"kind": "compare", "sets": [{"title": "To buy from a dealer",
              "average": {"title": "Average", "value": "€21,900", "at": 76.8},
              "points": [{"title": "Brego", "value": "€22,767", "at": 86}, {"title": "Cartell", "value": "€21,000", "at": 67.2}]}]}],
- "action": null, "link": null, "footnote": null}
+ "action": null, "link": null, "footnote": "* A guide based on market data from Brego and Cartell, not an offer to buy the car."}
 ```
 
 - A finished History Check also has `slides`, and `greet` true for its first 14

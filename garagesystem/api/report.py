@@ -105,14 +105,13 @@ def _valuation(doc, car, report):
     if not value['now']:
         doc['notice'] = {'text': 'The provider had no valuation for this car.'}
         return
-    described = report.result.get('vehicle_desc')
-    doc['lead'] = (f'Valued as {described}. ' if described else '') + 'A guide, not an offer.'
     found = reports.valuers(car, report)
+    doc['footnote'] = reports.small_print(found)
     said = reports.together(found)
     title = {'average': 'Average of Brego and Cartell', 'range': 'Brego and Cartell'}.get(said['kind'], 'Today')
     doc['blocks'].append(_block('tiles', title, [r for r in (
-        {'title': 'To buy from a dealer', 'value': reports.euros(said['retail'])},
-        {'title': 'As a trade-in', 'value': reports.euros(said['trade'])}) if r['value']]))
+        {'title': 'To buy from a dealer', 'value': _starred(said['retail'])},
+        {'title': 'As a trade-in', 'value': _starred(said['trade'])}) if r['value']]))
     sets = [{'title': s['title'],
              'average': {'title': 'Average', 'value': _euro(s['average']['value']), 'at': s['average']['at']} if s['average'] else None,
              'points': [{'title': p['name'], 'value': _euro(p['value']), 'at': p['at']} for p in s['points']]}
@@ -126,6 +125,11 @@ def _valuation(doc, car, report):
             mine, later = v['retail'], v['future']['retail']
             if isinstance(mine, (int, float)) and isinstance(later, (int, float)) and mine > later:
                 doc['blocks'].append(_block('text', note=f'Expected to lose about {_euro(mine - later)} over the year.'))
+
+
+def _starred(ends):
+    """A headline price, with the asterisk the footnote answers."""
+    return f'{reports.euros(ends)}*' if ends else None
 
 
 def _prices(rows):

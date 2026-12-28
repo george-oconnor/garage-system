@@ -820,6 +820,11 @@ def euros(ends):
     return low if low == high else f'{low} to {high}'
 
 
+def small_print(found):
+    """What the asterisk on a valuation's headline prices stands for, for the foot of the page."""
+    return f"* A guide based on market data from {' and '.join(v['name'] for v in found)}, not an offer to buy the car."
+
+
 def compared(found):
     """Two valuers' typical figures set along one line, for each of the two
     prices: [{'title', 'average': {'value', 'at'} or None, 'points': [{'name',

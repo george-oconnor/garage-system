@@ -365,6 +365,7 @@ i.pl-x-none { background: #dfe5ec; }
 .vl-top .cp-label { margin-bottom: 4px; }
 .vl-top .cp-figure + .cp-label { margin-top: 16px; }
 .vl-second { font-size: 1.75rem; }
+.vl-star { font-weight: 400; color: var(--cp-mute); }
 @container (max-width: 479px) { .vl-range .cp-figure { font-size: 1.625rem; } }
 .vl-scale { height: 12px; border-radius: 6px; margin: 30px 8px 22px; }
 .vl-scale span { top: -3px; height: 18px; }

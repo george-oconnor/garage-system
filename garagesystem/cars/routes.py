@@ -570,6 +570,7 @@ def view_report(car_id, report_id):
         result=report.result,
         value=reports.valuation_figures(report) if report.kind in ('valuation', 'forecast') else None,
         valuers=valuers, headline=reports.together(valuers), compared=reports.compared(valuers), euros=reports.euros,
+        small_print=reports.small_print(valuers),
         schedule=reports.schedule_rows(report) if report.kind == 'schedule' else None,
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,

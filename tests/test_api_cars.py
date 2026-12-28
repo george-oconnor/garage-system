@@ -204,11 +204,11 @@ def test_a_valuation_laid_out_for_the_app(phone):
     assert {k: doc[k] for k in ('id', 'car_id', 'key', 'name', 'date', 'mileage', 'status', 'notice', 'action')} == {
         'id': row.id, 'car_id': car.id, 'key': 'valuation', 'name': 'Valuation', 'date': '2026-12-01',
         'mileage': 80000, 'status': 'ready', 'notice': None, 'action': None}
-    assert doc['lead'] == 'Valued as Mini Cooper S. A guide, not an offer.'
+    assert doc['lead'] is None and doc['footnote'] == '* A guide based on market data from Brego, not an offer to buy the car.'
     today, = _blocks(doc, 'tiles')
     assert today['title'] == 'Today' and _blocks(doc, 'compare') == []             # one provider: nothing to compare
-    assert today['rows'] == [{'title': 'To buy from a dealer', 'value': '€22,767'},
-                             {'title': 'As a trade-in', 'value': '€17,239'}]
+    assert today['rows'] == [{'title': 'To buy from a dealer', 'value': '€22,767*'},
+                             {'title': 'As a trade-in', 'value': '€17,239*'}]
     brego, = _blocks(doc, 'rows')
     assert brego['title'] == 'Brego' and brego['note'] == '1 Dec 2026 · 80,000 km'
     assert [(r['group'], r['title'], r['value']) for r in brego['rows']] == [
@@ -222,7 +222,7 @@ def test_a_valuation_laid_out_for_the_app(phone):
     doc = _read(phone, car, row)
     assert [(b['kind'], b['title']) for b in doc['blocks']] == [
         ('tiles', 'Average of Brego and Cartell'), ('compare', None), ('rows', 'Brego'), ('rows', 'Cartell')]
-    assert [r['value'] for r in _blocks(doc, 'tiles')[0]['rows']] == ['€21,900', '€16,600']
+    assert [r['value'] for r in _blocks(doc, 'tiles')[0]['rows']] == ['€21,900*', '€16,600*'] and 'from Brego and Cartell,' in doc['footnote']
     dealer, trade = _blocks(doc, 'compare')[0]['sets']
     assert dealer['title'] == 'To buy from a dealer' and trade['title'] == 'As a trade-in'
     assert [(p['title'], p['value']) for p in dealer['points']] == [('Brego', '€22,767'), ('Cartell', '€21,000')]

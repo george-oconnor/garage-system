@@ -38,12 +38,11 @@
 
 {% elif value %}
 {% if not value.now %}<div class="cp-note">The provider had no valuation for this car.</div>{% else %}
-<p class="cp-lead">{% if result.vehicle_desc %}Valued as {{ result.vehicle_desc }}. {% endif %}A guide, not an offer.</p>
 <div class="cp-card cp-pad vl-card">
     <div class="cp-head"><h2>{{ {'average': 'Average of Brego and Cartell', 'range': 'Brego and Cartell'}.get(headline.kind, 'Today') }}</h2></div>
     <div class="vl-top{{ ' vl-range' if headline.kind == 'range' }}">
-        <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euros(headline.retail) }}</p>
-        {% if headline.trade %}<p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euros(headline.trade) }}</p>{% endif %}
+        <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euros(headline.retail) }}<span class="vl-star">*</span></p>
+        {% if headline.trade %}<p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euros(headline.trade) }}<span class="vl-star">*</span></p>{% endif %}
     </div>
 </div>
 {% if compared %}
@@ -87,6 +86,7 @@
     </div>
     {% endfor %}
 </div>
+<p class="cp-meta mb-0">{{ small_print }}</p>
 {% endif %}
 
 {% elif schedule is not none %}

@@ -126,6 +126,7 @@ def test_valuation(admin, car, api):
     assert '€22,767' in page and '€17,239' in page and '€21,595' in page
     # the provider's own card has all six, and with only one provider there is nothing to compare
     assert '<h2>Brego</h2>' in page and '<th>Low</th><td>€21,595</td><td>€16,351</td>' in page
+    assert 'Valued as' not in page and page.index('€22,767<span class="vl-star">*') < page.index('* A guide based on market data from Brego, not an offer')
     assert 'class="cp-figure">€22,767<' in page and 'vc-row' not in page and 'Cartell</h2>' not in page
     url, params = api['calls'][0]
     assert url.endswith('/brego/ireland/valuationfromvrm/v2')
