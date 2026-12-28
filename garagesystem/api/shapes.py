@@ -4,7 +4,7 @@ from datetime import date as _date
 
 from flask import url_for
 
-from garagesystem import tiers
+from garagesystem import tiers, units
 from garagesystem.board.utils import SOURCE_EVENT_TYPES, car_due_specs, task_urgency
 from garagesystem.cars import certs, welcome
 from garagesystem.cars.utils import compute_fuel_stats
@@ -28,7 +28,8 @@ def _link(endpoint, **values):
 
 
 def user(u):
-    return {'id': u.id, 'first_name': u.first_name, 'last_name': u.last_name, 'email': u.email}
+    return {'id': u.id, 'first_name': u.first_name, 'last_name': u.last_name, 'email': u.email,
+            'units': units.told(u)}
 
 
 def garage(g, u):

@@ -1,6 +1,7 @@
 from flask_wtf import FlaskForm
 from wtforms import StringField, IntegerField, FloatField, SelectField, TextAreaField, DateField, SubmitField
 from wtforms.validators import DataRequired, Optional, Length, NumberRange
+from garagesystem.units import distance_unit
 
 PRIORITIES = [('normal', 'Normal'), ('high', 'High'), ('low', 'Low')]
 STATUSES = [('todo', 'To do'), ('parts', 'Waiting on parts'), ('doing', 'In progress'), ('done', 'Done')]
@@ -15,7 +16,7 @@ class TaskForm(FlaskForm):
     priority = SelectField('Priority', choices=PRIORITIES, default='normal')
     due_date = DateField('Due by date', validators=[Optional()])
     due_mileage = IntegerField('Due by mileage', validators=[Optional(), NumberRange(min=0)])
-    due_mileage_unit = SelectField('Unit', choices=MILEAGE_UNITS, default='km')
+    due_mileage_unit = SelectField('Unit', choices=MILEAGE_UNITS, default=distance_unit)
     notes = TextAreaField('Notes', validators=[Optional()])
     submit = SubmitField('Save')
 

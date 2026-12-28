@@ -224,7 +224,8 @@ and sign-up can be offered a strong password. Mark the fields `.username`,
 `GET /me` → `{"user": {...}, "garage": {...}, "device": {...}}`
 
 ```json
-"user":   {"id": 1, "first_name": "Sam", "last_name": "Byrne", "email": "a@b.ie"}
+"user":   {"id": 1, "first_name": "Sam", "last_name": "Byrne", "email": "a@b.ie",
+           "units": {"distance": "km", "economy": "l_per_100km"}}
 "garage": {"id": 1, "name": "Sam's garage", "role": "owner", "cars": 2,
            "plan": {"key": "few", "name": "A Few", "cars": 5, "renews": "2027-01-25T00:00:00Z", "ending": false}}
 "device": {"id": 3, "name": "iPhone", "model": "iPhone17,1", "app_version": "1.0", "notifications": true,
@@ -232,6 +233,9 @@ and sign-up can be offered a strong password. Mark the fields `.username`,
 ```
 
 `plan.cars` is how many cars the plan allows; `null` is no limit.
+
+`units` is how this person wants to be shown distances (`km` or `miles`) and
+fuel economy (`l_per_100km` or `mpg`, imperial gallons); see `PUT /account/units`.
 
 ### This phone
 
@@ -578,6 +582,17 @@ the event has a `cost` of its own. `said` in the answer says what the shelf was
 short of.
 
 ### The account
+
+`PUT /account/units` `{"distance": "miles", "economy": "mpg"}`, either or both →
+`{"user": {...}}`. It is one setting for the person, so the site and the reminder
+emails follow it too.
+
+**Every number the interface sends stays in km and in litres per 100 km**: the app
+converts what it draws. Text the site has worded for the app (report rows, notes,
+the slides' figures with their own `unit`) already comes in the person's units, so
+read the garage again after changing them. A reading typed in miles goes up with
+`"unit": "miles"`. When something is edited and a reading goes back as it was shown,
+the site keeps the km it had.
 
 `DELETE /account` `{"password": "..."}` → `204`. Deletes the account and, if
 nobody else is in it, the garage and everything in it, and cancels a paid

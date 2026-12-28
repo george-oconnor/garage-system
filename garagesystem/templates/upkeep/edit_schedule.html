@@ -59,7 +59,7 @@
             {% for e in events %}
             <a class="cp-row" href="{{ url_for('events.view_event', event_id=e.id) }}">
                 <div class="cp-row-main"><p class="cp-title">{{ e.title }}</p>
-                    <p class="cp-meta">{{ day_text(e.date) }}{% if e.mileage_at_event %} · {{ '{:,}'.format(e.mileage_at_event) }} km{% endif %}</p></div>
+                    <p class="cp-meta">{{ day_text(e.date) }}{% if e.mileage_at_event %} · {{ e.mileage_at_event | dist }}{% endif %}</p></div>
                 <i class="bi bi-chevron-right cp-meta"></i>
             </a>
             {% else %}

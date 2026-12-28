@@ -43,8 +43,8 @@
                     <div class="input-group" style="max-width: 18rem">
                         <input class="form-control" id="mileage" name="mileage" inputmode="numeric" required maxlength="9" value="{{ form.get('mileage', '') }}">
                         <select class="form-select" name="unit" aria-label="Unit" style="max-width: 6.5rem">
-                            <option value="km"{% if form.get('unit') != 'miles' %} selected{% endif %}>km</option>
-                            <option value="miles"{% if form.get('unit') == 'miles' %} selected{% endif %}>miles</option>
+                            <option value="km"{% if form.get('unit', units.word()) != 'miles' %} selected{% endif %}>km</option>
+                            <option value="miles"{% if form.get('unit', units.word()) == 'miles' %} selected{% endif %}>miles</option>
                         </select>
                     </div>
                 </div>

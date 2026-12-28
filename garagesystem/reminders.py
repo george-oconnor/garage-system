@@ -20,7 +20,7 @@ from datetime import date as _date, datetime, timedelta
 from flask import current_app, url_for
 from itsdangerous import BadSignature, URLSafeSerializer
 
-from garagesystem import db
+from garagesystem import db, units
 from garagesystem.board.utils import car_due_specs
 from garagesystem.mail import _backend, send_email
 from garagesystem.models import Garage, ReminderSent, Task, User
@@ -113,14 +113,20 @@ def _when(item, today):
             parts.append(f"due {d:%d/%m/%Y} (in {days} day{'' if days == 1 else 's'})")
     if item['due_mileage'] is not None:
         latest = item['car'].latest_mileage
-        text = f"at {item['due_mileage']:,} km"
+        text = f"at {units.dist(item['due_mileage'])}"
         if latest is not None:
             left = item['due_mileage'] - latest
-            text += f" ({-left:,} km over)" if left < 0 else f" ({left:,} km to go)"
+            text += f" ({units.dist(-left)} over)" if left < 0 else f" ({units.dist(left)} to go)"
         parts.append(text if d is not None else f'due {text}')
     if not parts:
         return 'needs attention'
     return ' or '.join(parts)
+
+
+def _when_for(user, item, today):
+    """In this person's units: the nightly job has nobody signed in."""
+    with units.using(user):
+        return _when(item, today)
 
 
 def _car_name(car):
@@ -147,7 +153,7 @@ def build_email(user, garage, items, today, base_url):
     def section(heading, rows):
         out = [heading, '']
         for i in rows:
-            out.append(f"- {_car_name(i['car'])}: {i['title']}, {_when(i, today)}")
+            out.append(f"- {_car_name(i['car'])}: {i['title']}, {_when_for(user, i, today)}")
             if i['notes']:
                 out.append(f"  {i['notes']}")
         out.append('')
@@ -190,7 +196,7 @@ def build_html(user, garage, items, today, base_url):
 
     def block(i, edge, tint, word):
         car = i['car']
-        when = i['notes'] or _when(i, today)
+        when = i['notes'] or _when_for(user, i, today)
         when = when[:1].upper() + when[1:]
         return (
             '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 12px;"><tr>'

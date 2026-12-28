@@ -95,17 +95,17 @@
     <table class="info-table">
         <tr>
             <td class="label">Current mileage</td>
-            <td>{% if car.latest_mileage %}{{ '{:,}'.format(car.latest_mileage) }} km{% else %}—{% endif %}</td>
+            <td>{% if car.latest_mileage %}{{ car.latest_mileage | dist }}{% else %}—{% endif %}</td>
             <td class="label">Owned since</td>
             <td>
                 {% if car.purchase_date %}{{ car.purchase_date.strftime('%d/%m/%Y') }}{% else %}—{% endif %}
-                {% if car.purchase_mileage %} at {{ '{:,}'.format(car.purchase_mileage) }} km{% endif %}
+                {% if car.purchase_mileage %} at {{ car.purchase_mileage | dist }}{% endif %}
             </td>
         </tr>
         <tr>
             <td class="label">Last service</td>
             <td>
-                {% if services %}{{ services[0].date.strftime('%d/%m/%Y') }}{% if services[0].mileage_at_event %} at {{ '{:,}'.format(services[0].mileage_at_event) }} km{% endif %}{% else %}—{% endif %}
+                {% if services %}{{ services[0].date.strftime('%d/%m/%Y') }}{% if services[0].mileage_at_event %} at {{ services[0].mileage_at_event | dist }}{% endif %}{% else %}—{% endif %}
             </td>
             <td class="label">NCT</td>
             <td>
@@ -124,13 +124,13 @@
             <td>&euro;{{ '%.2f'|format(events | sum(attribute='total_cost')) }}</td>
             {% else %}
             <td class="label">Fuel economy</td>
-            <td>{% if insights.fuel and insights.fuel.avg_l_per_100km %}{{ '%.1f'|format(insights.fuel.avg_l_per_100km) }} L/100km{% else %}—{% endif %}</td>
+            <td>{% if insights.fuel and insights.fuel.avg_l_per_100km %}{{ units.economy(insights.fuel.avg_l_per_100km, car.fuel_type == 'Electric') }}{% else %}—{% endif %}</td>
             {% endif %}
         </tr>
         {% if include_costs and insights.fuel and insights.fuel.avg_l_per_100km %}
         <tr>
             <td class="label">Fuel economy</td>
-            <td colspan="3">{{ '%.1f'|format(insights.fuel.avg_l_per_100km) }} L/100km over {{ insights.fuel.fill_count }} logged fill-ups</td>
+            <td colspan="3">{{ units.economy(insights.fuel.avg_l_per_100km, car.fuel_type == 'Electric') }} over {{ insights.fuel.fill_count }} logged fill-ups</td>
         </tr>
         {% endif %}
     </table>
@@ -155,7 +155,7 @@
             {% for e in events %}
             <tr>
                 <td>{{ e.date.strftime('%d/%m/%Y') }}</td>
-                <td class="text-right">{% if e.mileage_at_event %}{{ '{:,}'.format(e.mileage_at_event) }} km{% else %}<span class="muted">—</span>{% endif %}</td>
+                <td class="text-right">{% if e.mileage_at_event %}{{ e.mileage_at_event | dist }}{% else %}<span class="muted">—</span>{% endif %}</td>
                 <td>{{ e.event_type }}{% if e.event_type == 'NCT' and e.nct_result %}: <span class="{{ 'pass' if e.nct_result == 'Pass' else 'fail' }}">{{ e.nct_result }}</span>{% endif %}</td>
                 <td>
                     <strong>{{ e.title }}</strong>
@@ -202,7 +202,7 @@
             <tr>
                 <td>{{ e.date.strftime('%d/%m/%Y') }}</td>
                 <td>{% if e.nct_result %}<span class="{{ 'pass' if e.nct_result == 'Pass' else 'fail' }}">{{ e.nct_result }}</span>{% else %}—{% endif %}</td>
-                <td class="text-right">{% if e.mileage_at_event %}{{ '{:,}'.format(e.mileage_at_event) }} km{% else %}—{% endif %}</td>
+                <td class="text-right">{% if e.mileage_at_event %}{{ e.mileage_at_event | dist }}{% else %}—{% endif %}</td>
                 <td>{{ e.garage_name or '—' }}</td>
                 <td>{% if e.nct_cert_filename %}{% if e.id in attached_ids %}Attached{% else %}On file{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
             </tr>
@@ -225,14 +225,14 @@
             <tr>
                 <td>{{ item.name }}</td>
                 <td>
-                    {% if item.interval_km %}{{ '{:,}'.format(item.interval_km) }} km{% endif %}{% if item.interval_km and item.interval_months %} / {% endif %}{% if item.interval_months %}{{ item.interval_months }} months{% endif %}
+                    {% if item.interval_km %}{{ item.interval_km | dist }}{% endif %}{% if item.interval_km and item.interval_months %} / {% endif %}{% if item.interval_months %}{{ item.interval_months }} months{% endif %}
                 </td>
                 <td>
-                    {% if st.basis_date %}{{ st.basis_date.strftime('%d/%m/%Y') }}{% endif %}{% if st.basis_mileage is not none %}{% if st.basis_date %}, {% endif %}{{ '{:,}'.format(st.basis_mileage) }} km{% endif %}
+                    {% if st.basis_date %}{{ st.basis_date.strftime('%d/%m/%Y') }}{% endif %}{% if st.basis_mileage is not none %}{% if st.basis_date %}, {% endif %}{{ st.basis_mileage | dist }}{% endif %}
                     {% if st.status == 'unknown' and not st.basis_date and st.basis_mileage is none %}<span class="muted">Not recorded</span>{% endif %}
                 </td>
                 <td>
-                    {% if st.due_date %}{{ st.due_date.strftime('%d/%m/%Y') }}{% endif %}{% if st.due_mileage is not none %}{% if st.due_date %}, {% endif %}{{ '{:,}'.format(st.due_mileage) }} km{% endif %}
+                    {% if st.due_date %}{{ st.due_date.strftime('%d/%m/%Y') }}{% endif %}{% if st.due_mileage is not none %}{% if st.due_date %}, {% endif %}{{ st.due_mileage | dist }}{% endif %}
                     {% if st.overdue %} <span class="fail">(overdue)</span>{% endif %}
                 </td>
             </tr>
@@ -254,7 +254,7 @@
             {% for log in mileage_logs %}
             <tr>
                 <td>{{ log.date.strftime('%d/%m/%Y') }}</td>
-                <td class="text-right">{{ '{:,}'.format(log.mileage) }} km</td>
+                <td class="text-right">{{ log.mileage | dist }}</td>
                 <td class="muted">
                     {% if log.is_purchase_mileage %}At purchase{% elif log.source_event_id %}Service record{% elif log.source_fuel_id %}Fill-up{% else %}{{ log.notes or 'Reading' }}{% endif %}
                 </td>
@@ -303,7 +303,7 @@
     <p class="sub-title">Odometer before the current owner</p>
     <table class="list-table" repeat="1">
         <thead><tr><th width="30%">Date</th><th width="30%" class="text-right">Reading</th><th width="40%">From</th></tr></thead>
-        <tbody>{% for when, km, source in past.readings %}<tr><td>{{ when.strftime('%d/%m/%Y') }}</td><td class="text-right">{{ '{:,}'.format(km) }} km</td><td>{{ source }}</td></tr>{% endfor %}</tbody>
+        <tbody>{% for when, km, source in past.readings %}<tr><td>{{ when.strftime('%d/%m/%Y') }}</td><td class="text-right">{{ km | dist }}</td><td>{{ source }}</td></tr>{% endfor %}</tbody>
     </table>
     {% endif %}
     {% if past.adverts %}
@@ -319,7 +319,7 @@
 
 {% for r in reports %}
 <div class="section">
-    <div class="section-title">{{ r.name }} &middot; {{ r.date.strftime('%d/%m/%Y') }}{% if r.mileage %} &middot; at {{ '{:,}'.format(r.mileage) }} km{% endif %}</div>
+    <div class="section-title">{{ r.name }} &middot; {{ r.date.strftime('%d/%m/%Y') }}{% if r.mileage %} &middot; at {{ r.mileage | dist }}{% endif %}</div>
     {% if r.facts %}{{ pairs_table(r.facts) }}{% endif %}
     {% for heading, pairs in r.groups or [] %}
     <p class="sub-title">{{ heading }}</p>
@@ -331,7 +331,7 @@
             <thead><tr><th width="28%"></th><th width="36%">To buy from a dealer</th><th width="36%">As a trade-in</th></tr></thead>
             <tbody>
             {% for label, f in [('Today', r.value.now), ('In a year', r.value.future)] if f %}
-            <tr><td>{{ label }}{% if f.mileage %} <span class="small muted">at {{ '{:,}'.format(f.mileage) }} km</span>{% endif %}</td>
+            <tr><td>{{ label }}{% if f.mileage %} <span class="small muted">at {{ f.mileage | dist }}</span>{% endif %}</td>
                 <td>{{ euro(f.retail_average) }} <span class="small muted">({{ euro(f.retail_low) }} to {{ euro(f.retail_high) }})</span></td>
                 <td>{{ euro(f.trade_average) }} <span class="small muted">({{ euro(f.trade_low) }} to {{ euro(f.trade_high) }})</span></td></tr>
             {% endfor %}
@@ -352,7 +352,7 @@
         {% if not r.visits %}<p class="note">The manufacturer has no dealer services on record for this car.</p>{% else %}
         <table class="list-table" repeat="1">
             <thead><tr><th width="14%">Date</th><th width="16%" class="text-right">Mileage</th><th width="30%">Dealer</th><th width="40%">Work</th></tr></thead>
-            <tbody>{% for v in r.visits %}<tr><td>{{ v.date.strftime('%d/%m/%Y') }}</td><td class="text-right">{% if v.mileage %}{{ '{:,}'.format(v.mileage) }} km{% endif %}</td><td>{{ v.garage }}{% if v.address %}<br><span class="small muted">{{ v.address }}</span>{% endif %}</td><td>{{ v['items'] | join(', ') }}</td></tr>{% endfor %}</tbody>
+            <tbody>{% for v in r.visits %}<tr><td>{{ v.date.strftime('%d/%m/%Y') }}</td><td class="text-right">{% if v.mileage %}{{ v.mileage | dist }}{% endif %}</td><td>{{ v.garage }}{% if v.address %}<br><span class="small muted">{{ v.address }}</span>{% endif %}</td><td>{{ v['items'] | join(', ') }}</td></tr>{% endfor %}</tbody>
         </table>
         {% endif %}
     {% endif %}

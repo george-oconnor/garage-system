@@ -6,7 +6,7 @@
 <div class="row g-3 mb-3">
     <div class="col-6">
         {{ form.interval_km.label(class="form-label") }}
-        {{ form.interval_km(class="form-control" + (" is-invalid" if form.interval_km.errors else ""), placeholder="e.g. 100000, or blank") }}
+        {{ form.interval_km(class="form-control" + (" is-invalid" if form.interval_km.errors else ""), placeholder="e.g. " ~ ('60000' if units.in_miles() else '100000') ~ ", or blank") }}
         {% for error in form.interval_km.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
     </div>
     <div class="col-6">

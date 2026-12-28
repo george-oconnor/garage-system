@@ -14,7 +14,7 @@
             {# How the board fills and empties itself is behind the "?", not in a footnote under the board. #}
             <div class="wb-date">{{ today.strftime('%a') }} {{ today | short_date }}
                 <a tabindex="0" role="button" class="wb-help" aria-label="How the whiteboard works" data-bs-toggle="popover" data-bs-trigger="focus" data-bs-placement="bottom"
-                   data-bs-content="Reminders for servicing, NCT, motor tax, insurance, schedule items and low shelf stock add themselves when they're due within 30 days or 1,000 km. Finished jobs stay up for two weeks.">?</a></div>
+                   data-bs-content="Reminders for servicing, NCT, motor tax, insurance, schedule items and low shelf stock add themselves when they're due within 30 days or {{ 1000 | dist }}. Finished jobs stay up for two weeks.">?</a></div>
         </div>
 
         <div class="wb-toolbar">

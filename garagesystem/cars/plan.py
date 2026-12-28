@@ -4,6 +4,7 @@ car page already has."""
 from datetime import date
 
 from garagesystem.cars.utils import add_months, DUE_SOON_DAYS
+from garagesystem.units import dist
 
 MAKER_NOTE = "From the manufacturer's schedule"
 TONES = {'overdue': 'bad', 'due_soon': 'soon', 'ok': 'ok', 'unknown': 'none'}
@@ -18,7 +19,7 @@ def every(km, months):
     """An interval in words: '10,000 km or 12 months', '5 years'."""
     parts = []
     if km:
-        parts.append(f'{km:,} km')
+        parts.append(dist(km))
     if months:
         if months >= 24 and months % 12 == 0:
             parts.append(f'{months // 12} years')
@@ -50,7 +51,7 @@ def when(days_left):
 def distance(km_left):
     if km_left is None:
         return ''
-    return f'{km_left:,} km to go' if km_left > 0 else ('due now' if km_left == 0 else f'{-km_left:,} km over')
+    return f'{dist(km_left)} to go' if km_left > 0 else ('due now' if km_left == 0 else f'{dist(-km_left)} over')
 
 
 def row(item, st, today):
@@ -72,15 +73,15 @@ def row(item, st, today):
     about = bool(due_date and (by_time is None or due_date < by_time))
     last = ' at '.join(p for p in (
         day(st['basis_date']) if st['basis_date'] else '',
-        f"{st['basis_mileage']:,} km" if st['basis_mileage'] is not None else '') if p)
+        dist(st['basis_mileage'])) if p)
     how_far = distance(st.get('km_left'))
     if about:
-        due, sub = f'At {due_mileage:,} km', [how_far, f'about {day(due_date)}']
+        due, sub = f'At {dist(due_mileage)}', [how_far, f'about {day(due_date)}']
     elif due_date:
-        due = day(due_date) + (f' or {due_mileage:,} km' if due_mileage is not None else '')
+        due = day(due_date) + (f' or {dist(due_mileage)}' if due_mileage is not None else '')
         sub = [when(st.get('days_left')), how_far]
     elif due_mileage is not None:
-        due, sub = f'At {due_mileage:,} km', [how_far]
+        due, sub = f'At {dist(due_mileage)}', [how_far]
     else:
         due, sub = '', []
     note = (item.notes or '').strip()
@@ -122,7 +123,7 @@ def schedule_view(car, insights, schedule, check_tax=None, today=None):
     # status tiles already know about.
     things = [_thing(r['due_date'], r['item'].name, 'service' if r['item'].is_service else 'item', today,
                      overdue=r['status'] == 'overdue',
-                     detail=(('around then, ' if r['about'] else '') + f"at {r['due_mileage']:,} km"
+                     detail=(('around then, ' if r['about'] else '') + f"at {dist(r['due_mileage'])}"
                              if r['due_mileage'] is not None else ''))
               for r in rows if r['due_date']]
     nct = insights.get('nct') or {}

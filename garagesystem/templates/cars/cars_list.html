@@ -7,7 +7,7 @@
     <div class="cp-hero-main">
         <h1>Your Garage</h1>
         <p class="cp-band-sub">
-            {% if cars %}{{ cars | length }} car{{ '' if cars | length == 1 else 's' }}{% if totals.km %} · {{ '{:,}'.format(totals.km) }} km between them{% endif %}
+            {% if cars %}{{ cars | length }} car{{ '' if cars | length == 1 else 's' }}{% if totals.km %} · {{ totals.km | dist }} between them{% endif %}
             {% else %}Nothing parked here yet{% endif %}
         </p>
     </div>
@@ -42,7 +42,7 @@
             <div class="d-flex justify-content-between align-items-start gap-2">
                 <div class="cp-row-main">
                     <h2><a class="gp-link" href="{{ url_for('cars.view_car', car_id=car.id) }}">{{ nice(car.make) }} {{ nice(car.model) }}</a></h2>
-                    <p class="cp-meta mb-0">{{ [car.year, car.fuel_type, car.transmission, ('{:,}'.format(car.latest_mileage) ~ ' km') if car.latest_mileage] | select | join(' · ') }}</p>
+                    <p class="cp-meta mb-0">{{ [car.year, car.fuel_type, car.transmission, (car.latest_mileage | dist) if car.latest_mileage] | select | join(' · ') }}</p>
                 </div>
                 {% if g.attention %}<span class="cp-pill cp-pill-amber">{{ g.attention }} to sort</span>
                 {% else %}<span class="cp-pill cp-pill-green">Nothing due</span>{% endif %}
@@ -93,7 +93,7 @@
             <span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span>
             <div class="cp-row-main">
                 <p class="cp-title">{% if car.year %}{{ car.year }} {% endif %}{{ nice(car.make) }} {{ nice(car.model) }}</p>
-                {% if car.latest_mileage %}<p class="cp-meta">{{ '{:,}'.format(car.latest_mileage) }} km</p>{% endif %}
+                {% if car.latest_mileage %}<p class="cp-meta">{{ car.latest_mileage | dist }}</p>{% endif %}
             </div>
         </div>
         <div class="d-flex flex-wrap justify-content-end gap-2">

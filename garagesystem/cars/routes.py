@@ -2,7 +2,7 @@ from flask import Blueprint, current_app, render_template, redirect, url_for, fl
 from flask_login import login_required, current_user
 from datetime import datetime, date
 
-from garagesystem import db, limiter, payments, tiers, uploads
+from garagesystem import db, limiter, payments, tiers, units, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
 from garagesystem.cars import cartell, certs, check_slides, past, photos, plan, reports, welcome
 from garagesystem.cars import vin as vins
@@ -359,6 +359,9 @@ def wrong_photo(car_id):
 def edit_car(car_id):
     car = get_car_or_404(car_id)
     form = EditCarForm(obj=car)
+    if request.method == 'GET':
+        units.show_in(form.current_mileage, form.current_mileage_unit, car.current_mileage)
+        units.show_in(form.purchase_mileage, form.purchase_mileage_unit, car.purchase_mileage)
 
     if form.validate_on_submit():
         new_reg = form.registration.data.upper().strip()
@@ -380,10 +383,10 @@ def edit_car(car_id):
             car.engine_size = form.engine_size.data or None
             car.fuel_type = form.fuel_type.data or None
             car.transmission = form.transmission.data or None
-            change_reading(car, convert_mileage_to_km(form.current_mileage.data, form.current_mileage_unit.data))
+            change_reading(car, convert_mileage_to_km(form.current_mileage.data, form.current_mileage_unit.data, car.current_mileage))
             car.purchase_date = form.purchase_date.data
             car.purchase_price = form.purchase_price.data
-            car.purchase_mileage = convert_mileage_to_km(form.purchase_mileage.data, form.purchase_mileage_unit.data)
+            car.purchase_mileage = convert_mileage_to_km(form.purchase_mileage.data, form.purchase_mileage_unit.data, car.purchase_mileage)
             car.notes = form.notes.data or None
             _sync_purchase_mileage_log(car)
             # Handle custom image upload
@@ -442,7 +445,7 @@ def add_mileage(car_id):
         if car.current_mileage is None or mileage_km > car.current_mileage:
             car.current_mileage = mileage_km
         db.session.commit()
-        flash(f'Mileage of {mileage_km:,} km logged.', 'success')
+        flash(f'Mileage of {units.dist(mileage_km)} logged.', 'success')
     else:
         for field_errors in form.errors.values():
             for error in field_errors:

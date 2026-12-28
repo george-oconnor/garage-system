@@ -5,7 +5,7 @@ from datetime import date as _date, datetime
 from flask import current_app, g, jsonify, render_template, request, url_for
 from flask_login import current_user
 
-from garagesystem import db, limiter, memberships, payments, reminders, tiers, uploads
+from garagesystem import db, limiter, memberships, payments, reminders, tiers, units, uploads
 from garagesystem.account import delete_account, deletion_blocker
 from garagesystem.api import ApiError, VERSION, api, shapes, sign_in
 from garagesystem.cars.utils import change_reading, convert_mileage_to_km, first_reading
@@ -84,15 +84,16 @@ def _yes(sent, name, default=False):
     return value is True or str(value).lower() in ('1', 'true', 'yes', 'on')
 
 
-def _km(sent, name='mileage', required=False):
-    """An odometer reading in km, whichever unit it was typed in."""
+def _km(sent, name='mileage', required=False, held=None):
+    """An odometer reading in km, whichever unit it was typed in. `held` is the
+    reading being changed: sent back as it was shown, it is kept to the km."""
     number = _number(sent, name, int, required=required, least=0, most=2_000_000)
     if number is None:
         return None
     unit = sent.get('unit') or 'km'
     if unit not in ('km', 'miles'):
         raise ApiError(400, 'invalid', 'unit must be km or miles.', 'unit')
-    return convert_mileage_to_km(number, 'mi' if unit == 'miles' else 'km')
+    return convert_mileage_to_km(number, unit, held)
 
 
 def _by_garage(sent, kind):
@@ -500,7 +501,7 @@ def _fill_car(found, sent):
     found.transmission = _one_of(sent, 'transmission', GEARBOXES + [found.transmission or ''], None) or None
     found.purchase_date = _day(sent, 'bought')
     found.purchase_price = _number(sent, 'paid', most=100_000_000)
-    found.purchase_mileage = _km(sent, 'bought_mileage')
+    found.purchase_mileage = _km(sent, 'bought_mileage', held=found.purchase_mileage)
     found.notes = _text(sent, 'notes', 5000)
 
 
@@ -592,7 +593,7 @@ def change_car(car_id):
     was = (found.make, found.model)
     _fill_car(found, sent)
     if sent.get('mileage') not in (None, ''):
-        change_reading(found, _km(sent))
+        change_reading(found, _km(sent, held=found.current_mileage))
     _sync_purchase_mileage_log(found)
     if (found.make, found.model) != was or not found.image_url:
         found.image_url = fetch_car_image(found.make, photos.sized(found.model, found.variant), found.year)
@@ -843,7 +844,7 @@ def change_event(event_id):
     event.event_type = kind
     event.provider_type = 'ThirdParty' if by_garage else 'Self'
     event.date = _day(sent, 'date', event.date)
-    event.mileage_at_event = _km(sent)
+    event.mileage_at_event = _km(sent, held=event.mileage_at_event)
     event.garage_name = _text(sent, 'garage_name', 200) if by_garage else None
     if not by_garage:
         event.garage_address = event.invoice_number = None
@@ -1453,7 +1454,7 @@ def _fill_job(task, sent):
     car = get_car_or_404(_number(sent, 'car_id', int, most=2 ** 31 - 1)) if sent.get('car_id') else None
     status = _one_of(sent, 'status', TASK_STATUSES, task.status or 'todo')
     priority = _one_of(sent, 'priority', JOB_PRIORITIES, 'normal')
-    due_date, due_mileage = _day(sent, 'due_date', future=True), _km(sent, 'due_mileage')
+    due_date, due_mileage = _day(sent, 'due_date', future=True), _km(sent, 'due_mileage', held=task.due_mileage)
     task.title, task.car_id, task.priority = title, car.id if car else None, priority
     task.due_date, task.due_mileage, task.notes = due_date, due_mileage, _text(sent, 'notes', 5000)
     set_status(task, status)
@@ -1566,6 +1567,18 @@ def remove_job_part(part_id):
 
 
 # ── The account ─────────────────────────────────────────────
+
+@api.route('/account/units', methods=['PUT'])
+def set_units():
+    """Kilometres or miles, L/100 km or mpg, as the Account page has them. The
+    interface's own distances stay in km; what the site words for the app follows this."""
+    sent = _sent()
+    wrong = units.choose(current_user, sent.get('distance'), sent.get('economy'))
+    if wrong:
+        raise ApiError(400, 'invalid', f"That isn't one of the choices for {wrong}.", wrong)
+    db.session.commit()
+    return jsonify(user=shapes.user(current_user))
+
 
 @api.route('/account', methods=['DELETE'])
 @limiter.limit('10 per hour')

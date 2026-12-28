@@ -3,7 +3,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, render_template, request, redirect, session, url_for, flash, send_file
 from flask_login import login_user, logout_user, login_required, current_user
 
-from garagesystem import bcrypt, checks, db, limiter, memberships, payments, sharing, tiers
+from garagesystem import bcrypt, checks, db, limiter, memberships, payments, sharing, tiers, units
 from garagesystem.models import User
 from garagesystem.tenancy import create_user_with_garage
 from garagesystem.account import delete_account, deletion_blocker, export_zip, purge_stale_data
@@ -416,6 +416,18 @@ def sign_phone_out(device_id):
     db.session.delete(device)
     db.session.commit()
     flash(f'{device.name or "That phone"} is signed out.', 'success')
+    return redirect(url_for('users.account'))
+
+
+@users.route('/account/units', methods=['POST'])
+@login_required
+def set_units():
+    """Kilometres or miles, L/100 km or mpg."""
+    if units.choose(current_user, request.form.get('distance'), request.form.get('economy')):
+        flash('Pick one of the units listed.', 'warning')
+    else:
+        db.session.commit()
+        flash('Units saved.', 'success')
     return redirect(url_for('users.account'))
 
 

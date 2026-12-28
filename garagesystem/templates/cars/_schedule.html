@@ -52,11 +52,12 @@
                 <label>Mileage then
                     <span class="input-group">
                         <input type="number" name="mileage" class="form-control" min="0" step="1" placeholder="Optional">
-                        <select name="unit" class="form-select" aria-label="Unit"><option value="km">km</option><option value="mi">mi</option></select>
+                        <input type="hidden" name="held">
+                        <select name="unit" class="form-select" aria-label="Unit"><option value="km">km</option><option value="mi"{{ ' selected' if units.in_miles() }}>mi</option></select>
                     </span>
                 </label>
                 {% if plan.last_service %}
-                <button type="button" class="cp-quiet" data-sc-date="{{ plan.last_service.date.isoformat() }}" data-sc-km="{{ plan.last_service.mileage if plan.last_service.mileage is not none else '' }}">Same as the last service</button>
+                <button type="button" class="cp-quiet" data-sc-date="{{ plan.last_service.date.isoformat() }}" data-sc-km="{{ plan.last_service.mileage if plan.last_service.mileage is not none else '' }}" data-sc-reading="{{ units.number(plan.last_service.mileage) if plan.last_service.mileage is not none else '' }}">Same as the last service</button>
                 {% endif %}
                 <button type="submit" class="cp-do">Save</button>
             </div>
@@ -141,8 +142,9 @@
         button.addEventListener('click', function () {
             const form = button.closest('form');
             form.querySelector('[name=date]').value = button.dataset.scDate;
-            form.querySelector('[name=mileage]').value = button.dataset.scKm;
-            form.querySelector('[name=unit]').value = 'km';
+            form.querySelector('[name=mileage]').value = button.dataset.scReading;
+            form.querySelector('[name=unit]').value = {{ units.distance_unit() | tojson }};
+            form.querySelector('[name=held]').value = button.dataset.scKm;     // the reading in km, to the km
         });
     });
 </script>

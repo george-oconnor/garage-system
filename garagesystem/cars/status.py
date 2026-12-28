@@ -3,6 +3,8 @@ insurance. Each says how long is left in plain words, and how much of the
 current cycle remains as a bar."""
 from datetime import date
 
+from garagesystem.units import dist
+
 DUE_SOON_DAYS = 30
 DUE_SOON_KM = 1000
 
@@ -139,7 +141,7 @@ def _service(car, insights, today):
     item = car.service_item
     soon = (km_left is not None and km_left <= DUE_SOON_KM) or (days is not None and days <= DUE_SOON_DAYS)
     if km_left is not None:
-        return _tile('Next service', f'{km_left:,} km', f'or by {_day(due)}' if due else '', 'soon' if soon else 'info',
+        return _tile('Next service', dist(km_left), f'or by {_day(due)}' if due else '', 'soon' if soon else 'info',
                      _pct(km_left, item.interval_km if item is not None else None))
     return _tile('Next service', _left(days), f'by {_day(due)}', 'soon' if soon else 'info',
                  _pct(days, (item.interval_months or 12) * 30.44 if item is not None else 365))

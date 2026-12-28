@@ -5,7 +5,7 @@ import re
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 
-from garagesystem import analytics, checks, csrf, db, limiter, memberships, payments, sharing, tiers
+from garagesystem import analytics, checks, csrf, db, limiter, memberships, payments, sharing, tiers, units
 from garagesystem.cars import reports
 from garagesystem.models import Car, Purchase
 from garagesystem.main.routes import front_door
@@ -203,7 +203,7 @@ def check():
     return render_template('shop/check.html', title='History Check', car=car, kind=checks.kind(), back=back, problem=problem,
                            price=checks.price_cents(garage), test_card=payments.test_mode(),
                            checkout_event=analytics.checkout_event(item),
-                           mileage=request.form.get('mileage', ''), unit=request.form.get('unit', 'km'))
+                           mileage=request.form.get('mileage', ''), unit=request.form.get('unit', units.word()))
 
 
 @shop.route('/collect/<token>', endpoint='collect')
@@ -321,7 +321,7 @@ def valuation():
                            mileage_label="The car's mileage today", other=url_for('shop.valuation', other=1),
                            car=car, kind=kind, back=url_for('main.your_car'), problem=problem, wants_annual=forecast,
                            price=price, test_card=payments.test_mode(), checkout_event=analytics.checkout_event(item),
-                           mileage=request.form.get('mileage', ''), unit=request.form.get('unit', 'km'),
+                           mileage=request.form.get('mileage', ''), unit=request.form.get('unit', units.word()),
                            annual=request.form.get('annual', ''))
 
 

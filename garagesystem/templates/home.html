@@ -71,7 +71,7 @@
                     <p class="cp-meta{{ ' cp-warn' if u == 'overdue' }}">
                         {% if t.car %}{{ t.car.registration | format_reg }}{% if t.due_date or t.due_mileage %} · {% endif %}{% endif %}
                         {% if t.due_date %}{{ 'Was due' if t.due_date < today else 'Due' }} {{ day(t.due_date) }}{% endif %}
-                        {% if t.due_mileage %}{% if t.due_date %} or {% endif %}at {{ '{:,}'.format(t.due_mileage) }} km{% endif %}
+                        {% if t.due_mileage %}{% if t.due_date %} or {% endif %}at {{ t.due_mileage | dist }}{% endif %}
                     </p>
                 </div>
                 {% if u == 'overdue' %}<span class="cp-pill cp-pill-red">Overdue</span>
@@ -95,7 +95,7 @@
             <a class="cp-row" href="{{ url_for('cars.view_car', car_id=g.car.id) }}">
                 <div class="cp-row-main">
                     <p class="cp-title">{{ nice(g.car.make) }} {{ nice(g.car.model) }}</p>
-                    <p class="cp-meta">{{ g.car.registration | format_reg }}{% if g.car.latest_mileage %} · {{ '{:,}'.format(g.car.latest_mileage) }} km{% endif %}</p>
+                    <p class="cp-meta">{{ g.car.registration | format_reg }}{% if g.car.latest_mileage %} · {{ g.car.latest_mileage | dist }}{% endif %}</p>
                 </div>
                 {% if g.attention %}<span class="cp-pill cp-pill-amber">{{ g.attention }} to sort</span>
                 {% else %}<span class="cp-pill cp-pill-green">Nothing due</span>{% endif %}

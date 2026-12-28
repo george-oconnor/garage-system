@@ -6,7 +6,7 @@ from garagesystem import db
 from garagesystem.models import (
     Car, ServiceEvent, EventLineItem, MileageLog, MaintenanceSchedule, StockItem, Task,
 )
-from garagesystem import uploads
+from garagesystem import units, uploads
 from garagesystem.tenancy import (
     garage_id, get_car_or_404, get_event_or_404, get_line_item_or_404, get_stock, get_task, stock_query, tasks_query,
 )
@@ -298,6 +298,7 @@ def edit_event(event_id):
     form.schedule_items.choices = _schedule_choices(event.car)
     if request.method == 'GET':
         form.schedule_items.data = [i.id for i in event.schedule_items]
+        units.show_in(form.mileage_at_event, form.mileage_at_event_unit, event.mileage_at_event)
     if form.validate_on_submit():
         fresh = []      # test documents uploaded just now, to read for odometer readings
         event.title = form.title.data.strip()
@@ -306,7 +307,8 @@ def edit_event(event_id):
         # NCT tests are always carried out by a third-party test centre.
         event.provider_type = 'ThirdParty' if event.event_type == 'NCT' else form.provider_type.data
         event.date = form.date.data
-        event.mileage_at_event = convert_mileage_to_km(form.mileage_at_event.data, form.mileage_at_event_unit.data)
+        event.mileage_at_event = convert_mileage_to_km(form.mileage_at_event.data, form.mileage_at_event_unit.data,
+                                                       event.mileage_at_event)
         event.notes = form.notes.data or None
         event.date_modified = datetime.utcnow()
 

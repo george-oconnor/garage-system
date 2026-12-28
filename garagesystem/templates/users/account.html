@@ -176,6 +176,26 @@
     {% endif %}
 
     <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Units</h2></div>
+        {# Saves as soon as one is picked, as the reminders switch does. #}
+        <form method="POST" action="{{ url_for('users.set_units') }}" id="unitsForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="row g-3">
+                {% for name, label, choices, now in (('distance', 'Distance', units.DISTANCES, current_user.distance_unit),
+                                                     ('economy', 'Fuel economy', units.ECONOMIES, current_user.economy_unit)) %}
+                <div class="col-6">
+                    <label class="form-label" for="units-{{ name }}">{{ label }}</label>
+                    <select class="form-select" id="units-{{ name }}" name="{{ name }}">
+                        {% for key, _app, title in choices %}<option value="{{ key }}"{{ ' selected' if key == now }}>{{ title }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% endfor %}
+            </div>
+            <button type="submit" class="cp-quiet mt-3" id="unitsSave">Save</button>
+        </form>
+    </div>
+
+    <div class="cp-card cp-pad">
         <div class="cp-head"><h2>Reminder emails</h2></div>
         <p>An email when a service, NCT, motor tax, insurance or schedule item is coming up, and another if it goes overdue.</p>
         {# The switch saves by itself; the button is for a browser without scripts. #}
@@ -237,11 +257,13 @@
 
 <script>
 (function () {
-    // The reminders switch saves as soon as it is flipped, so its Save button isn't needed.
-    var form = document.getElementById('reminderForm'), save = document.getElementById('reminderSave');
-    if (!form || !save) return;
-    save.hidden = true;
-    form.querySelector('input[type=checkbox]').addEventListener('change', function () { form.submit(); });
+    // The units and the reminders switch save as soon as they are changed, so their Save buttons aren't needed.
+    [['unitsForm', 'unitsSave'], ['reminderForm', 'reminderSave']].forEach(function (ids) {
+        var form = document.getElementById(ids[0]), save = document.getElementById(ids[1]);
+        if (!form || !save) return;
+        save.hidden = true;
+        form.addEventListener('change', function () { form.submit(); });
+    });
 })();
 </script>
 {% endblock content %}

@@ -1,8 +1,9 @@
 from datetime import date as dt_date
 
 from flask_wtf import FlaskForm
-from wtforms import StringField, IntegerField, FloatField, SelectField, DateField, BooleanField, SubmitField
+from wtforms import BooleanField, DateField, FloatField, HiddenField, IntegerField, SelectField, StringField, SubmitField
 from wtforms.validators import DataRequired, Optional, Length, NumberRange
+from garagesystem.units import distance_unit
 
 MILEAGE_UNITS = [('km', 'km'), ('mi', 'mi')]
 
@@ -29,7 +30,7 @@ SCHEDULE_PRESETS = [
 class FuelLogForm(FlaskForm):
     date = DateField('Date', validators=[DataRequired()], default=dt_date.today)
     mileage = IntegerField('Odometer', validators=[Optional(), NumberRange(min=0)])
-    mileage_unit = SelectField('Unit', choices=MILEAGE_UNITS, default='km')
+    mileage_unit = SelectField('Unit', choices=MILEAGE_UNITS, default=distance_unit)
     litres = FloatField('Litres', validators=[DataRequired(), NumberRange(min=0.01)])
     total_cost = FloatField('Total cost (€)', validators=[Optional(), NumberRange(min=0)])
     full_tank = BooleanField('Filled to full', default=True)
@@ -40,13 +41,19 @@ class FuelLogForm(FlaskForm):
 
 class ScheduleForm(FlaskForm):
     name = StringField('Item', validators=[DataRequired(), Length(max=100)])
+    # In the person's own unit, which goes with it; what is kept is km.
     interval_km = IntegerField('Every (km)', validators=[Optional(), NumberRange(min=1)])
+    interval_unit = HiddenField(default=distance_unit)
     interval_months = IntegerField('Every (months)', validators=[Optional(), NumberRange(min=1)])
     last_done_date = DateField('Last done (date)', validators=[Optional()])
     last_done_mileage = IntegerField('Last done (mileage)', validators=[Optional(), NumberRange(min=0)])
-    last_done_mileage_unit = SelectField('Unit', choices=MILEAGE_UNITS, default='km')
+    last_done_mileage_unit = SelectField('Unit', choices=MILEAGE_UNITS, default=distance_unit)
     notes = StringField('Notes', validators=[Optional(), Length(max=300)])
     submit = SubmitField('Save')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.interval_km.label.text = f'Every ({distance_unit()})'
 
     def validate(self, extra_validators=None):
         if not super().validate(extra_validators):

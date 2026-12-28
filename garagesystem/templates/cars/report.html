@@ -15,7 +15,7 @@
     <a class="cp-back" href="{{ url_for('cars.view_car', car_id=car.id) }}"><i class="bi bi-arrow-left me-1"></i>{{ nice(car.make) }} {{ nice(car.model) }}</a>
     <h1>{{ kind.name }}</h1>
     <p class="cp-band-sub"><span class="reg-plate reg-plate-sm">{{ car.registration | format_reg }}</span>
-        <span>{{ day_text(report.date_added) }}{% if report.mileage %} · at {{ '{:,}'.format(report.mileage) }} km{% endif %}</span></p>
+        <span>{{ day_text(report.date_added) }}{% if report.mileage %} · at {{ report.mileage | dist }}{% endif %}</span></p>
     {% if slides %}<div class="cp-actions mt-3"><button type="button" class="cp-btn" data-cw-open>See It As Slides</button></div>{% endif %}
 </section>
 
@@ -43,7 +43,7 @@
 <div class="cp-grid">
     {% for heading, figures in [('Today', value.now), ('In a year', value.future)] if figures %}
     <div class="cp-card cp-pad vl-card">
-        <div class="cp-head"><h2>{{ heading }}</h2>{% if figures.mileage %}<span class="cp-src">at {{ '{:,}'.format(figures.mileage) }} km</span>{% endif %}</div>
+        <div class="cp-head"><h2>{{ heading }}</h2>{% if figures.mileage %}<span class="cp-src">at {{ figures.mileage | dist }}</span>{% endif %}</div>
         <div class="vl-top">
             <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euro(figures.retail_average) }}</p>
             <p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euro(figures.trade_average) }}</p>
@@ -128,7 +128,7 @@
                 <p class="cp-meta">{{ v['items'] | join(', ') }}</p>
             </div>
         </div>
-        <span class="cp-num fw-bold text-nowrap">{% if v.mileage %}{{ '{:,}'.format(v.mileage) }} km{% endif %}</span>
+        <span class="cp-num fw-bold text-nowrap">{% if v.mileage %}{{ v.mileage | dist }}{% endif %}</span>
     </div>
     {% endfor %}
 </div>

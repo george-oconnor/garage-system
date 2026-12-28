@@ -27,6 +27,7 @@ from itertools import groupby
 
 from garagesystem.cars import check_slides, past as pasts, reports
 from garagesystem.cars.reports import day_text
+from garagesystem.units import dist
 
 
 def _euro(n):
@@ -113,7 +114,7 @@ def _valuation(doc, car, report):
             'figures', heading,
             [{'title': 'To buy from a dealer', 'value': _euro(figures.get('retail_average')) or '—'},
              {'title': 'As a trade-in', 'value': _euro(figures.get('trade_average')) or '—'}],
-            f"at {figures['mileage']:,} km" if isinstance(figures.get('mileage'), int) else None,
+            f"at {dist(figures['mileage'])}" if isinstance(figures.get('mileage'), int) else None,
             scale=[{'title': p['label'], 'value': _euro(p['value']), 'colour': p['colour'], 'at': p['pct'],
                     'on': bool(p['shown'])} for p in figures.get('points') or []]))
     mine, later = now.get('retail_average'), (future or {}).get('retail_average')
@@ -171,7 +172,7 @@ def _dealer_history(doc, car, report):
     doc['blocks'].append(_block('rows', None, [
         {'when': day_text(v['date']), 'title': v['garage'] or 'Dealer service',
          'detail': ' · '.join(x for x in (v['address'], ', '.join(v['items'])) if x),
-         'value': f"{v['mileage']:,} km" if v['mileage'] else None} for v in visits]))
+         'value': dist(v['mileage']) if v['mileage'] else None} for v in visits]))
 
 
 def _build_sheet(doc, car, report):
