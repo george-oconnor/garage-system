@@ -366,3 +366,13 @@ def test_a_test_date_that_has_passed_is_not_called_due(app):
     behind = card('2020-01-01', 'CURRENT', insights={'nct': {'basis_date': date(2020, 3, 1)}})
     assert '>Last test valid to <button' in behind and 'has most likely not reached those records yet' in behind
     assert 'You logged one on 1 Mar 2020.' in behind and 'cp-warn' not in behind
+
+
+def test_the_app_is_given_the_test_date_and_nothing_to_explain_it(app):
+    from garagesystem.api.report import _check_facts
+    blocks = _check_facts({'cvrt_details': {'cvrt_expiry_date': '2026-11-15'}, 'nct_details': {'nct_due_date': '2023-11-26'},
+                           'tax_details': {'vehicle_taxation_class': 'GOODS'},
+                           'vehicle_status': {'roadworthiness_test_status': 'CURRENT'}}, date(2026, 12, 28))
+    rows = next(b['rows'] for b in blocks if b and b['title'] == 'Tests and Tax')
+    assert rows == [{'title': 'Last test valid to', 'value': '15 Nov 2026 · Commercial test'},
+                    {'title': 'Test status', 'value': 'Current'}, {'title': 'Tax class', 'value': 'Goods'}]

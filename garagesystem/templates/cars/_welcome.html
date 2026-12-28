@@ -50,7 +50,7 @@
                 {% endif %}
                 {% if s.years %}
                 <ol class="cw-years">
-                    {% for y in s.years %}<li{% if y.colour %} style="background: {{ y.colour }}; --n: {{ loop.index0 }}"{% elif y.what %} class="cw-covered"{% endif %} title="{{ y.year }}: {{ y.what or 'No test in date' }}"><span aria-hidden="true">{{ "'%02d" % (y.year % 100) }}</span><span class="visually-hidden">{{ y.year }}: {{ y.what or 'No test in date' }}</span></li>{% endfor %}
+                    {% for y in s.years %}<li{% if y.colour or y.what %} class="{{ 'cw-passed' if y.colour else 'cw-covered' }}"{% endif %} style="--n: {{ loop.index0 }}{% if y.colour %}; background: {{ y.colour }}{% endif %}" title="{{ y.year }}: {{ y.what or 'No test in date' }}"><span aria-hidden="true">{{ "'%02d" % (y.year % 100) }}</span><span class="visually-hidden">{{ y.year }}: {{ y.what or 'No test in date' }}</span></li>{% endfor %}
                 </ol>
                 {% endif %}
                 {% if s.legend %}<div class="cw-legend cw-in">{% for l in s.legend %}<span><i{% if l.colour %} style="background: {{ l.colour }}"{% endif %}></i>{{ l.label }}</span>{% endfor %}</div>{% endif %}

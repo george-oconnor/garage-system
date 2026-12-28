@@ -363,29 +363,15 @@ def _check_facts(d, today=None):
     cvrt_due = _said((d.get('cvrt_details') or {}).get('cvrt_expiry_date'))
     goods = 'goods' in tax_class.lower() or 'commercial' in tax_class.lower()
     commercial = bool(cvrt_due and (goods or not nct_due or (not tax_class and cvrt_due > nct_due)))
-    due, other = (cvrt_due, nct_due) if commercial else (nct_due, cvrt_due)
+    due = cvrt_due if commercial else nct_due
     state = str(status.get('roadworthiness_test_status') or '').lower()
     # The date is the newest the check holds and can be behind, so one that has passed isn't called "due".
     behind = bool(due and due < today)
-    tips = []
-    if behind and state == 'current':
-        tips.append(f'The check lists the test as current, but the newest test in its records ran to {day_text(due)}. '
-                    'A pass since then has most likely not reached those records yet.')
-    if other and other != due:
-        if commercial:
-            tips.append('This is the commercial test (CVRT)'
-                        + (f', which the car takes because it is taxed as {tax_class.lower()}' if goods else '')
-                        + f'. The check also holds an NCT date of {day_text(other)}, from when it was tested as a private car.')
-        else:
-            tips.append('This is the NCT'
-                        + (f', which the car takes because it is taxed as {tax_class.lower()}' if tax_class else '')
-                        + f'. The check also holds a commercial test (CVRT) date of {day_text(other)}, from when it '
-                          'was tested as a goods vehicle.')
     rows = []
     if due:
         rows.append({'title': 'Last test valid to' if behind and state == 'current' else 'Test ran out' if behind else 'Test due',
                      'value': f"{day_text(due)} · {'Commercial test' if commercial else 'NCT'}",
-                     'tone': 'bad' if behind and state != 'current' else None, 'note': ' '.join(tips) or None})
+                     'tone': 'bad' if behind and state != 'current' else None})
     annual = tax.get('annual_tax_euro')
     rows += [{'title': label, 'value': _said(value)} for label, value in (
         ('Test status', _cap(status.get('roadworthiness_test_status'))), ('Taxed', _yes(status.get('is_taxed'))),
