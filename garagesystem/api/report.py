@@ -75,7 +75,7 @@ def document(car, report, kind, refunded=None):
         'slides': [], 'greet': False,
     }
     if report.status == 'pending':
-        doc['notice'] = {'text': 'The provider is still preparing this report. It usually takes under a minute.'}
+        doc['notice'] = {'text': reports.waiting_words(report)}
     elif report.status == 'failed':
         text = 'This report could not be fetched' + (f': {report.error}' if report.error else '') + '.'
         if refunded is not None:

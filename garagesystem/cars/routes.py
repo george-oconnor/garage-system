@@ -543,7 +543,8 @@ def view_report(car_id, report_id):
     if kind is None:
         abort(404)
     if report.status == 'pending' and reports.configured():
-        reports.check_again(report)
+        # Somebody else in the garage may be the one looking: whoever ordered it still hears.
+        reports.check_again(report, tell=report.user_id != current_user.id)
         if report.status == 'failed':
             bought = payments.report_failed(report)
             if bought is not None and bought.status == 'refunded':
@@ -575,7 +576,7 @@ def view_report(car_id, report_id):
         register=reports.register_sections(report) if report.kind == 'refresh' else None,
         past_years=reports.timeline_by_year(report) if report.kind == 'history_check' else None,
         built=reports.build_facts(report) if report.kind == 'build_sheet' else None,
-        time_left=reports.time_left(report),
+        time_left=reports.time_left(report), waiting=reports.waiting_words(report),
     )
 
 

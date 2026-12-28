@@ -381,6 +381,7 @@ Everything in it is text ready to show.
 - `status` is `ready`, `pending`, `failed` or `expired`. Anything but `ready`
   has no blocks: show `notice` (`{"text", "tone"}`). Asking for a `pending`
   report checks on it, and refunds it if it has failed, as opening its page does.
+  A History Check is also finished in the background, and a notification says so.
 - A block is `{"kind", "title", "note", "rows", ...}`. `open` false means it
   starts folded away, except a `Timeline`, which opens as a page of its own. `strip`, on a `rows` block, is a square for each year
   (`{"label", "tone"}`).
@@ -622,8 +623,12 @@ register. After the first sign-in, ask for permission; with it, call
 
 A notification carries `{"car_id": 7, "kind": "tax"}` beside the usual
 `aps` alert: open that car. When a lot comes due at once there is one
-notification with no `car_id`: open the garage. The bundle identifier is
-the push topic, so tell George what it is; he adds the push key to the server.
+notification with no `car_id`: open the garage. One that says a report is
+ready carries `{"car_id": 7, "kind": "report", "name": "History Check",
+"report_id": 12}`: open that report (`GET /cars/7/reports/12`), with its car
+behind it. Without `report_id` it couldn't be fetched, and opens the car. The
+bundle identifier is the push topic, so tell George what it is; he adds the
+push key to the server.
 
 `POST /device/test` sends this phone a notification straight away →
 `{"sent": true}`. `409 no_token` if the phone hasn't registered a token,

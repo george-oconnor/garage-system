@@ -640,7 +640,7 @@ def report(car_id, report_id):
     row, kind = _report_or_404(found, report_id)
     refunded = None
     if row.status == 'pending' and reports.configured():
-        reports.check_again(row)
+        reports.check_again(row, tell=row.user_id != current_user.id)
         if row.status == 'failed':
             bought = payments.report_failed(row)
             if bought is not None and bought.status == 'refunded':

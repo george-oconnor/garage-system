@@ -178,6 +178,21 @@ The rules are the whiteboard's own (`car_due_specs`), so the two never disagree.
 
 Code: `garagesystem/reminders.py`. Tests: `tests/test_reminders.py`.
 
+## History checks that take a while
+
+The provider can answer a history check before it has finished it, and deletes
+the finished answer 24 hours after the order. `flask collect-reports` (run by
+cron every two minutes, see `docs/hosting.md`) goes back for it: at every run for
+20 minutes, every 10 minutes up to two hours, then hourly.
+
+- When it is ready, whoever ordered it gets a notification on their phone and an
+  email with a link to it. If it was finished while they had its page open, neither.
+- When it can't be had, or isn't finished in time, the payment is refunded (or the
+  free one given back) and they are told that.
+- Being unable to reach the provider is not a failure: it is asked again.
+
+Code: `garagesystem/collect.py`. Tests: `tests/test_collect.py`.
+
 ## Being found (search engines and link previews)
 
 `garagesystem/seo.py` decides what search engines see:
