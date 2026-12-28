@@ -25,7 +25,7 @@
         <div class="cp-row-main">
             <p class="cp-title">{{ event.title }}{% if event.event_type == 'NCT' and event.nct_result %} <span class="cp-pill cp-pill-{{ 'green' if event.nct_result == 'Pass' else 'red' }}">{{ event.nct_result }}</span>{% endif %}</p>
             <p class="cp-meta"><span class="cp-pill cp-pill-{{ type_pills.get(event.event_type, '') }} me-1">{{ 'Test' if event.event_type == 'NCT' else event.event_type }}</span>
-                {% if event.garage_name %}{{ event.garage_name }}{% elif event.provider_type == 'Self' %}Done yourself{% endif %}{% if event.mileage_at_event %}{% if event.garage_name or event.provider_type == 'Self' %} · {% endif %}{{ '{:,}'.format(event.mileage_at_event) }} km{% endif %}{% if full and event.expiry_date %} · valid until {{ day(event.expiry_date) }}{% endif %}</p>
+                {% if event.garage_name %}{{ event.garage_name }}{% elif event.provider_type == 'Self' %}Done yourself{% endif %}{% if event.mileage_at_event %}{% if event.garage_name or event.provider_type == 'Self' %} · {% endif %}{{ event.mileage_at_event | dist }}{% endif %}{% if full and event.expiry_date %} · valid until {{ day(event.expiry_date) }}{% endif %}</p>
             {% if full and event.notes %}<p class="cp-meta ev-note">{{ event.notes[:140] }}{% if event.notes | length > 140 %}…{% endif %}</p>{% endif %}
         </div>
     </div>
@@ -58,7 +58,7 @@
             {% if car.transmission %}<span class="cp-chip">{{ car.transmission }}</span>{% endif %}
             {% if facts.power_bhp %}<span class="cp-chip">{{ facts.power_bhp }} bhp</span>{% endif %}
             {% if car.color %}<span class="cp-chip">{{ nice(car.color) }}</span>{% endif %}
-            {% if car.latest_mileage %}<span class="cp-chip">{{ '{:,}'.format(car.latest_mileage) }} km</span>{% endif %}
+            {% if car.latest_mileage %}<span class="cp-chip">{{ car.latest_mileage | dist }}</span>{% endif %}
         </div>
         {% if watching %}
         <div class="cp-actions">
@@ -199,9 +199,9 @@
             </div>
             {% if car.latest_mileage %}
             <div class="cp-stats">
-                <div><p class="cp-label">On the clock</p><p class="cp-num">{{ '{:,}'.format(car.latest_mileage) }} km</p></div>
-                {% if since_bought %}<div><p class="cp-label">Since you bought it</p><p class="cp-num">{{ '{:,}'.format(since_bought) }} km</p></div>{% endif %}
-                {% if insights.annual_mileage %}<div><p class="cp-label">A year at this rate</p><p class="cp-num">{{ '{:,}'.format(insights.annual_mileage) }} km</p></div>{% endif %}
+                <div><p class="cp-label">On the clock</p><p class="cp-num">{{ car.latest_mileage | dist }}</p></div>
+                {% if since_bought %}<div><p class="cp-label">Since you bought it</p><p class="cp-num">{{ since_bought | dist }}</p></div>{% endif %}
+                {% if insights.annual_mileage %}<div><p class="cp-label">A year at this rate</p><p class="cp-num">{{ insights.annual_mileage | dist }}</p></div>{% endif %}
             </div>
             {% endif %}
             {% if _chart_logs or _chart_events or _has_purchase %}
@@ -223,7 +223,7 @@
                             {% for log in car.ordered_mileage %}
                             <tr>
                                 <td class="ps-3 text-nowrap">{{ log.date.strftime('%d/%m/%Y') }}</td>
-                                <td><strong>{{ '{:,}'.format(log.mileage) }}</strong> km</td>
+                                <td><strong>{{ '{:,}'.format(units.number(log.mileage)) }}</strong> {{ units.distance_unit() }}</td>
                                 <td class="text-muted small">{{ log.notes or '' }}</td>
                                 <td>
                                     <form method="POST" action="{{ url_for('cars.delete_mileage', car_id=car.id, log_id=log.id) }}"
@@ -275,7 +275,7 @@
                     <p class="cp-title">{{ t.title }}</p>
                     <p class="cp-meta{{ ' cp-warn' if late }}">
                         {% if t.due_date %}{{ 'Was due' if t.due_date < today else 'Due' }} {{ day(t.due_date) }}{% endif %}
-                        {% if t.due_mileage %}{% if t.due_date %} or {% endif %}at {{ '{:,}'.format(t.due_mileage) }} km{% endif %}
+                        {% if t.due_mileage %}{% if t.due_date %} or {% endif %}at {{ t.due_mileage | dist }}{% endif %}
                         {% if not t.due_date and not t.due_mileage %}{{ 'Overdue' if late else 'No date set' }}{% endif %}
                     </p>
                 </div>
@@ -317,7 +317,7 @@
                     <p class="cp-get"><a href="{{ url_for('cars.order_report', car_id=car.id, kind=value_kind.key) }}">Get a valuation · {{ price(value_kind) }}</a></p></div>
                 {% endif %}
                 <div><p class="cp-label">Spent on it</p><p class="cp-num">€{{ '{:,.0f}'.format(car.total_service_spend) }}</p></div>
-                {% if insights.total_cost_per_km %}<div><p class="cp-label">Per km</p><p class="cp-num">€{{ '%.2f' | format(insights.total_cost_per_km) }}</p></div>{% endif %}
+                {% if insights.total_cost_per_km %}<div><p class="cp-label">Per {{ 'mile' if units.in_miles() else 'km' }}</p><p class="cp-num">€{{ '%.2f' | format(units.per_distance(insights.total_cost_per_km)) }}</p></div>{% endif %}
                 {% if check and check.tax_annual %}<div><p class="cp-label">Tax a year</p><p class="cp-num">€{{ '{:,.0f}'.format(check.tax_annual) }}</p></div>
                 {% elif tax_estimate %}<div><p class="cp-label">Tax a year</p><p class="cp-num">About €{{ '{:,}'.format(tax_estimate.annual) }}</p></div>{% endif %}
                 {% set premium = (tiles | selectattr('label', 'equalto', 'Insurance') | first).price %}
@@ -381,15 +381,16 @@
 <div class="tab-pane fade" id="fuel" role="tabpanel" aria-labelledby="fuel-tab" tabindex="0">
 {% if car.fuel_logs %}
 {% set per_log = insights.fuel.per_log %}
+{% set electric = car.fuel_type == 'Electric' %}
 <div class="cp-card cp-pad">
     <div class="cp-head">
         <h2>Fuel</h2>
         <button type="button" class="cp-do cp-do-sm" data-bs-toggle="modal" data-bs-target="#fuelModal"><i class="bi bi-plus-lg me-1"></i>Log fill-up</button>
     </div>
     <div class="cp-stats">
-        <div><p class="cp-label">Average <button type="button" class="pl-q" aria-label="How economy is measured" data-tip="Economy is measured between full fill-ups, so partial top-ups count towards the next full tank.">?</button></p><p class="cp-num">{% if insights.fuel.avg_l_per_100km %}{{ '%.1f' | format(insights.fuel.avg_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</p></div>
-        <div><p class="cp-label">Last tank</p><p class="cp-num">{% if insights.fuel.last_l_per_100km %}{{ '%.1f' | format(insights.fuel.last_l_per_100km) }} <small>L/100km</small>{% else %}—{% endif %}</p></div>
-        <div><p class="cp-label">Fuel cost</p><p class="cp-num">{% if insights.fuel.cost_per_km %}€{{ '%.3f' | format(insights.fuel.cost_per_km) }} <small>a km</small>{% else %}—{% endif %}</p></div>
+        <div><p class="cp-label">Average <button type="button" class="pl-q" aria-label="How economy is measured" data-tip="Economy is measured between full fill-ups, so partial top-ups count towards the next full tank.">?</button></p><p class="cp-num">{% if insights.fuel.avg_l_per_100km %}{{ units.economy_number(insights.fuel.avg_l_per_100km, electric) }} <small>{{ units.economy_label(electric) }}</small>{% else %}—{% endif %}</p></div>
+        <div><p class="cp-label">Last tank</p><p class="cp-num">{% if insights.fuel.last_l_per_100km %}{{ units.economy_number(insights.fuel.last_l_per_100km, electric) }} <small>{{ units.economy_label(electric) }}</small>{% else %}—{% endif %}</p></div>
+        <div><p class="cp-label">Fuel cost</p><p class="cp-num">{% if insights.fuel.cost_per_km %}€{{ '%.3f' | format(units.per_distance(insights.fuel.cost_per_km)) }} <small>a {{ 'mile' if units.in_miles() else 'km' }}</small>{% else %}—{% endif %}</p></div>
         <div><p class="cp-label">Spent</p><p class="cp-num">€{{ '{:,.2f}'.format(insights.fuel.total_spend) }} <small>· {{ insights.fuel.fill_count }} fill{{ '' if insights.fuel.fill_count == 1 else 's' }}</small></p></div>
     </div>
             <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
@@ -398,7 +399,7 @@
                         <tr>
                             <th class="cp-label">Date</th><th class="text-end cp-label">Odometer</th><th class="text-end cp-label">Litres</th>
                             <th class="text-end cp-label">Cost</th><th class="text-end d-none d-md-table-cell cp-label">€/L</th>
-                            <th class="text-end cp-label">L/100km</th><th></th>
+                            <th class="text-end cp-label">{{ units.economy_label(electric) }}</th><th></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -409,11 +410,11 @@
                                 {% if not f.full_tank %}<span class="badge bg-light text-dark border ms-1" title="Not filled to full">partial</span>{% endif %}
                                 {% if f.station %}<div class="small text-muted">{{ f.station }}</div>{% endif %}
                             </td>
-                            <td class="text-end small">{% if f.mileage is not none %}{{ '{:,}'.format(f.mileage) }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end small">{% if f.mileage is not none %}{{ '{:,}'.format(units.number(f.mileage)) }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
                             <td class="text-end">{{ '%.2f'|format(f.litres) }}</td>
                             <td class="text-end">{% if f.total_cost is not none %}€{{ '%.2f'|format(f.total_cost) }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
                             <td class="text-end small d-none d-md-table-cell">{% if f.price_per_litre %}{{ '%.3f'|format(f.price_per_litre) }}{% endif %}</td>
-                            <td class="text-end fw-semibold">{% if per_log.get(f.id) %}{{ '%.1f'|format(per_log[f.id]) }}{% endif %}</td>
+                            <td class="text-end fw-semibold">{{ units.economy_number(per_log.get(f.id), electric) }}</td>
                             <td class="text-end pe-2">
                                 <form method="POST" action="{{ url_for('upkeep.delete_fuel', car_id=car.id, fuel_id=f.id) }}"
                                       onsubmit="return confirm('Remove this fill-up?')">
@@ -454,8 +455,8 @@
         <div class="cp-facts">
             {{ fact('Bought', day(car.purchase_date) if car.purchase_date) }}
             {{ fact('Paid', '€' ~ '{:,.2f}'.format(car.purchase_price) if car.purchase_price) }}
-            {{ fact('Mileage then', '{:,}'.format(car.purchase_mileage) ~ ' km' if car.purchase_mileage) }}
-            {{ fact('Mileage now', '{:,}'.format(car.latest_mileage) ~ ' km' if car.latest_mileage) }}
+            {{ fact('Mileage then', (car.purchase_mileage | dist) if car.purchase_mileage) }}
+            {{ fact('Mileage now', (car.latest_mileage | dist) if car.latest_mileage) }}
             {{ fact('Colour', nice(car.color)) }}
             {{ fact('Engine', car.engine_size) }}
             {{ fact('VIN', car.vin) }}
@@ -579,7 +580,7 @@
             {% for t in earlier_tests %}
             <div class="cp-row">
                 <div class="cp-row-main"><p class="cp-title">{{ day(t.date) }}</p>{% if t.since %}<p class="cp-meta">{{ t.since }}</p>{% endif %}</div>
-                <p class="cp-num pl-reading mb-0">{{ '{:,}'.format(t.km) }} km</p>
+                <p class="cp-num pl-reading mb-0">{{ t.km | dist }}</p>
             </div>
             {% endfor %}
         </div>
@@ -608,7 +609,7 @@
             <div class="cp-row-main">
                 <p class="cp-title">{% if closed %}{{ kind.name }}
                     {% else %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">{{ kind.name }}</a>{% endif %}</p>
-                <p class="cp-meta">{{ day(r.date_added) }}{% if r.mileage %} · at {{ '{:,}'.format(r.mileage) }} km{% endif %}{% if said %} · {{ said }}{% endif %}</p>
+                <p class="cp-meta">{{ day(r.date_added) }}{% if r.mileage %} · at {{ r.mileage | dist }}{% endif %}{% if said %} · {{ said }}{% endif %}</p>
             </div>
             {% if not closed %}<a class="cp-quiet text-nowrap" href="{{ url_for('cars.view_report', car_id=car.id, report_id=r.id) }}">Open</a>{% endif %}
         </div>
@@ -783,7 +784,7 @@
                         <label class="form-check-label" for="preset-{{ loop.index }}">
                             {{ name }}
                             <span class="text-muted small">
-                                · every {% if km %}{{ '{:,}'.format(km) }} km{% endif %}{% if km and months %} or {% endif %}{% if months %}{{ months }} months{% endif %}
+                                · every {% if km %}{{ units.neat(km) | dist }}{% endif %}{% if km and months %} or {% endif %}{% if months %}{{ months }} months{% endif %}
                                 {% if note %}· {{ note }}{% endif %}
                             </span>
                         </label>
@@ -959,6 +960,11 @@
     var purchasePoint = {{ purchase_point | tojson }};
     // Readings from before the owner's own records (history check), shown on request.
     var earlierPoints = {{ earlier_points | tojson }};
+    // Readings are in km; the chart is drawn in the person's own unit.
+    var unit = {{ units.distance_unit() | tojson }}, perKm = {{ units.factor() }};
+    mileagePoints.concat(eventPoints, earlierPoints, purchasePoint || []).forEach(function (p) {
+        p.y = p.y === null ? null : Math.round(p.y * perKm);
+    });
 
     // Narrow screens need the y-axis tick labels shortened to free up plot width.
     var isNarrow = window.matchMedia('(max-width: 576px)').matches;
@@ -969,7 +975,7 @@
     if (mileagePoints.length) {
         datasets.push({
             type: 'line',
-            label: 'Mileage (km)',
+            label: 'Mileage (' + unit + ')',
             data: mileagePoints,
             borderColor: '#1c91d4',
             backgroundColor: 'rgba(28,145,212,0.12)',
@@ -1044,7 +1050,7 @@
                 },
                 y: {
                     beginAtZero: false,
-                    title: { display: true, text: isNarrow ? '1000 km' : 'km' },
+                    title: { display: true, text: isNarrow ? '1000 ' + unit : unit },
                     ticks: {
                         callback: function (v) {
                             return isNarrow
@@ -1062,12 +1068,12 @@
                         var p = ctx.raw || {};
                         // Suppress the line-tooltip for points that are only there to
                         // hold the trend line under an event triangle or purchase star.
-                        return p.src !== 'join' && !(ctx.dataset.label === 'Mileage (km)' && (p.src === 'event' || p.src === 'purchase'));
+                        return p.src !== 'join' && !(ctx.dataset.label === 'Mileage (' + unit + ')' && (p.src === 'event' || p.src === 'purchase'));
                     },
                     callbacks: {
                         label: function (ctx) {
                             var p = ctx.raw || {};
-                            var km = Number(p.y).toLocaleString() + ' km' + (p.estimated ? ' (estimated)' : '');
+                            var km = Number(p.y).toLocaleString() + ' ' + unit + (p.estimated ? ' (estimated)' : '');
                             if (ctx.dataset.label === 'Service Events') {
                                 return [p.title + ' (' + p.type + ')', km];
                             }

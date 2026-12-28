@@ -4,6 +4,7 @@ from datetime import date
 
 from garagesystem.cars import cartell, inflation, reports
 from garagesystem.cars.utils import add_months
+from garagesystem.units import MPG_PER_L100, dist, economy_unit, in_miles
 
 KEEPER_COLOURS = {'Private': '#1c91d4', 'Garage': '#f59e0b', 'Company': '#7c3aed', 'Unknown': '#a8b4c2'}
 TAX_COLOURS = {'Private': '#1c91d4', 'Hackney': '#f59e0b', 'Goods': '#7c3aed'}
@@ -123,7 +124,7 @@ def earlier_tests(car):
         if before is not None and log.mileage >= before.mileage:
             months = max(round((log.date - before.date).days / 30.44), 1)
             span = 'a year' if months == 12 else f'{months} months'
-            since = f'{log.mileage - before.mileage:,} km in {span}'
+            since = f'{dist(log.mileage - before.mileage)} in {span}'
         rows.append({'date': log.date, 'km': log.mileage, 'since': since})
     return rows[::-1]
 
@@ -229,7 +230,7 @@ def past_life(car, report, worth=None, today=None):
                         'sub': f"€{round(today_price, -2):,.0f} in today's money" if today_price else '',
                         'aside': f'€{round(today_price, -2):,.0f} today' if today_price else ''})
     if first and car.latest_mileage and (today - first).days > 365:
-        numbers.append({'label': 'Over its life', 'big': f'{round(car.latest_mileage / ((today - first).days / 365.25)):,} km',
+        numbers.append({'label': 'Over its life', 'big': dist(car.latest_mileage / ((today - first).days / 365.25)),
                         'sub': 'a year, on average', 'aside': 'a year'})
     guide = details.get('cartell_intelligence_guide') or {}
     owners = identity.get('number_owners')
@@ -264,9 +265,6 @@ def past_life(car, report, worth=None, today=None):
         'tax': tax_history(report, begin, today),
         'tax_now': details.get('tax_details') or {},
     }
-
-
-MPG_PER_L100 = 282.481     # miles per imperial gallon = 282.481 / (litres per 100 km)
 
 
 def _plain(value):
@@ -311,12 +309,21 @@ def technical(report):
     def pair(first, second):
         return ' · '.join(str(x) for x in (first, second) if x)
 
+    speed = [(perf.get('max_speed_kmh'), 'km/h'), (perf.get('max_speed_mph'), 'mph')]
+    if in_miles() and isinstance(speed[1][0], (int, float)):
+        speed.reverse()                 # both are shown, their own unit first
+
+    def used(litres, mpg):
+        both_ways = (f'{litres:g} L/100km', f'{mpg:g} mpg')
+        first, second = both_ways[::-1] if economy_unit() == 'mpg' else both_ways
+        return f'{first} ({second})'
+
     cylinders = ' '.join(str(x) for x in (tech.get('cylinder_arrangement'), tech.get('number_cylinders')) if x)
     sections = [
         ('Performance', [
             ('Power', both(perf.get('power_bhp'), 'bhp', perf.get('power_kw'), 'kW', perf.get('power_rpm'))),
             ('Torque', both(perf.get('torque_nm'), 'Nm', perf.get('torque_lbft'), 'lb ft', perf.get('torque_rpm'))),
-            ('Top speed', both(perf.get('max_speed_kmh'), 'km/h', perf.get('max_speed_mph'), 'mph')),
+            ('Top speed', both(*speed[0], *speed[1])),
             ('0 to 100 km/h', unit(perf.get('acceleration_0to62_mph_seconds'), 'seconds')),
             ('Driven wheels', perf.get('driving_axle')), ('Drive type', perf.get('drive_type_desc')),
         ]),
@@ -328,7 +335,7 @@ def technical(report):
             ('Particulate filter', {True: 'Yes', False: 'No'}.get(tech.get('has_diesel_particulate_filter'), '')),
             ('Gears', tech.get('number_gears')),
         ]),
-        ('Fuel economy', [(cycle, f'{litres:g} L/100km ({mpg:g} mpg)') for cycle, litres, mpg in fuel_economy(report)]),
+        ('Fuel economy', [(cycle, used(litres, mpg)) for cycle, litres, mpg in fuel_economy(report)]),
         ('Size and capacity', [
             ('Length', unit(size.get('vehicle_length_mm'), 'mm')), ('Width', unit(size.get('vehicle_width_mm'), 'mm')),
             ('Height', unit(size.get('vehicle_height_mm'), 'mm')), ('Fuel tank', unit(size.get('fuel_capacity_litres'), 'litres')),

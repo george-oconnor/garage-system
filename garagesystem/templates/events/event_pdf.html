@@ -213,7 +213,7 @@
         {% if event.mileage_at_event %}
         <tr>
             <td class="label">Mileage</td>
-            <td>{{ '{:,}'.format(event.mileage_at_event) }} km</td>
+            <td>{{ event.mileage_at_event | dist }}</td>
             <td class="label">Invoice No.</td>
             <td>{{ event.invoice_number or '—' }}</td>
         </tr>

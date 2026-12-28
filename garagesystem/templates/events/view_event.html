@@ -151,7 +151,7 @@
         {% call fact('Date') %}{{ event.date.strftime('%d/%m/%Y') }}{% endcall %}
         {% call fact('Done by') %}{{ (event.garage_name or 'A garage') if event.provider_type == 'ThirdParty' else 'Yourself' }}{% endcall %}
         {% if event.garage_address %}{% call fact('Address') %}{{ event.garage_address }}{% endcall %}{% endif %}
-        {% if event.mileage_at_event %}{% call fact('Mileage') %}{{ '{:,}'.format(event.mileage_at_event) }} km{% endcall %}{% endif %}
+        {% if event.mileage_at_event %}{% call fact('Mileage') %}{{ event.mileage_at_event | dist }}{% endcall %}{% endif %}
         {% if event.invoice_number %}{% call fact('Invoice number') %}{{ event.invoice_number }}{% endcall %}{% endif %}
         {% if event.provider_type == 'ThirdParty' and not is_test %}
         {% call fact('Invoice') %}{% if event.invoice_filename %}<a href="{{ url_for('events.view_invoice', event_id=event.id) }}" target="_blank" rel="noopener">View PDF</a>{% else %}<a href="{{ url_for('events.edit_event', event_id=event.id) }}">Add it</a>{% endif %}{% endcall %}

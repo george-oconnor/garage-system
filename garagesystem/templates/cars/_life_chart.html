@@ -5,12 +5,17 @@
     var canvas = document.getElementById('lifeChart');
     if (!canvas || typeof Chart === 'undefined') return;
     var life = {{ life | tojson }};
+    // Readings are in km; the chart is drawn in the person's own unit.
+    var unit = {{ units.distance_unit() | tojson }}, perKm = {{ units.factor() }};
+    life.line.concat.apply(life.line, life.marks.map(function (mark) { return mark.points; })).forEach(function (p) {
+        p.y = Math.round(p.y * perKm);
+    });
     var built = false;
     function build() {
         if (built) return;
         built = true;
         var sets = [{
-            type: 'line', label: 'Mileage (km)', data: life.line,
+            type: 'line', label: 'Mileage (' + unit + ')', data: life.line,
             borderColor: '#1c91d4', backgroundColor: 'rgba(28,145,212,0.12)', borderWidth: 2,
             pointRadius: 3, pointHoverRadius: 5, tension: 0, fill: true, order: 3,
         }];
@@ -45,7 +50,7 @@
                 interaction: { mode: 'nearest', intersect: true },
                 scales: {
                     x: { type: 'time', time: { unit: 'year', tooltipFormat: 'dd MMM yyyy', displayFormats: { year: 'yyyy' } } },
-                    y: { beginAtZero: true, title: { display: true, text: 'km' },
+                    y: { beginAtZero: true, title: { display: true, text: unit },
                          ticks: { callback: function (v) { return Number(v).toLocaleString(); } } },
                     lane: { display: false, min: 0, max: 100 }
                 },
@@ -56,8 +61,8 @@
                     }, label: function (ctx) {
                         var p = ctx.raw || {};
                         if (ctx.dataset.lane) return p.detail;
-                        if (ctx.dataset.type === 'line') return [p.source || 'Reading', Number(p.y).toLocaleString() + ' km'];
-                        return [p.what + (p.detail ? ' ' + p.detail : ''), 'at about ' + Number(p.y).toLocaleString() + ' km'];
+                        if (ctx.dataset.type === 'line') return [p.source || 'Reading', Number(p.y).toLocaleString() + ' ' + unit];
+                        return [p.what + (p.detail ? ' ' + p.detail : ''), 'at about ' + Number(p.y).toLocaleString() + ' ' + unit];
                     } } }
                 }
             }

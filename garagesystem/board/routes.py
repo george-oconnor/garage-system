@@ -3,7 +3,7 @@ from datetime import datetime, date as _date
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required
 
-from garagesystem import db
+from garagesystem import db, units
 from garagesystem.models import Car, Task, TaskPart, StockItem, TASK_STATUSES, PART_STATUSES
 from garagesystem.board.forms import TaskForm, TaskPartForm, TaskPartEditForm
 from garagesystem.tenancy import (
@@ -92,6 +92,7 @@ def view_task(task_id):
     form.car_id.choices = _car_choices()
     if request.method == 'GET':
         form.car_id.data = task.car_id or 0
+        units.show_in(form.due_mileage, form.due_mileage_unit, task.due_mileage)
         if task.status not in TASK_STATUSES:
             form.status.data = 'done'
     part_form = TaskPartForm(prefix='part')
@@ -105,7 +106,7 @@ def view_task(task_id):
         task.car_id = form.car_id.data or None
         task.priority = form.priority.data
         task.due_date = form.due_date.data
-        task.due_mileage = convert_mileage_to_km(form.due_mileage.data, form.due_mileage_unit.data)
+        task.due_mileage = convert_mileage_to_km(form.due_mileage.data, form.due_mileage_unit.data, task.due_mileage)
         task.notes = form.notes.data or None
         db.session.commit()
         flash('Card updated.', 'success')

@@ -5,7 +5,7 @@ from datetime import date as _date
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, send_file, current_app
 from flask_login import login_required
 
-from garagesystem import db
+from garagesystem import db, units
 from garagesystem.models import Car, FuelLog, MileageLog, MaintenanceSchedule, Task
 from garagesystem.tenancy import get_car_or_404, get_fuel_log_or_404, get_schedule_item_or_404
 from garagesystem.upkeep.forms import FuelLogForm, ScheduleForm, SCHEDULE_PRESETS
@@ -99,10 +99,11 @@ def delete_fuel(car_id, fuel_id):
 
 def _apply_schedule_form(item, form):
     item.name = form.name.data.strip()
-    item.interval_km = form.interval_km.data
+    item.interval_km = convert_mileage_to_km(form.interval_km.data, form.interval_unit.data, item.interval_km)
     item.interval_months = form.interval_months.data
     item.last_done_date = form.last_done_date.data
-    item.last_done_mileage = convert_mileage_to_km(form.last_done_mileage.data, form.last_done_mileage_unit.data)
+    item.last_done_mileage = convert_mileage_to_km(form.last_done_mileage.data, form.last_done_mileage_unit.data,
+                                                    item.last_done_mileage)
     item.notes = (form.notes.data or '').strip() or None
 
 
@@ -131,7 +132,7 @@ def add_schedule_presets(car_id):
     added = 0
     for name, km, months, note in SCHEDULE_PRESETS:
         if name in chosen and name.lower() not in have:
-            db.session.add(MaintenanceSchedule(car_id=car.id, name=name, interval_km=km,
+            db.session.add(MaintenanceSchedule(car_id=car.id, name=name, interval_km=units.neat(km),
                                                interval_months=months, notes=note))
             added += 1
     db.session.commit()
@@ -154,7 +155,9 @@ def set_last_done(car_id):
     except ValueError:
         when = None
     raw = (request.form.get('mileage') or '').replace(',', '').strip()
-    mileage = convert_mileage_to_km(int(raw), request.form.get('unit') or 'km') if raw.isdigit() else None
+    # `held` is the last service's own reading, when that is what filled the box in.
+    mileage = (convert_mileage_to_km(int(raw), request.form.get('unit') or 'km', request.form.get('held', type=int))
+               if raw.isdigit() else None)
     if not items:
         flash('Tick the items first.', 'warning')
     elif when is None and mileage is None:
@@ -175,6 +178,9 @@ def edit_schedule(car_id, item_id):
     item = get_schedule_item_or_404(car_id, item_id)
     car = item.car
     form = ScheduleForm(obj=item)
+    if request.method == 'GET':
+        units.show_in(form.interval_km, form.interval_unit, item.interval_km)
+        units.show_in(form.last_done_mileage, form.last_done_mileage_unit, item.last_done_mileage)
     if form.validate_on_submit():
         _apply_schedule_form(item, form)
         db.session.commit()

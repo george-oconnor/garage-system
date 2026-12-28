@@ -11,7 +11,7 @@
         {% if offer.tag %}<p class="cp-label">{{ offer.tag }}</p>{% endif %}
         <p>{{ offer.blurb }}</p>
         {% if kind.needs_mileage and car.latest_mileage %}
-        <p>It will be asked for at the car's latest mileage, {{ '{:,}'.format(car.latest_mileage) }} km.</p>
+        <p>It will be asked for at the car's latest mileage, {{ car.latest_mileage | dist }}.</p>
         {% endif %}
         {% if previous %}
         <p>You already have one from {{ day_text(previous.date_added) }}:
@@ -27,8 +27,8 @@
             <div class="input-group mb-3" style="max-width: 20rem">
                 <input class="form-control" id="mileage" name="mileage" inputmode="numeric" required maxlength="9" autofocus>
                 <select class="form-select" name="mileage_unit" aria-label="Unit" style="max-width: 6.5rem">
-                    <option value="km" selected>km</option>
-                    <option value="mi">miles</option>
+                    <option value="km">km</option>
+                    <option value="mi"{{ ' selected' if units.in_miles() }}>miles</option>
                 </select>
             </div>
             <div class="d-flex flex-wrap gap-2">

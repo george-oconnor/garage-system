@@ -11,6 +11,7 @@ from datetime import date, datetime
 from garagesystem.cars import past as pasts, reports
 from garagesystem.cars.status import tidy_caps
 from garagesystem.cars.welcome import NEW_FOR
+from garagesystem.units import distance_unit, number
 
 # Lighter than the report page's: these are drawn on dark blue.
 KEEPERS = {'Private': '#5cc0f5', 'Garage': '#fbbf4d', 'Company': '#c4a5fb', 'Unknown': '#a8b4c2'}
@@ -74,8 +75,8 @@ def _mileage(report, past):
     days, most = max((end - begin).days, 1), max(y for _, y in line)
     age = (end - past['begin']).days
     return {'key': 'mileage', 'title': 'The Road So Far',
-            'numbers': [{'label': f'On {_many(len(line), "reading")}', 'value': km, 'unit': 'km'}],
-            'text': f'About {round(km / (age / 365.25), -2):,.0f} km a year' if age > 365 else None,
+            'numbers': [{'label': f'On {_many(len(line), "reading")}', 'value': number(km), 'unit': distance_unit()}],
+            'text': f'About {round(number(km) / (age / 365.25), -2):,.0f} {distance_unit()} a year' if age > 365 else None,
             # Where each reading sits across and up the chart, 0 to 100.
             'chart': [{'date': day.isoformat(), 'km': y, 'x': round((day - begin).days / days * 100, 2),
                        'y': round(y / most * 100, 2)} for day, y in line],

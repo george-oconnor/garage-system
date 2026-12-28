@@ -12,7 +12,7 @@
     <p class="cp-lead">A guide from Brego market data, not an offer.</p>
     <div class="cp-grid mt-3">
         <div class="cp-card cp-pad vl-card">
-            <div class="cp-head"><h2>{{ purchase.done_at.strftime('%-d %B %Y') }}</h2><span class="cp-src">at {{ '{:,}'.format(ask.km) }} km</span></div>
+            <div class="cp-head"><h2>{{ purchase.done_at.strftime('%-d %B %Y') }}</h2><span class="cp-src">at {{ ask.km | dist }}</span></div>
             <div class="vl-top">
                 <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euro(value.now.retail_average) }}</p>
                 <p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euro(value.now.trade_average) }}</p>

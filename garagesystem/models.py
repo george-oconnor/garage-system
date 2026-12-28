@@ -33,6 +33,10 @@ class User(db.Model, UserMixin):
     terms_accepted_at = db.Column(db.DateTime, nullable=True)
     # Email me when something comes due. Off = whiteboard and dashboard only.
     reminder_emails = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
+    # How they are shown distances and fuel economy: km or mi, l100 or mpg
+    # (garagesystem/units.py). Everything is stored in km and L/100 km.
+    distance_unit = db.Column(db.String(5), nullable=False, default='km', server_default='km')
+    economy_unit = db.Column(db.String(5), nullable=False, default='l100', server_default='l100')
     # Paid plate lookups this account has ever made. The lookup records are
     # cleared after a while, and the free tier's allowance is for life.
     lookups_made = db.Column(db.Integer, nullable=False, default=0, server_default='0')

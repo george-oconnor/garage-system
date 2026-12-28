@@ -4,18 +4,16 @@ import requests
 from datetime import date as _date, timedelta
 from flask import current_app
 
-KM_PER_MILE = 1.60934
 
-
-def convert_mileage_to_km(value, unit):
+def convert_mileage_to_km(value, unit, held=None):
     """Convert a mileage reading to km if it was entered in miles.
 
     All mileage is stored in km (see config.MILEAGE_UNIT); this lets input
-    forms accept either unit while keeping storage/display consistent.
+    forms accept either unit while keeping storage/display consistent. `held`
+    is the reading being edited, kept as it is when it comes back unchanged.
     """
-    if value is None or unit != 'mi':
-        return value
-    return round(value * KM_PER_MILE)
+    from garagesystem import units
+    return units.to_km(value, unit, held)
 
 
 def estimate_mileage_at_date(anchors, target_date):

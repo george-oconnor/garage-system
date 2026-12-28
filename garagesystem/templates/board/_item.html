@@ -37,7 +37,7 @@
                 <span class="{{ 'wb-due-' ~ _u if _u else '' }}"><i class="bi bi-calendar-event"></i>by {{ t.due_date | short_date }}</span>
                 {% endif %}
                 {% if t.due_mileage %}
-                <span class="{{ 'wb-due-' ~ _u if _u else '' }}"><i class="bi bi-speedometer2"></i>@ {{ '{:,}'.format(t.due_mileage) }} km</span>
+                <span class="{{ 'wb-due-' ~ _u if _u else '' }}"><i class="bi bi-speedometer2"></i>@ {{ t.due_mileage | dist }}</span>
                 {% endif %}
                 {% if t.parts %}
                 {% set _in = t.parts | selectattr('status', 'equalto', 'arrived') | list | length %}

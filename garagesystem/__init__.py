@@ -176,6 +176,13 @@ def create_app():
         text = f"{d.day} {d.strftime('%b')}"
         return text if d.year == year else f"{text} {d.year}"
 
+    from garagesystem import units
+    app.add_template_filter(units.dist, 'dist')     # km in the person's own unit: 80,000 km or 49,710 mi
+
+    @app.context_processor
+    def inject_units():
+        return {'units': units}
+
     @app.context_processor
     def inject_static_version():
         def static_version(filename):

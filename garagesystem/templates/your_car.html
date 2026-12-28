@@ -9,7 +9,7 @@
         <input class="form-control" id="{{ id }}" name="mileage" inputmode="numeric" maxlength="9" autocomplete="off" value="{{ request.form.get('mileage', '') }}">
         <select class="form-select" name="unit" aria-label="Unit" style="max-width: 6.5rem">
             <option value="km">km</option>
-            <option value="miles"{{ ' selected' if request.form.get('unit') == 'miles' }}>miles</option>
+            <option value="miles"{{ ' selected' if request.form.get('unit', units.word()) == 'miles' }}>miles</option>
         </select>
     </div>
 </div>

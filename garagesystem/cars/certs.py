@@ -22,6 +22,7 @@ from flask import current_app
 
 from garagesystem import uploads
 from garagesystem.models import MileageLog
+from garagesystem.units import dist
 
 MILES_TO_KM = 1.609344
 MAX_PAGES = 6            # a certificate is one page, a report with its certificate three
@@ -336,7 +337,7 @@ def told(result):
              "{} readings on it don't fit the others and were left out: ")):
         if readings:
             said.append(((one if len(readings) == 1 else many.format(len(readings)))
-                         + ', '.join(f'{km:,} km on {day_text(day)}' for day, km in readings) + '.', category))
+                         + ', '.join(f'{dist(km)} on {day_text(day)}' for day, km in readings) + '.', category))
     tests = result[2] if result and len(result) > 2 else []
     if tests:
         said.append((('Logged a test you had no event for: ' if len(tests) == 1 else f'Logged {len(tests)} tests you had no event for: ')
