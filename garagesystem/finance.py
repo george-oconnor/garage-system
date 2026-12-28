@@ -138,19 +138,20 @@ def summary(now=None):
                       ('Admin and test orders', max(spend - sold_cost - given - plans, 0))],
         }
 
-    products = {}
+    products, month = {}, datetime(now.year, now.month, 1)
     def cut_of(x):
         return apple.commission(x.amount_cents) if x.channel == apple.IOS else 0
 
     for p in sales:
-        row = products.setdefault(p.kind, {'sold': 0, 'income': 0, 'cost': 0, 'fees': 0})
+        row = products.setdefault(p.kind, {'sold': 0, 'month': 0, 'income': 0, 'cost': 0, 'fees': 0})
         row['sold'] += 1
+        row['month'] += p.date_added >= month
         row['income'] += p.amount_cents
         row['cost'] += cost(p)
         row['fees'] += fee(p)[0] + cut_of(p)
     if dues:
         # What a membership costs in data is what is fetched for it each night.
-        products['membership'] = {'sold': len(dues), 'income': sum(d.amount_cents for d in dues),
+        products['membership'] = {'sold': len(dues), 'month': sum(d.paid_at >= month for d in dues), 'income': sum(d.amount_cents for d in dues),
                                   'fees': sum(fee(d)[0] + cut_of(d) for d in dues),
                                   'cost': db.session.query(func.coalesce(func.sum(PlanFetch.cost_cents), 0)).scalar() or 0}
     names = {**{k: v.name for k, v in reports.KINDS.items()}, **{k: v.name for k, v in quick.KINDS.items()},

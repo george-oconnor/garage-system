@@ -370,7 +370,7 @@ def take_back_gift(gift_id):
 @main.route('/settings/stock-photo/<int:photo_id>/wrong', methods=['POST'])
 @login_required
 def wrong_stock_photo(photo_id):
-    """This stock photo is the wrong car (Admin page): take it down for good."""
+    """This stock photo is the wrong car (Car Analytics page): take it down for good."""
     if not current_user.is_admin:
         abort(403)
     from garagesystem import db
@@ -380,20 +380,20 @@ def wrong_stock_photo(photo_id):
     if not photo.wrong:
         photos.take_down(photo)
     flash('That picture is taken down and won\'t be used again.', 'success')
-    return redirect(url_for('main.settings') + '#stock-photos')
+    return redirect(url_for('main.car_analytics') + '#stock-photos')
 
 
 @main.route('/settings/stock-photo/<int:photo_id>/right', methods=['POST'])
 @login_required
 def right_stock_photo(photo_id):
-    """This stock photo is the right car after all (Admin page): its reports go."""
+    """This stock photo is the right car after all (Car Analytics page): its reports go."""
     if not current_user.is_admin:
         abort(403)
     from garagesystem import db
     from garagesystem.cars import photos
     from garagesystem.models import StockPhoto
     photos.settle(db.session.get(StockPhoto, photo_id) or abort(404))
-    return redirect(url_for('main.settings') + '#stock-photos')
+    return redirect(url_for('main.car_analytics') + '#stock-photos')
 
 
 @main.route('/settings/finance')
@@ -402,16 +402,36 @@ def finance():
     """What came in, what the data cost, and what is left. See garagesystem/finance.py."""
     if not current_user.is_admin:
         abort(403)
-    from garagesystem import finance as money
+    from garagesystem import finance as money, settings as site
     money.catch_up(memberships_too=False)          # the fee on a sale made since last night
-    return render_template('finance.html', title='Finance', **money.summary())
+    return render_template('finance.html', title='Finance Overview', waiting=site.waiting(), one_auto=site.spend(), **money.summary())
+
+
+@main.route('/settings/selling')
+@login_required
+def selling():
+    """What sells, who buys and what was ordered. See garagesystem/figures.py."""
+    if not current_user.is_admin:
+        abort(403)
+    from garagesystem import figures, finance as money, settings as site
+    money.catch_up(memberships_too=False)
+    return render_template('selling.html', title='Selling Analytics', waiting=site.waiting(), **figures.selling())
+
+
+@main.route('/settings/cars')
+@login_required
+def car_analytics():
+    """The cars people keep, what is looked up, and the stock photos. See garagesystem/figures.py."""
+    if not current_user.is_admin:
+        abort(403)
+    from garagesystem import figures, settings as site
+    return render_template('car_analytics.html', title='Car Analytics', waiting=site.waiting(), **figures.cars())
 
 
 @main.route('/settings', methods=['GET', 'POST'])
 @login_required
 def settings():
-    """The Admin page: how the site is doing, and the site-wide settings
-    (not a garage's own). See garagesystem/settings.py."""
+    """The Admin Settings page: the site-wide settings (not a garage's own) and the accounts. See garagesystem/settings.py."""
     if not current_user.is_admin:
         abort(403)
     from garagesystem import settings as site
@@ -428,4 +448,4 @@ def settings():
                 current_app.logger.error(f'Settings not saved: {exc}')
                 flash("The settings file couldn't be read, so nothing was changed.", 'danger')
         return redirect(url_for('main.settings'))
-    return render_template('settings.html', title='Admin', **site.overview())
+    return render_template('settings.html', title='Admin Settings', waiting=site.waiting(), **site.overview())

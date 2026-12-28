@@ -1,11 +1,8 @@
-"""The Admin page: what it shows, and that saving a setting changes only that."""
+"""The Admin Settings page: what it shows, and that saving a setting changes only that."""
 import json
 import os
-from datetime import datetime
 
 from garagesystem import settings as site
-from garagesystem.models import CarReport, VehicleLookup
-from tests.factories import make_car, make_event
 
 
 def _settings_file(app, tmp_path, **already):
@@ -21,22 +18,15 @@ FORM = {'registration_open': 'on', 'vehicle_lookup_provider': 'oneauto', 'lookup
         'vehicledataglobal_api_key': '', 'vehicledataglobal_endpoint': '', 'vehicledataglobal_package': ''}
 
 
-def test_admin_page_shows_how_the_site_is_doing(app, client, db, user):
-    car = make_car()
-    make_event(car, datetime(2026, 12, 1).date())
-    db.session.add(CarReport(car_id=car.id, user_id=user.id, kind='valuation', status='ready', cost_cents=84))
-    db.session.add(CarReport(car_id=car.id, user_id=user.id, kind='history_check', status='failed', cost_cents=0,
-                             error='The provider has nothing on record for this car'))
-    db.session.add(VehicleLookup(user_id=user.id, garage_id=1, registration='201D1', provider='oneauto', success=True, charged=True))
-    db.session.commit()
+def test_the_page_has_the_settings_and_the_accounts(app, client):
     app.config.update(VEHICLEDATAGLOBAL_API_KEY='vdg-secret', ONEAUTOAPI_API_KEY='one-secret', SENTRY_DSN='https://dsn-secret')
     page = client.get('/settings').get_data(as_text=True)
-    assert '<h1>Admin</h1>' in page and '<title>Admin' in page
-    for heading in ('Settings', 'Accounts', 'Reports Bought', 'Sign-up', 'Connections', 'Site Details'):
+    assert '<h1>Admin Settings</h1>' in page and '<title>Admin Settings' in page
+    for heading in ('Settings', 'Accounts', 'Sign-up', 'Connections', 'Site Details'):
         assert f'<h2>{heading}</h2>' in page
     assert 'tester@example.com' in page and 'class="cp-pill cp-pill-blue">Admin<' in page
-    assert '€0.84' in page and 'Valuation' in page and '1 failed' in page and 'nothing on record for this car' in page
-    assert '1 paid for' in page
+    # What sells and what is spent are on pages of their own.
+    assert 'Reports Bought' not in page and 'Stock Photos' not in page and 'Sales this month' not in page
     # Keys are never put on the page, only whether they are set.
     assert 'vdg-secret' not in page and 'one-secret' not in page and 'dsn-secret' not in page
     assert 'Set. Type a new one to replace it' in page

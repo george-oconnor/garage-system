@@ -430,6 +430,20 @@ input.qk-vin { max-width: 26rem; }
 .fin-bad { color: #b42318; font-weight: 600; }
 .fin-table th[data-tip], .cp-tile[data-tip] { cursor: help; }
 
+/* ---------- The administrator pages: tabs across the top, and bars for how many of each ---------- */
+.adm-tabs { margin-bottom: 16px; }
+.adm-tabs a.nav-link:hover { text-decoration: none; color: var(--cp-navy); }
+.adm-plain { padding-bottom: 24px; margin-bottom: 24px; }
+.adm-thirds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (min-width: 768px) { .adm-thirds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .adm-thirds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.adm-bars { display: grid; gap: 14px; }
+.adm-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+.adm-bar > span { overflow-wrap: anywhere; }
+.adm-bar .cp-bar { grid-column: 1 / -1; margin: 0; }
+.adm-short { display: none; }
+@media (max-width: 767.98px) { .adm-long { display: none; } .adm-short { display: inline; } .adm-tabs { gap: 0; } .adm-tabs .nav-link { padding: 10px 12px; } }
+
 /* ---------- An event's page: a band with what it was, then its details beside the work or the paperwork ---------- */
 .ev .cp-band h1 { margin-top: 10px; }
 .ev .cp-band .cp-actions { margin-top: 18px; }

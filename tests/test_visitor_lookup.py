@@ -185,7 +185,8 @@ def test_visitor_is_forgotten_after_a_few_days(app, anon, provider):
 
 def test_admin_page_has_the_switch(app, client, provider):
     page = client.get('/settings').get_data(as_text=True)
-    assert 'name="visitor_lookups_per_day"' in page and 'value="50"' in page and '0 of 50 home page today' in page
+    assert 'name="visitor_lookups_per_day"' in page and 'value="50"' in page
+    assert '0 of 50 home page today' in client.get('/settings/cars').get_data(as_text=True)
 
 
 # ── Someone who already has an account ──────────────────────

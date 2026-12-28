@@ -229,7 +229,7 @@ def stock_photo(make, model, year, colour=None, body=None, now=None):
 
 
 def in_use(now=None):
-    """The stock photos being shown now, newest first: for the Admin page,
+    """The stock photos being shown now, newest first: for the Car Analytics page,
     where one that is the wrong car is taken down."""
     now = now or datetime.utcnow()
     return (StockPhoto.query.filter(StockPhoto.url != '', StockPhoto.wrong.is_(False), StockPhoto.issued_at > now - LASTS)

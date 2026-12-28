@@ -1,0 +1,107 @@
+{% extends "layout.html" %}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{% block content %}
+{% from '_admin.html' import tabs, day, bars with context %}
+{% set month = lookups[0] %}
+<div class="cp">
+
+{{ tabs() }}
+
+<section class="cp-hero gp-hero">
+    <div class="cp-hero-main">
+        <h1>Car Analytics</h1>
+        <p class="cp-band-sub">{{ now.strftime('%B %Y') }}</p>
+    </div>
+</section>
+
+<div class="cp-tiles">
+    <div class="cp-tile">
+        <span class="cp-tile-top"><span class="cp-label">Cars</span>{% if new %}<span class="cp-price">+{{ new }} this week</span>{% endif %}</span>
+        <span class="cp-big">{{ '{:,}'.format(total) }}</span>
+        {% if watching %}<span class="cp-sub">{{ watching }} more checked before buying</span>{% endif %}
+    </div>
+    <div class="cp-tile">
+        <span class="cp-tile-top"><span class="cp-label">Cars in a garage</span></span>
+        <span class="cp-big">{{ '%.1f' | format(each) if each else '—' }}</span>
+        <span class="cp-sub">{{ garages }} of {{ all_garages }} garages have one</span>
+    </div>
+    <div class="cp-tile">
+        <span class="cp-tile-top"><span class="cp-label">Events logged</span>{% if new_events %}<span class="cp-price">+{{ new_events }} this week</span>{% endif %}</span>
+        <span class="cp-big">{{ '{:,}'.format(events) }}</span>
+        {% if events_each %}<span class="cp-sub">{{ '%.1f' | format(events_each) }} a car</span>{% endif %}
+    </div>
+    <div class="cp-tile">
+        <span class="cp-tile-top"><span class="cp-label">Lookups this month</span>{% if visitor_cap %}<span class="cp-price text-wrap">{{ visitors_today }} of {{ visitor_cap }} home page today</span>{% endif %}</span>
+        <span class="cp-big">{{ month.made }}</span>
+        <span class="cp-sub">{{ month.paid }} paid for{% if month.missed %} · {{ month.missed }} found nothing{% endif %}</span>
+    </div>
+</div>
+
+<div class="d-grid gap-4">
+    {% if total %}
+    <div class="adm-thirds">
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Makes</h2>{% if makes_in_all > makes | length %}<span class="cp-src">Top {{ makes | length }} of {{ makes_in_all }}</span>{% endif %}</div>
+            {{ bars(makes) }}
+        </div>
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Models</h2>{% if models_in_all > models | length %}<span class="cp-src">Top {{ models | length }} of {{ models_in_all }}</span>{% endif %}</div>
+            {{ bars(models) }}
+        </div>
+        <div class="d-grid gap-4">
+            <div class="cp-card cp-pad">
+                <div class="cp-head"><h2>Fuel</h2></div>
+                {{ bars(fuels) }}
+            </div>
+            <div class="cp-card cp-pad">
+                <div class="cp-head"><h2>Age</h2></div>
+                {{ bars(ages) }}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="cp-cols">
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Month By Month</h2></div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 adm-table fin-table">
+                    <thead><tr><th>Month</th><th>Cars Added</th><th>Lookups</th><th>Paid For</th><th>Found Nothing</th></tr></thead>
+                    <tbody>
+                        {% for m in lookups %}
+                        <tr><td class="text-nowrap">{{ m.start.strftime('%B %Y') }}</td><td>{{ m.cars }}</td><td>{{ m.made }}</td><td>{{ m.paid }}</td><td>{{ m.missed }}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% if kinds %}
+        <div class="cp-card cp-pad">
+            <div class="cp-head"><h2>Events Logged</h2></div>
+            {{ bars(kinds) }}
+        </div>
+        {% endif %}
+    </div>
+
+    {% if stock_photos %}
+    <div class="cp-card cp-pad" id="stock-photos">
+        <div class="cp-head"><h2>Stock Photos</h2>{% set reported = stock_photos | selectattr('reports') | list | length %}{% if reported %}<span class="cp-pill cp-pill-red">{{ reported }} reported</span>{% else %}<span class="cp-src">{{ stock_photos | length }} showing</span>{% endif %}</div>
+        <div class="adm-photos">
+            {% for p in stock_photos %}
+            <form method="POST" action="{{ url_for('main.wrong_stock_photo', photo_id=p.id) }}" class="adm-photo">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <img src="{{ p.url }}" alt="{{ p.what }}" loading="lazy">
+                <p class="cp-title mb-0">{{ p.what }}</p>
+                <p class="cp-meta mb-2">{{ day(p.when) }}{% if p.reports %} <span class="cp-pill cp-pill-red">Reported by {{ p.reports }}</span>{% endif %}</p>
+                <button type="submit" class="cp-quiet">Wrong Car</button>
+                {% if p.reports %}<button type="submit" class="cp-quiet" formaction="{{ url_for('main.right_stock_photo', photo_id=p.id) }}">Right Car</button>{% endif %}
+            </form>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+</div>
+{% include 'cars/_tip.html' %}
+{% endblock content %}
