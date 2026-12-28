@@ -64,7 +64,7 @@
     widget = turnstile.render('#check', {
       sitekey: {{ site_key|tojson }},
       appearance: 'interaction-only',
-      theme: 'dark',
+      theme: 'auto',
       size: 'flexible',
       callback: function (token) { clearTimeout(watching); lastError = null; tell({ token: token }); },
       'expired-callback': function () { tell({ token: null }); watch(); },
