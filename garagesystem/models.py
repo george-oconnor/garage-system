@@ -399,6 +399,10 @@ class CarReport(db.Model):
     mileage = db.Column(db.Integer, nullable=True)                  # the car's mileage it was asked with
     error = db.Column(db.String(300), nullable=True)
     raw_response = db.Column(db.Text, nullable=True)
+    # One finished in the background (garagesystem/collect.py): when it was last asked for, and
+    # what is still to be sent to whoever ordered it: 'all', 'email' (their phone has been told) or nothing.
+    asked_at = db.Column(db.DateTime, nullable=True)
+    tell = db.Column(db.String(10), nullable=True, index=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
 
     @property

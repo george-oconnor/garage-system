@@ -75,6 +75,7 @@ Add with `crontab -e` (as george):
 ```
 15 3 * * * cd /home/george/garage-system/garage-system && venv/bin/python scripts/backup.py >> /home/george/backups/garage-system/backup.log 2>&1
 45 3 * * * cd /home/george/garage-system/garage-system && FLASK_APP=run.py venv/bin/flask nightly >> /var/log/garage-system/nightly.log 2>&1
+*/2 * * * * cd /home/george/garage-system/garage-system && FLASK_APP=run.py venv/bin/flask collect-reports >> /var/log/garage-system/reports.log 2>&1
 ```
 
 - `scripts/backup.py` writes a checked copy of the database and a tarball of
@@ -82,6 +83,10 @@ Add with `crontab -e` (as george):
 - `flask nightly` removes what the privacy policy says is removed (accounts
   never confirmed after 7 days, old lookup records), refreshes every
   garage's whiteboard and sends the reminder emails.
+- `flask collect-reports` goes back for the history checks the provider was
+  still preparing when they were ordered, then notifies and emails whoever
+  ordered each one. It writes a line only when it did something. The nightly
+  job does the same once a night, in case this line is missing.
 
 ## Off-site backups
 

@@ -350,6 +350,8 @@ def create_app():
                   + (f"; not sent: {told['skipped']}" if 'skipped' in told else '')
                   + (f"; {told['orphans']} in-app sale(s) with no Apple token" if told['orphans'] else ''))
             failed += told['refused'] + (1 if 'skipped' in told and apple.configured() else 0)
+        from garagesystem import collect
+        print(f'==> Unfinished reports: {collect.said(collect.run())}')
         from garagesystem import extras
         got = extras.run()
         if 'skipped' in got:
@@ -374,6 +376,16 @@ def create_app():
         failed += pushed['failed']
         if failed:
             raise SystemExit(1)
+
+    @app.cli.command('collect-reports')
+    def collect_reports():
+        """Fetch the history checks the provider was still preparing, and
+        tell whoever ordered each one (garagesystem/collect.py). For cron,
+        every two minutes. Says nothing when there was nothing to do."""
+        from garagesystem import collect
+        did = collect.run()
+        if any(did.values()):
+            print(f'{collect.datetime.utcnow():%Y-%m-%d %H:%M} {collect.said(did)}')
 
     @app.cli.command('finance-catch-up')
     def finance_catch_up():

@@ -233,20 +233,26 @@ def _ask(car, kind, mileage, annual_km, waits=(2, 3, 4)):
     params = _params(car, kind, mileage, annual_km)
     first = replace(kind, path=kind.vin_path) if kind.vin_path and kind.needs != 'vin' and by_vin(car, kind) else kind
     status, raw, error = _call(first, params, waits)
-    if status != 'failed' or not kind.second:
+    if status not in ('failed', 'trouble') or not kind.second:
         return status, raw, error, kind.cost_cents
     path, cost = kind.second
     again = _call(replace(kind, path=path), params, waits)
     # Nothing from either: say what the first one said.
-    return (status, raw, error, kind.cost_cents) if again[0] == 'failed' else (*again, cost)
+    return (status, raw, error, kind.cost_cents) if again[0] in ('failed', 'trouble') else (*again, cost)
+
+
+# Our key or credit, or too many at once: nothing to do with the car asked about.
+TROUBLE = (401, 402, 403, 408, 429)
 
 
 def _call(kind, params, waits=(2, 3, 4)):
     """Ask the provider. Returns (status, raw_text, error). Some services
-    answer 202 while they prepare the report and want asking again."""
+    answer 202 while they prepare the report and want asking again. The
+    status is 'trouble' when the failure says nothing about the report: they
+    couldn't be reached, or wouldn't serve anyone just then."""
     base = (current_app.config.get('ONEAUTOAPI_BASE_URL') or 'https://api.oneautoapi.com').rstrip('/')
     headers = {'x-api-key': current_app.config.get('ONEAUTOAPI_API_KEY', '')}
-    response = None
+    response, accepted = None, None
     started = time.monotonic()
     try:
         for wait in (0,) + tuple(waits):
@@ -258,9 +264,12 @@ def _call(kind, params, waits=(2, 3, 4)):
             response = requests.get(base + kind.path, params=params, headers=headers, timeout=12)
             if response.status_code != 202:
                 break
+            accepted = response.text
     except requests.exceptions.RequestException as exc:
         current_app.logger.warning(f'oneauto report {kind.key}: {type(exc).__name__}')
-        return 'failed', None, 'One Auto API could not be reached. Try again in a moment.'
+        if accepted is not None:        # they have the order: it is still to be collected
+            return 'pending', accepted, None
+        return 'trouble', None, 'One Auto API could not be reached. Try again in a moment.'
     if response.status_code == 202:
         return 'pending', response.text, None
     if response.status_code == 204:
@@ -282,7 +291,10 @@ def _call(kind, params, waits=(2, 3, 4)):
         return 'ready', response_text, None
     detail = str(body.get('error') or '')[:200] if isinstance(body, dict) else ''
     current_app.logger.warning(f'oneauto report {kind.key}: HTTP {response.status_code}: {detail}')
-    return 'failed', response_text, detail or f'One Auto API returned HTTP {response.status_code}'
+    status = 'trouble' if response.status_code in TROUBLE or response.status_code >= 500 else 'failed'
+    if status == 'trouble' and accepted is not None:
+        return 'pending', accepted, None
+    return status, response_text, detail or f'One Auto API returned HTTP {response.status_code}'
 
 
 def order(car, kind, user, annual_km=None, paid=False, before_commit=None):
@@ -300,6 +312,8 @@ def order(car, kind, user, annual_km=None, paid=False, before_commit=None):
         return None, "Today's spending limit for reports has been reached. Try again tomorrow."
     mileage = car.latest_mileage if kind.needs_mileage else None
     status, raw, error, cost = _ask(car, kind, mileage, annual_km)
+    if status == 'trouble':         # nothing was ordered, so there is nothing to go back for
+        status = 'failed'
     report = CarReport(car_id=car.id, user_id=user.id if user is not None else None, kind=kind.key, status=status, mileage=mileage,
                        raw_response=raw, error=error,
                        # A failure is recorded at no cost; the provider's bill is the last word.
@@ -315,12 +329,42 @@ def order(car, kind, user, annual_km=None, paid=False, before_commit=None):
     return report, error
 
 
-def check_again(report, annual_km=None):
+# The provider answers a history check before it has finished it, and wants
+# asking again until it has. The finished answer is theirs to give for 24
+# hours after the order and is then deleted, when asking would be a new order
+# at the full price. So these are collected in the background
+# (garagesystem/collect.py), and given up on just short of that.
+COLLECTED = ('history_check',)
+COLLECT_FOR = timedelta(hours=23, minutes=50)
+
+
+def too_late(report, now=None):
+    """Whether the provider will have thrown this unfinished report away."""
+    return (report.kind in COLLECTED and report.status == 'pending'
+            and report.date_added < (now or datetime.utcnow()) - COLLECT_FOR)
+
+
+def waiting_words(report):
+    """What to say in place of a report that is still being prepared."""
+    if report.kind in COLLECTED:
+        return "The provider is still preparing this report. We'll send an email when it's ready."
+    return 'The provider is still preparing this report. It usually takes under a minute.'
+
+
+def check_again(report, annual_km=None, waits=(3,), tell=False, now=None):
     """Ask once more for a report the provider was still preparing. Not
-    charged again here: it is the same order."""
+    charged again here: it is the same order. tell: nobody is looking at the
+    page, so whoever ordered it is to be told how it came out."""
+    if too_late(report, now):
+        # What it cost stays: the provider may well have billed for it.
+        report.status, report.error = 'failed', 'The provider did not finish it in time.'
+        report.tell = 'all' if tell else None
+        db.session.commit()
+        return report
     kind = KINDS[report.kind]
-    status, raw, error, cost = _ask(report.car, kind, report.mileage, annual_km, waits=(3,))
-    if status != 'pending':
+    status, raw, error, cost = _ask(report.car, kind, report.mileage, annual_km, waits=waits)
+    if status not in ('pending', 'trouble'):    # trouble reaching them doesn't lose a report they are preparing
+        report.tell = 'all' if tell else None
         report.status, report.error = status, error
         report.raw_response = raw or report.raw_response
         report.cost_cents = 0 if status == 'failed' else cost
