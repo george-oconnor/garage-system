@@ -112,6 +112,11 @@
                        {% if request.blueprint == 'shelf' %}aria-current="page"{% endif %}
                        href="{{ url_for('shelf.view_shelf') }}"><i class="bi bi-box-seam"></i> Shelf</a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint in ('shop.garage_reports', 'shop.check') %}active{% endif %}"
+                       {% if request.endpoint in ('shop.garage_reports', 'shop.check') %}aria-current="page"{% endif %}
+                       href="{{ url_for('shop.garage_reports') }}"><i class="bi bi-file-earmark-text"></i> Reports</a>
+                </li>
                 {# On mobile the account links sit in the full-screen menu #}
                 <li class="nav-item d-lg-none">
                     <a class="nav-link {% if request.endpoint == 'users.account' %}active{% endif %}"

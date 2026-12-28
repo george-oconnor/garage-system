@@ -456,6 +456,19 @@ def services():
         turnstile_site_key=current_app.config['TURNSTILE_SITE_KEY'] if plate_lookup and turnstile_enabled() else None)
 
 
+@shop.route('/reports')
+@login_required
+def garage_reports():
+    """The garage's reports in one place, as the app's Reports tab has them: a
+    check on any car by its plate, every report the cars hold, and what can be
+    got for each car, from the car's own page."""
+    cars = sorted(current_garage().cars, key=lambda c: (c.watching, c.id))
+    offered = [(car, len(reports.on_offer(current_user, car))) for car in cars]
+    return render_template(
+        'shop/reports.html', title='Reports', kept=[(car, r, kind, reports.headline(r)) for car, r, kind in reports.kept_by(cars)],
+        available=[(car, count) for car, count in offered if count], can_check=checks.open_to(current_user))
+
+
 # ── Memberships ─────────────────────────────────────────────
 
 @shop.route('/membership/start', methods=['POST'])

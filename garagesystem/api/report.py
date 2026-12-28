@@ -342,7 +342,7 @@ def _check_facts(d, today=None):
     today = (today or _date.today()).isoformat()
     ident, status, fin = d.get('vehicle_identity') or {}, d.get('vehicle_status') or {}, d.get('finance_data') or {}
     imp = (d.get('import_export_data') or {}).get('irish_data') or {}
-    nct, tax, wo, mil = d.get('nct_details') or {}, d.get('tax_details') or {}, d.get('miaftr') or {}, d.get('mileage') or {}
+    nct, tax, wo = d.get('nct_details') or {}, d.get('tax_details') or {}, d.get('miaftr') or {}
     blocks = [
         _facts('Identity and Owners', [
             ('First registered', day_text(ident.get('first_registration_date'))),
@@ -382,12 +382,9 @@ def _check_facts(d, today=None):
     if rows:
         blocks.append(_block('facts', 'Tests and Tax', rows))
 
-    readings = [m for m in mil.get('mileage_data_items') or [] if isinstance(m, dict)]
+    readings = reports.recorded_readings(d)
     blocks.append(_block('rows', 'Mileage Readings', [
-        {'title': (f"{m['mileage_observed']:,}" if isinstance(m.get('mileage_observed'), (int, float)) else '—')
-         + f" {m.get('mileage_unit') or ''}".rstrip(),
-         'detail': _cap(m.get('source_of_mileage_observation')),
-         'value': day_text(m.get('date_of_mileage_observation'))} for m in readings],
+        {'title': m['text'], 'detail': _cap(m['source']), 'value': day_text(m['date'])} for m in readings],
         None if readings else 'No readings on record.'))
     owners = [o for o in d.get('owner_history_items') or [] if isinstance(o, dict)]
     if owners:

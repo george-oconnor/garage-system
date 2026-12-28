@@ -1133,20 +1133,13 @@ def shop():
         bought.append({'id': p.id, 'name': row['name'], 'car_id': p.car_id, 'date': shapes.day(p.date_added.date()),
                        'price': p.amount_cents / 100, 'status': p.status, 'report_id': p.report_id,
                        'path': path if p.status == 'delivered' else None})
-    # Every report the garage's cars hold, however it was come by: paid for by
-    # this person or by someone else in the garage, or ordered without a
-    # payment. The car's own page lists the same (cars.view_car).
-    kept = []
-    for found in sorted(place.cars, key=lambda c: (c.watching, c.id)):
-        for r in sorted(found.reports, key=lambda r: (r.date_added, r.id), reverse=True):
-            kind = reports.KINDS.get(r.kind)
-            if kind is None or r.status == 'failed':
-                continue
-            kept.append({'id': r.id, 'car_id': found.id, 'key': r.kind, 'name': kind.name,
-                         'date': shapes.day(r.date_added.date()), 'mileage': r.mileage,
-                         'says': reports.headline(r) or None, 'status': r.status,
-                         # One whose answer is no longer held has nothing to open.
-                         'path': f'/cars/{found.id}/reports/{r.id}' if r.status in ('ready', 'pending') else None})
+    # The site's Reports page lists the same (shop.garage_reports).
+    kept = [{'id': r.id, 'car_id': found.id, 'key': r.kind, 'name': kind.name,
+             'date': shapes.day(r.date_added.date()), 'mileage': r.mileage,
+             'says': reports.headline(r) or None, 'status': r.status,
+             # One whose answer is no longer held has nothing to open.
+             'path': f'/cars/{found.id}/reports/{r.id}' if r.status in ('ready', 'pending') else None}
+            for found, r, kind in reports.kept_by(place.cars)]
     # A History Check on any car by its plate, in the garage or not (shop.check).
     by_plate = None
     if checks.open_to(current_user):

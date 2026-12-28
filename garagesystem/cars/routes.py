@@ -26,6 +26,7 @@ cars = Blueprint('cars', __name__)
 # For the car and report pages: names stored in capitals, and dates, in ordinary words.
 cars.add_app_template_global(tidy_caps, 'nice')
 cars.add_app_template_global(reports.day_text, 'day_text')
+cars.add_app_template_global(reports.recorded_readings, 'recorded_readings')
 
 SERVICE_DEFAULT_KM = 10000
 SERVICE_DEFAULT_MONTHS = 12

@@ -9,7 +9,7 @@
 {% macro yes(flag) %}{{ 'Yes' if flag is sameas true else ('No' if flag is sameas false else '') }}{% endmacro %}
     {% set ident = d.vehicle_identity or {} %}{% set status = d.vehicle_status or {} %}{% set fin = d.finance_data or {} %}
     {% set imp = (d.import_export_data or {}).irish_data or {} %}{% set nct = d.nct_details or {} %}{% set tax = d.tax_details or {} %}
-    {% set wo = d.miaftr or {} %}{% set mil = d.mileage or {} %}
+    {% set wo = d.miaftr or {} %}
     <div class="cp-card cp-pad"><div class="cp-head"><h2>Identity and owners</h2></div>
         {{ facts([('First registered', day_text(ident.first_registration_date)), ('Registered in Ireland', day_text(ident.first_registration_ireland_date)),
                   ('Owners', ident.number_owners), ('Last sold', day_text(ident.last_sold_date)), ('Owner type', (status.owner_type or '') | capitalize),
@@ -51,11 +51,11 @@
         </div>
     </div>
     <div class="cp-card cp-pad" style="padding-bottom: 12px"><div class="cp-head"><h2>Mileage readings</h2></div>
-        {% for m in mil.mileage_data_items or [] %}
+        {% for m in recorded_readings(d) %}
         <div class="cp-row">
-            <div class="cp-row-main"><p class="cp-title">{{ '{:,}'.format(m.mileage_observed) if m.mileage_observed is number else '—' }} {{ m.mileage_unit }}</p>
-                <p class="cp-meta">{{ (m.source_of_mileage_observation or '') | capitalize }}</p></div>
-            <span class="cp-meta text-nowrap">{{ day_text(m.date_of_mileage_observation) }}</span>
+            <div class="cp-row-main"><p class="cp-title">{{ m.text }}</p>
+                <p class="cp-meta">{{ m.source | capitalize }}</p></div>
+            <span class="cp-meta text-nowrap">{{ day_text(m.date) }}</span>
         </div>
         {% else %}<p class="cp-meta">No readings on record.</p>
         {% endfor %}

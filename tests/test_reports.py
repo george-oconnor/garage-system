@@ -81,10 +81,33 @@ def car(app):
 def test_only_administrators_see_or_order_reports(client, user, car, api):
     user.is_admin = False
     _db.session.commit()
-    assert 'Reports' not in client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'reports-tab' not in client.get(f'/cars/{car.id}').get_data(as_text=True)
+    page = client.get('/reports').get_data(as_text=True)                # its own page has nothing to sell them
+    assert 'Reports you get for your cars show here.' in page and 'Check any car' not in page and 'Available' not in page
     assert client.get(f'/cars/{car.id}/reports/order/valuation').status_code == 404
     assert client.post(f'/cars/{car.id}/reports/order/valuation').status_code == 404
     assert api['calls'] == [] and CarReport.query.count() == 0
+
+
+def test_the_reports_page(admin, car, api, monkeypatch):
+    """Everything the cars hold in one place, and the way to more. Reading it spends nothing."""
+    from datetime import datetime
+    from garagesystem import checks
+    for kind, status, day in (('history_check', 'ready', 2), ('valuation', 'pending', 3), ('build_sheet', 'expired', 1), ('schedule', 'failed', 4)):
+        _db.session.add(CarReport(car_id=car.id, kind=kind, status=status, date_added=datetime(2026, 11, day, 9), mileage=80000,
+                                  raw_response=json.dumps({'result': {'report_details': {'report_summary': {'is_written_off': False}}}})))
+    _db.session.commit()
+    ids = {r.kind: r.id for r in CarReport.query}
+    monkeypatch.setattr(checks, 'open_to', lambda user: True)
+    page = admin.get('/reports').get_data(as_text=True)
+    kept = page.split('Your reports')[1].split('Available')[0]
+    assert kept.index('Valuation') < kept.index('History Check') < kept.index('Build Sheet') and 'never written off' in kept
+    assert '2 Nov 2026 · at 80,000 km' in kept
+    assert f"/cars/{car.id}/reports/{ids['history_check']}" in kept and f"/cars/{car.id}/reports/{ids['valuation']}" in kept
+    assert f"/cars/{car.id}/reports/{ids['build_sheet']}" not in kept and str(ids['schedule']) + '"' not in kept
+    assert f'/cars/{car.id}#reports' in page.split('Available')[1] and 'action="/check"' in page
+    assert 'aria-current="page"' in page and 'href="/reports"' in admin.get('/cars').get_data(as_text=True)
+    assert api['calls'] == []
 
 
 def test_nothing_is_spent_until_the_button_is_pressed(admin, car, api):
@@ -333,7 +356,7 @@ def test_history_check_timeline(admin, car, api):
         (2023, 'Mileage recorded'), (2018, 'History checked'), (2013, 'Tax class changed'),
         (2012, 'Advertised for sale'), (2007, 'First registered')]
     page = admin.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
-    assert 'Timeline' in page and '€36,900, Carzone' in page and 'to Hackney' in page and '305,000 kms (trade)' in page
+    assert 'Timeline' in page and '€36,900, Carzone' in page and 'to Hackney' in page and '305,000 km (trade)' in page
     assert 'The date each one bought the car is on Cartell' in page
 
 

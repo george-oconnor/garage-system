@@ -17,7 +17,7 @@ import requests
 from flask import current_app
 from sqlalchemy import func
 
-from garagesystem import db
+from garagesystem import db, units
 from garagesystem.cars import cartell
 from garagesystem.models import CarReport, MaintenanceSchedule, ServiceEvent
 
@@ -637,6 +637,15 @@ def checks_value(car):
             'report': check['report']}
 
 
+def kept_by(cars):
+    """Every report these cars hold, however it was come by: paid for by this person or
+    by someone else in the garage, or ordered without a payment. [(car, report, kind)],
+    car by car, newest first. One that failed holds nothing."""
+    return [(car, report, KINDS[report.kind]) for car in sorted(cars, key=lambda c: (c.watching, c.id))
+            for report in sorted(car.reports, key=lambda r: (r.date_added, r.id), reverse=True)
+            if report.kind in KINDS and report.status != 'failed']
+
+
 def offer(car, kind):
     """How a report is put to the owner of this car: {'kind', 'blurb', 'tag'}.
     A history check already values the car, so once they have one a valuation
@@ -792,6 +801,37 @@ def worth(car):
     return None
 
 
+def _same_reading(one, other):
+    """Whether two readings are the one listed again, or given in km and again in miles.
+    The provider rounds as it converts, so those are a little apart."""
+    if one['miles'] == other['miles']:
+        return one['km'] == other['km'] and one['source'] == other['source']
+    return abs(one['km'] - other['km']) <= max(3, one['km'] / 1000)
+
+
+def recorded_readings(details):
+    """Every odometer reading a history check lists, in its order and in the unit of
+    whoever is reading: [{'date', 'km', 'miles', 'text', 'source'}]. A reading given
+    for a day in both units is kept once, as it was recorded in theirs."""
+    rows = []
+    for item in (details.get('mileage') or {}).get('mileage_data_items') or []:
+        if not isinstance(item, dict):
+            continue
+        value, source = item.get('mileage_observed'), str(item.get('source_of_mileage_observation') or '').strip()
+        miles = str(item.get('mileage_unit') or '').lower().startswith('mi')
+        row = {'date': item.get('date_of_mileage_observation'), 'km': None, 'miles': miles, 'text': '—', 'source': source}
+        if isinstance(value, (int, float)):
+            row['km'] = value * MILES_TO_KM if miles else value
+            row['text'] = units.dist(row['km'])
+            twin = next((r for r in rows if r['date'] == row['date'] and r['km'] is not None and _same_reading(r, row)), None)
+            if twin is not None:
+                if twin['miles'] != miles and miles == units.in_miles():
+                    twin.update(row)
+                continue
+        rows.append(row)
+    return rows
+
+
 def readings_of(report, before=None):
     """A history check's odometer readings, oldest first:
     [{'x': ISO date, 'y': km, 'source'}]. One reading a day, a reading in km
@@ -829,17 +869,14 @@ def earlier_readings(car, before):
 def timeline_by_year(report):
     """history_timeline grouped for the page: [(year, [entries])], newest
     first. One advert often yields the same reading several times, in km and
-    in miles, so repeats within a year are dropped, and a reading in miles
-    is dropped when the same day has one in km."""
-    entries = history_timeline(report)
-    km_days = {e['date'] for e in entries if e['what'] == 'Mileage recorded' and ' kms' in e['detail']}
-    years, seen = [], set()
-    for entry in entries:
-        if entry['what'] == 'Mileage recorded':
-            key = (entry['date'].year, entry['detail'])
-            if key in seen or (' miles' in entry['detail'] and entry['date'] in km_days):
+    in miles, so repeats within a year are dropped."""
+    years, seen = [], []
+    for entry in history_timeline(report):
+        reading = entry.get('reading')
+        if reading:
+            if any(when.year == entry['date'].year and _same_reading(had, reading) for when, had in seen):
                 continue
-            seen.add(key)
+            seen.append((entry['date'], reading))
         if not years or years[-1][0] != entry['date'].year:
             years.append((entry['date'].year, []))
         years[-1][1].append(entry)
@@ -958,13 +995,13 @@ def history_timeline(report):
     details = (report.result.get('report_details') or {}).get('report_details') or {}
     events = []
 
-    def add(when, what, detail=''):
+    def add(when, what, detail='', **more):
         try:
             when = date.fromisoformat(str(when)[:10])
         except ValueError:
             return
         if (when, what, detail) not in [(e['date'], e['what'], e['detail']) for e in events]:
-            events.append({'date': when, 'what': what, 'detail': detail, 'kind': timeline_kind(what)})
+            events.append({'date': when, 'what': what, 'detail': detail, 'kind': timeline_kind(what), **more})
 
     def items(value):
         return [i for i in value or [] if isinstance(i, dict)]
@@ -1000,13 +1037,11 @@ def history_timeline(report):
         add(advert.get('first_seen_date'), 'Advertised for sale',
             ', '.join(x for x in (f'€{price:,}' if isinstance(price, (int, float)) else '',
                                   str(advert.get('source') or '')) if x))
-    for reading in items((details.get('mileage') or {}).get('mileage_data_items')):
-        source = str(reading.get('source_of_mileage_observation') or '')
-        value = reading.get('mileage_observed')
-        if source.upper() in ('INITIAL READING', 'THIS CHECK') or not isinstance(value, (int, float)):
+    for reading in recorded_readings(details):
+        if reading['source'].upper() in ('INITIAL READING', 'THIS CHECK') or reading['km'] is None:
             continue
-        add(reading.get('date_of_mileage_observation'), 'Mileage recorded',
-            f"{value:,} {reading.get('mileage_unit') or ''} ({source.lower()})".replace(' ()', ''))
+        add(reading['date'], 'Mileage recorded', f"{reading['text']} ({reading['source'].lower()})".replace(' ()', ''),
+            reading=reading)
     for search in items(details.get('previous_searches_list')):
         add(search.get('date_of_search'), 'History checked',
             'by a ' + str(search.get('customer_type') or 'buyer').lower() + ' customer')

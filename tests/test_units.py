@@ -1,11 +1,12 @@
 """Kilometres or miles, L/100 km or mpg (garagesystem/units.py)."""
+import json
 from datetime import date
 
 import pytest
 
 from garagesystem import db, units
 from garagesystem.cars import plan
-from garagesystem.models import FuelLog, MaintenanceSchedule, MileageLog, ServiceEvent, Task
+from garagesystem.models import CarReport, FuelLog, MaintenanceSchedule, MileageLog, ServiceEvent, Task
 from tests.factories import GARAGE_ID, log_mileage, make_car, make_event
 from tests.test_api import phone  # noqa: F401
 
@@ -213,3 +214,36 @@ def test_a_fixed_distance_follows_whoever_is_reading(app, client, person):
     person.distance_unit = 'km'
     db.session.commit()
     assert 'within 30 days or 1,000 km' in words(client, '/board')
+
+
+def test_a_history_checks_readings(phone, person, client):
+    """Its readings follow the reader too. One listed in both units shows once, as recorded in theirs."""
+    def reading(day, value, unit, source='MOTORING WEBSITE'):
+        return {'date_of_mileage_observation': day, 'mileage_observed': value, 'mileage_unit': unit,
+                'source_of_mileage_observation': source}
+    car = make_car(current_mileage=120000)
+    report = CarReport(car_id=car.id, kind='history_check', status='ready', raw_response=json.dumps({'success': True, 'result': {
+        'report_details': {'report_summary': {}, 'report_details': {'mileage': {'mileage_data_items': [
+            reading('2012-03-03', 83000, 'kms'), reading('2012-03-03', 51575, 'miles'),
+            reading('2012-03-10', 83000, 'kms'),                       # the same advert a week on
+            reading('2015-05-05', 62000, 'miles', 'TRADE'), reading('2018-08-08', 110000, 'kms', 'NCT'),
+            reading('2018-08-08', 110000, 'kms', 'TRADE')]}}}}}))
+    db.session.add(report)
+    db.session.commit()
+
+    def shown():
+        page = words(client, f'/cars/{car.id}/reports/{report.id}')
+        app, key = phone
+        doc = app.get(f'/api/v1/cars/{car.id}/reports/{report.id}', headers=key).json['report']
+        blocks = {b['title']: b['rows'] for b in doc['blocks'] if b['title'] in ('Mileage Readings', 'Timeline')}
+        card = [r['title'] for r in blocks['Mileage Readings']]
+        line = [r['detail'] for r in blocks['Timeline'] if r['title'] == 'Mileage recorded']
+        assert all(f'<p class="cp-title">{text}</p>' in page for text in card) and all(text in page for text in line)
+        return card, line
+    assert shown() == (['83,000 km', '83,000 km', '99,779 km', '110,000 km', '110,000 km'],
+                       ['110,000 km (nct)', '110,000 km (trade)', '99,779 km (trade)', '83,000 km (motoring website)'])
+    person.distance_unit = 'mi'
+    db.session.commit()
+    card, line = shown()
+    assert card == ['51,575 mi', '51,574 mi', '62,000 mi', '68,351 mi', '68,351 mi']
+    assert line[:3] == ['68,351 mi (nct)', '68,351 mi (trade)', '62,000 mi (trade)'] and len(line) == 4
