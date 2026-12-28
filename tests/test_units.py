@@ -201,3 +201,15 @@ def test_the_app_is_still_sent_km(phone, miles):
     r = client.put(f"/api/v1/events/{event['id']}", headers=key,
                    json={'title': 'Big service', 'type': 'Service', 'date': '2025-01-05', 'mileage': 49088, 'unit': 'miles'})
     assert r.status_code == 200 and r.json['event']['mileage'] == 79000
+
+
+def test_a_fixed_distance_follows_whoever_is_reading(app, client, person):
+    """A filter on a number written in a template is worked out once and kept, unless it is told not to be."""
+    app.jinja_env.cache.clear()
+    assert 'within 30 days or 1,000 km' in words(client, '/board')
+    person.distance_unit = 'mi'
+    db.session.commit()
+    assert 'within 30 days or 621 mi' in words(client, '/board')
+    person.distance_unit = 'km'
+    db.session.commit()
+    assert 'within 30 days or 1,000 km' in words(client, '/board')

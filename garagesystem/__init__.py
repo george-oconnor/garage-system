@@ -9,6 +9,7 @@ from flask_login import LoginManager
 from flask_session import Session
 from flask_wtf.csrf import CSRFProtect
 from flask_limiter import Limiter
+from jinja2 import pass_context
 from sqlalchemy import MetaData
 from werkzeug.middleware.proxy_fix import ProxyFix
 import sentry_sdk
@@ -177,7 +178,12 @@ def create_app():
         return text if d.year == year else f"{text} {d.year}"
 
     from garagesystem import units
-    app.add_template_filter(units.dist, 'dist')     # km in the person's own unit: 80,000 km or 49,710 mi
+    # km in the person's own unit: 80,000 km or 49,710 mi. Taking the context stops Jinja working out
+    # a fixed number (1000 | dist) once, for whoever asked first, and showing that to everyone.
+    @app.template_filter('dist')
+    @pass_context
+    def dist_filter(context, km):
+        return units.dist(km)
 
     @app.context_processor
     def inject_units():
