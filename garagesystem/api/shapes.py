@@ -30,7 +30,13 @@ def _link(endpoint, **values):
 
 def user(u):
     return {'id': u.id, 'first_name': u.first_name, 'last_name': u.last_name, 'email': u.email,
-            'units': units.told(u)}
+            'units': units.told(u), 'reminder_emails': bool(u.reminder_emails)}
+
+
+def person(member, looking):
+    """Someone in a garage. Their address is left out, as it is on the Account page."""
+    return {'id': member.user_id, 'name': member.user.full_name or member.user.display_name, 'role': member.role,
+            'you': member.user_id == looking.id}
 
 
 def garage(g, u):

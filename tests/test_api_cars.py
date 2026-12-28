@@ -34,7 +34,7 @@ def test_a_new_car_starts_from_what_the_register_says(phone, provider):
     assert r.status_code == 200 and r.json['found'] is False and r.json['said'] and r.json['car']['make'] is None
     assert r.json['car']['registration'] == '00-D-1' and r.json['car']['year'] == 2000
     assert client.post('/api/v1/cars/lookup', headers=key, json={}).status_code == 400
-    assert client.get('/api/v1/garage', headers=key).json['can'] == ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'reports',
+    assert client.get('/api/v1/garage', headers=key).json['can'] == ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'people', 'reports',
                                                                           'watching']
     assert client.post('/api/v1/cars/lookup', json={'registration': '201D12345'}).status_code == 401
 
