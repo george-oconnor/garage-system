@@ -5,7 +5,7 @@ from datetime import date as _date
 from flask import url_for
 
 from garagesystem import tiers
-from garagesystem.board.utils import car_due_specs
+from garagesystem.board.utils import SOURCE_EVENT_TYPES, car_due_specs, task_urgency
 from garagesystem.cars import certs, welcome
 from garagesystem.cars.utils import compute_fuel_stats
 from garagesystem.models import Task
@@ -197,6 +197,27 @@ def shelf_use(line):
     e = line.event
     return {'event_id': e.id, 'car_id': e.car_id, 'title': e.title, 'date': day(e.date),
             'car': f'{e.car.make} {e.car.model}'.strip() or e.car.registration, 'quantity': line.quantity}
+
+
+def job_part(p):
+    """A part a whiteboard job needs. `shelf` is the item it comes off, if any."""
+    stock = p.stock_item
+    return {'id': p.id, 'description': p.description, 'part_number': p.part_number, 'quantity': p.quantity,
+            'unit_cost': p.unit_cost, 'shipping': p.shipping_cost, 'total': p.estimated_total, 'status': p.status,
+            'shelf': {'id': stock.id, 'name': stock.name, 'quantity': stock.quantity, 'unit': stock.unit} if stock else None}
+
+
+def job(t, today=None):
+    """A job on the whiteboard. `reminder` says which kind of reminder raised
+    it, `log_as` the type of event it would be logged as."""
+    return {
+        'id': t.id, 'car_id': t.car_id, 'title': t.title, 'notes': t.notes, 'status': t.status,
+        'priority': t.priority, 'due_date': day(t.due_date), 'due_mileage': t.due_mileage,
+        'urgency': task_urgency(t, today) if t.is_open else None, 'reminder': t.source if t.is_auto else None,
+        'done': day(t.completed_at.date()) if t.status == 'done' and t.completed_at else None,
+        'event_id': t.event_id, 'schedule_id': t.schedule_id,
+        'log_as': SOURCE_EVENT_TYPES.get(t.source, 'Maintenance'), 'parts': [job_part(p) for p in t.parts],
+    }
 
 
 def schedule_line(item):

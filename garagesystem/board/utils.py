@@ -13,13 +13,16 @@ doesn't make it come straight back. When the cycle moves on (the work was
 logged as an event, the tax was renewed, the stock was topped up), any card
 still open for the old cycle is resolved automatically.
 """
-from datetime import date as _date, datetime
+from datetime import date as _date, datetime, timedelta
 
 from garagesystem import db
-from garagesystem.models import Car, StockItem, Task
+from garagesystem.models import Car, PART_STATUSES, StockItem, Task
 from garagesystem.cars.utils import (
     compute_car_insights, schedule_item_status, DUE_SOON_DAYS, DUE_SOON_KM,
 )
+
+# Finished jobs stay on the board this long, then they're "wiped off".
+DONE_VISIBLE_DAYS = 14
 
 AUTO_COLOURS = {
     'service': 'blue', 'schedule': 'blue',
@@ -244,6 +247,65 @@ def sort_open_tasks(tasks, urgency):
     status_rank = {'doing': 0, 'parts': 1, 'todo': 2}
     return sorted(tasks, key=lambda t: (rank.get(urgency.get(t.id), 2), status_rank.get(t.status, 3),
                                         t.due_date or _date.max, t.date_added))
+
+
+def jobs_on_board(today=None):
+    """What the current garage's whiteboard shows, once its automatic cards are
+    up to date: (open jobs in order, their urgency by id, jobs done lately)."""
+    from garagesystem.tenancy import tasks_query
+    sync_auto_tasks()
+    today = today or _date.today()
+    open_tasks = tasks_query().filter(Task.status.in_(('todo', 'parts', 'doing'))).all()
+    urgency = {t.id: task_urgency(t, today) for t in open_tasks}
+    cutoff = datetime.utcnow() - timedelta(days=DONE_VISIBLE_DAYS)
+    done = (tasks_query().filter(Task.status == 'done', Task.completed_at >= cutoff)
+            .order_by(Task.completed_at.desc()).all())
+    return sort_open_tasks(open_tasks, urgency), urgency, done
+
+
+def set_status(task, status):
+    if status == task.status:
+        return
+    task.status = status
+    task.position = _next_position(status)
+    task.completed_at = datetime.utcnow() if status == 'done' else None
+
+
+def change_part_status(part, status):
+    """Set a part's status and move its card to match: ordering a part for a
+    card in To do parks it in Waiting on parts, and once every part has
+    arrived a parked card goes back to To do. Returns what to tell the person
+    when the card moved."""
+    if status not in PART_STATUSES or status == part.status:
+        return None
+    part.status = status
+    task = part.task
+    if status == 'arrived' and task.status == 'parts' and all(p.status == 'arrived' for p in task.parts):
+        set_status(task, 'todo')
+        return 'All parts are in, so the card has moved back to To do.'
+    if status == 'ordered' and task.status == 'todo':
+        set_status(task, 'parts')
+        return 'Card moved to Waiting on parts.'
+    return None
+
+
+def rub_off(task):
+    """Take a job off the board. A reminder's row is kept, so the same one
+    isn't raised again this cycle."""
+    if task.is_auto:
+        task.status = 'dismissed'
+        task.completed_at = datetime.utcnow()
+    else:
+        db.session.delete(task)
+
+
+def wipe_done_jobs():
+    """The eraser: every finished job comes off now. Returns how many."""
+    from garagesystem.tenancy import tasks_query
+    done = tasks_query().filter_by(status='done').all()
+    for task in done:
+        task.status = 'archived'
+    return len(done)
 
 
 # Event type to pre-select when a card is logged as a service event.
