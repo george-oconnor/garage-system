@@ -341,7 +341,6 @@ i.pl-x-none { background: #dfe5ec; }
 
 /* ---------- A valuation offered as a second opinion ---------- */
 .rp-offer .rp-tag { margin: 0 0 -4px; color: #0f5f93; }
-.rp-beside td:not(:first-child), .rp-beside th:not(:first-child) { text-align: right; white-space: nowrap; }
 
 /* ---------- A tile's link, top right ---------- */
 .cp-tile a.cp-corner { font-size: .8125rem; font-weight: 600; color: #0f5f93; white-space: nowrap; text-decoration: none; }
@@ -366,6 +365,7 @@ i.pl-x-none { background: #dfe5ec; }
 .vl-top .cp-label { margin-bottom: 4px; }
 .vl-top .cp-figure + .cp-label { margin-top: 16px; }
 .vl-second { font-size: 1.75rem; }
+@container (max-width: 479px) { .vl-range .cp-figure { font-size: 1.625rem; } }
 .vl-scale { height: 12px; border-radius: 6px; margin: 30px 8px 22px; }
 .vl-scale span { top: -3px; height: 18px; }
 .vl-scale span.cp-scale-on { top: -7px; height: 26px; }
@@ -380,6 +380,25 @@ i.pl-x-none { background: #dfe5ec; }
 @container (min-width: 1150px) {
     .vl-key { grid-template-columns: repeat(6, auto); grid-template-rows: auto; grid-auto-flow: row; justify-content: space-between; column-gap: 24px; max-width: none; }
 }
+
+/* Two valuers on one line each: the price over its dot, the average a dashed line through both. --at is 0 to 100. */
+.vc { position: relative; display: grid; gap: 4px; --name: 72px; }
+.vc-row { display: grid; grid-template-columns: var(--name) minmax(0, 1fr); align-items: end; height: 56px; }
+.vc-name { font-weight: 600; line-height: 24px; }
+.vc-line { position: relative; height: 100%; }
+.vc-line::before { content: ""; position: absolute; left: 0; right: 0; bottom: 11px; height: 2px; background: #d9e0e8; }
+.vc-line i { position: absolute; bottom: 4px; left: calc(var(--at) * 1%); width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--cp-sky); }
+.vc-line strong { position: absolute; bottom: 24px; left: calc(var(--at) * 1%); transform: translateX(-50%); line-height: 24px; white-space: nowrap;
+    background: #fff; padding: 0 4px; z-index: 1; }
+.vc-average { position: relative; height: 28px; margin-left: var(--name); }
+.vc-average span { position: absolute; left: calc(var(--at) * 1%); transform: translateX(calc(var(--at) * -1%)); white-space: nowrap; line-height: 24px; }
+.vc-average::after { content: ""; position: absolute; top: 28px; height: 118px; left: calc(var(--at) * 1%); border-left: 2px dashed #8496a9; margin-left: -1px; }
+.vl-prices { width: 100%; }
+.vl-prices th { font-weight: 400; }
+.vl-prices thead th { font-size: .875rem; color: var(--cp-mute); padding-bottom: 6px; }
+.vl-prices tbody th, .vl-prices td { padding: 8px 0; border-top: 1px solid #edf1f5; }
+.vl-prices td, .vl-prices thead th { text-align: right; white-space: nowrap; }
+.vl-prices .vl-typical th, .vl-prices .vl-typical td { font-weight: 700; }
 
 /* Small text beside, not beneath: a figure's aside, a stat's label above it, a link where a figure would be */
 .cp-big small { white-space: nowrap; }

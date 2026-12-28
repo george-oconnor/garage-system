@@ -564,11 +564,12 @@ def view_report(car_id, report_id):
     if is_check:
         cartell.ensure_page(report)
     worth = reports.worth(car) if is_check else None
+    valuers = reports.valuers(car, report) if report.kind in ('valuation', 'forecast') and report.status == 'ready' else []
     return render_template(
         'cars/report.html', title=f'{kind.name}: {car}', car=car, report=report, kind=kind,
         result=report.result,
         value=reports.valuation_figures(report) if report.kind in ('valuation', 'forecast') else None,
-        first_opinion=reports.checks_value(car) if report.kind in ('valuation', 'forecast') else None,
+        valuers=valuers, headline=reports.together(valuers), compared=reports.compared(valuers), euros=reports.euros,
         schedule=reports.schedule_rows(report) if report.kind == 'schedule' else None,
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,

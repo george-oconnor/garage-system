@@ -373,10 +373,12 @@ Everything in it is text ready to show.
 
 ```json
 {"id": 12, "car_id": 7, "key": "valuation", "name": "Valuation", "date": "2026-12-01", "mileage": 80000,
- "status": "ready", "notice": null, "lead": "Valued as Skoda Octavia. A guide from Brego market data, not an offer.",
- "blocks": [{"kind": "figures", "title": "Today", "note": "at 80,000 km",
-             "rows": [{"title": "To buy from a dealer", "value": "€22,767"}],
-             "scale": [{"title": "Trade-in, low", "value": "€16,351", "colour": "#6f8fb5", "at": 0, "on": false}]}],
+ "status": "ready", "notice": null, "lead": "Valued as Skoda Octavia. A guide, not an offer.",
+ "blocks": [{"kind": "tiles", "title": "Average of Brego and Cartell",
+             "rows": [{"title": "To buy from a dealer", "value": "€21,900"}]},
+            {"kind": "compare", "sets": [{"title": "To buy from a dealer",
+             "average": {"title": "Average", "value": "€21,900", "at": 76.8},
+             "points": [{"title": "Brego", "value": "€22,767", "at": 86}, {"title": "Cartell", "value": "€21,000", "at": 67.2}]}]}],
  "action": null, "link": null, "footnote": null}
 ```
 
@@ -396,7 +398,8 @@ Everything in it is text ready to show.
 | `facts` | label and value pairs: rows of `title`, `value`, `tone`, `note` |
 | `rows` | a list: rows of `title`, `detail`, `value`, `when`, `pill`, `tone`, `colour`, `group`, `note`, `link`, and `lists` (`[{"title", "items": [...]}]`, folded away) |
 | `notes` | things to read: rows of `title`, `detail` |
-| `figures` | a valuation: rows of `title`, `value`, and `scale`, six figures along a bar (`at` is 0 to 100; `on` marks the two typical ones) |
+| `compare` | two valuers side by side: `sets`, one for each price, of `{"title", "average", "points": [{"title", "value", "at"}]}`. `at` is 0 to 100 along a line both sets share; `average` is shaped like a point, or null when the two can't be averaged |
+| `figures` | no longer sent: how a valuation came before `compare` |
 | `chart` | mileage over the car's life: `line` of `{"date", "km", "source"}` and `marks` of `{"title", "colour", "points": [{"date", "km", "what", "detail"}]}` |
 | `table` | the provider's own tables: `tables` of `{"title", "columns", "groups": [{"title", "rows", "flags"}]}` |
 | `text` | a sentence, in `note` |

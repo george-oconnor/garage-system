@@ -748,57 +748,150 @@ def _about(euros):
     return int(round(euros / 50) * 50)
 
 
-def worth(car):
-    """What the car is worth: {'retail', 'trade', 'report', 'source', 'what'
-    (a sentence on where it came from), 'credit' (which report, and when),
-    'points' (see _value_scale)} or None. From a valuation, or the price guide
-    in a history check; with both to hand, their average when they broadly
-    agree and were bought close together, otherwise the newer of the two."""
-    report, figures = latest_value(car)
+def valuers(car, report=None):
+    """Who has put a figure on the car: [{'name', 'report', 'mileage', 'retail',
+    'trade' (their typical figures), 'rows': [(label, retail, trade, typical)],
+    'future' (the same from a forecast, or None)}]. Brego from `report`, the
+    newest valuation when none is given, then Cartell from the newest history
+    check. Empty when neither has one."""
+    found = []
+    if report is None:
+        report, now = latest_value(car)
+        later = valuation_figures(report)['future'] if report else None
+    else:
+        now, later = valuation_figures(report).values()
+
+    def brego(figures):
+        return {'mileage': figures.get('mileage'), 'retail': figures.get('retail_average'), 'trade': figures.get('trade_average'),
+                'rows': _priced([('Low', figures.get('retail_low'), figures.get('trade_low'), False),
+                                 ('Typical', figures.get('retail_average'), figures.get('trade_average'), True),
+                                 ('High', figures.get('retail_high'), figures.get('trade_high'), False)])}
+
+    if now:
+        found.append({'name': 'Brego', 'report': report, 'future': brego(later) if later else None, **brego(now)})
     first = checks_value(car)
-    both = bool(figures and first)
-    apart = both and abs((report.date_added - first['report'].date_added).days) > SAME_TIME_DAYS
-    agree = both and not apart and _close(figures.get('retail_average'), first['retail'])
-    if agree:
-        # Two valuers, about the same answer at about the same time: the middle of the two.
-        mine, theirs = figures.get('trade_average'), first['trade']
-        retail = _about((figures['retail_average'] + first['retail']) / 2)
-        trade = _about((mine + theirs) / 2) if isinstance(mine, (int, float)) and isinstance(theirs, (int, float)) else None
-        points = _value_scale([
-            ('Trade-in, history check', theirs), ('Trade-in, valuation', mine), ('Trade-in, average', trade),
-            ('From a dealer, history check', first['retail']), ('From a dealer, valuation', figures['retail_average']),
-            ('From a dealer, average', retail),
-        ], 'From a dealer, average')
-        return {'retail': retail, 'trade': trade, 'report': report, 'source': 'average', 'points': points,
-                'credit': f"From the history check of {day_text(first['report'].date_added)} and the valuation "
-                          f'of {day_text(report.date_added)}',
-                'what': 'The average of two valuations that broadly agree: the one in your history check and a '
-                        'second from Brego market data. The figure shown is the price to buy one from a dealer.'}
-    if figures and not (apart and first['report'].date_added > report.date_added):     # else the check is the newer word
-        points = _value_scale(_range_rows(figures), 'From a dealer, typical')
-        return {'retail': figures.get('retail_average'), 'trade': figures.get('trade_average'),
-                'report': report, 'source': 'valuation', 'points': points,
-                'credit': f'From the valuation · {day_text(report.date_added)}',
+    if first:
+        guide = check_summary(car)['guide']
+        found.append({'name': 'Cartell', 'report': first['report'], 'mileage': first['report'].mileage, 'future': None,
+                      'retail': first['retail'], 'trade': first['trade'],
+                      'rows': _priced([(label, guide.get(f'retail_valuation_{key}'), guide.get(f'trade_valuation_{key}'), key == 'good')
+                                       for label, key in (('Fair condition', 'fair'), ('Good condition', 'good'),
+                                                          ('Excellent condition', 'excellent'))])})
+    return found
+
+
+def _priced(rows):
+    """The rows with a price in them, anything that isn't one made None."""
+    rows = [(label, *(v if isinstance(v, (int, float)) else None for v in (retail, trade)), typical)
+            for label, retail, trade, typical in rows]
+    return [r for r in rows if r[1] is not None or r[2] is not None]
+
+
+def together(found):
+    """One answer from valuers(): {'kind', 'retail', 'trade'}, each figure
+    (lowest, highest), the same twice when there is one. `kind` is 'average'
+    when two broadly agree and were bought close together, 'range' when they
+    don't or weren't, 'one' when there is only one, or None with none at all."""
+    if not found:
+        return None
+    if len(found) == 1:
+        return {'kind': 'one', **{k: _ends([found[0][k]]) for k in ('retail', 'trade')}}
+    one, other = found
+    apart = abs((one['report'].date_added - other['report'].date_added).days) > SAME_TIME_DAYS
+    if apart or not _close(one['retail'], other['retail']):
+        return {'kind': 'range', 'apart': apart, **{k: _ends([one[k], other[k]]) for k in ('retail', 'trade')}}
+    middle = {}
+    for key in ('retail', 'trade'):
+        both = all(isinstance(v[key], (int, float)) for v in found)
+        middle[key] = _ends([_about((one[key] + other[key]) / 2)]) if both else None
+    return {'kind': 'average', **middle}
+
+
+def _ends(values):
+    values = [v for v in values if isinstance(v, (int, float))]
+    return (min(values), max(values)) if values else None
+
+
+def euros(ends):
+    """'€16,650', or '€14,900 to €18,400' for two ends that differ."""
+    if not ends:
+        return None
+    low, high = (f'€{int(v):,}' for v in ends)
+    return low if low == high else f'{low} to {high}'
+
+
+def compared(found):
+    """Two valuers' typical figures set along one line, for each of the two
+    prices: [{'title', 'average': {'value', 'at'} or None, 'points': [{'name',
+    'value', 'at'}]}], `at` being 0 to 100. Both prices share the one scale.
+    Empty with fewer than two valuers."""
+    if len(found) < 2:
+        return []
+    middle = together(found)
+    figures = [v[key] for v in found for key in ('retail', 'trade') if isinstance(v[key], (int, float))]
+    low, span = min(figures), max(figures) - min(figures)
+
+    def at(value):
+        return round(14 + 72 * (value - low) / span, 1) if span else 50     # room at both ends for the price itself
+
+    out = []
+    for key, title in (('retail', 'To buy from a dealer'), ('trade', 'As a trade-in')):
+        points = [{'name': v['name'], 'value': v[key], 'at': at(v[key])} for v in found if isinstance(v[key], (int, float))]
+        average = middle[key][0] if middle['kind'] == 'average' and middle[key] else None
+        if points:
+            out.append({'title': title, 'points': points,
+                        'average': {'value': average, 'at': at(average)} if average is not None else None})
+    return out
+
+
+def worth(car):
+    """What the car is worth, for its own page: {'retail', 'trade' (numbers),
+    'says' (the dealer's price in words, a range when two valuers can't be
+    averaged), 'report', 'source', 'what' (a sentence on where it came from),
+    'credit' (which report, and when), 'points' (see _value_scale)} or None.
+    The same answer as a valuation's own page gives: see together."""
+    found = valuers(car)
+    said = together(found)
+    if said is None:
+        return None
+    says = euros(said['retail'])
+    if said['kind'] != 'one':
+        one, other = found
+        rows = [(f"{title}, {v['name']}", v[key]) for key, title in (('trade', 'Trade-in'), ('retail', 'From a dealer')) for v in found]
+        base = {'says': says, 'credit': f"From the history check of {day_text(other['report'].date_added)} and the valuation "
+                                        f"of {day_text(one['report'].date_added)}"}
+        if said['kind'] == 'average':
+            retail, trade = said['retail'][0], said['trade'][0] if said['trade'] else None
+            return {**base, 'retail': retail, 'trade': trade, 'report': one['report'], 'source': 'average',
+                    'points': _value_scale(rows + [('Trade-in, average', trade), ('From a dealer, average', retail)],
+                                           'From a dealer, average'),
+                    'what': 'The average of Brego and Cartell, who broadly agree. The figure shown is the price to buy one '
+                            'from a dealer.'}
+        newer = max(found, key=lambda v: v['report'].date_added)
+        return {**base, 'retail': newer['retail'], 'trade': newer['trade'], 'report': newer['report'], 'source': 'range',
+                'points': _value_scale(rows, [label for label, _ in rows if label.startswith('From a dealer')]),
+                'what': ('Brego and Cartell valued it more than three months apart, so both are shown. '
+                         if said['apart'] else 'Brego and Cartell are too far apart to average, so both are shown. ')
+                        + 'The figures are the price to buy one from a dealer.'}
+    only = found[0]
+    base = {'says': says, 'retail': only['retail'], 'trade': only['trade'], 'report': only['report']}
+    when = day_text(only['report'].date_added)
+    if only['name'] == 'Brego':
+        return {**base, 'source': 'valuation', 'credit': f'From the valuation · {when}',
+                'points': _value_scale(_range_rows(latest_value(car)[1]), 'From a dealer, typical'),
                 'what': 'Brego market data for this car at its mileage. The figure shown is the typical price '
-                        'to buy one from a dealer.'
-                        + (f" Your history check put it at €{first['retail']:,.0f}, too far from this to average."
-                           if both and not apart else '')}
-    check = check_summary(car)
-    if check and check['retail']:
-        guide = check['guide']
-        points = _value_scale([
-            ('Trade-in, fair condition', guide.get('trade_valuation_fair')), ('Trade-in, good', guide.get('trade_valuation_good')),
-            ('Trade-in, excellent', guide.get('trade_valuation_excellent')),
-            ('From a dealer, fair condition', guide.get('retail_valuation_fair')),
-            ('From a dealer, good', guide.get('retail_valuation_good')),
-            ('From a dealer, excellent', guide.get('retail_valuation_excellent')),
-        ], 'From a dealer, good')
-        return {'retail': check['retail'], 'trade': check['trade'], 'report': check['report'],
-                'source': 'history check', 'points': points,
-                'credit': f"From the history check · {day_text(check['report'].date_added)}",
-                'what': "Cartell's price guide, in the history check. The figure shown is the price to buy one "
-                        'from a dealer in good condition.'}
-    return None
+                        'to buy one from a dealer.'}
+    guide = check_summary(car)['guide']
+    return {**base, 'source': 'history check', 'credit': f'From the history check · {when}',
+            'points': _value_scale([
+                ('Trade-in, fair condition', guide.get('trade_valuation_fair')), ('Trade-in, good', guide.get('trade_valuation_good')),
+                ('Trade-in, excellent', guide.get('trade_valuation_excellent')),
+                ('From a dealer, fair condition', guide.get('retail_valuation_fair')),
+                ('From a dealer, good', guide.get('retail_valuation_good')),
+                ('From a dealer, excellent', guide.get('retail_valuation_excellent')),
+            ], 'From a dealer, good'),
+            'what': "Cartell's price guide, in the history check. The figure shown is the price to buy one "
+                    'from a dealer in good condition.'}
 
 
 def _same_reading(one, other):

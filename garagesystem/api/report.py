@@ -10,8 +10,9 @@ one kind of report. Each block is {'kind', 'title', 'note', 'rows', ...}:
   rows     a list: rows of {title, detail, value, when, pill, tone, colour,
            group, note, link, lists: [{title, items}]}
   notes    things to read: rows of {title, detail}
-  figures  a valuation: rows of {title, value}, and `scale`, the six figures
-           along a bar as {title, value, colour, at (0 to 100), on}
+  compare  two valuers side by side: `sets`, one for each price, of {title,
+           average: {title, value, at} or null, points: [{title, value, at}]},
+           `at` being 0 to 100 along a line both sets share
   chart    mileage over the car's life: `line` of {date, km, source} and
            `marks` of {title, colour, points: [{date, km, what, detail}]}
   table    a chapter of the provider's own tables: `tables` of {title,
@@ -101,37 +102,42 @@ def _register(doc, car, report):
 
 def _valuation(doc, car, report):
     value = reports.valuation_figures(report)
-    now, future = value['now'], value['future']
-    if not now:
+    if not value['now']:
         doc['notice'] = {'text': 'The provider had no valuation for this car.'}
         return
     described = report.result.get('vehicle_desc')
-    doc['lead'] = (f'Valued as {described}. ' if described else '') + 'A guide from Brego market data, not an offer.'
-    for heading, figures in (('Today', now), ('In a Year', future)):
-        if not figures:
-            continue
-        doc['blocks'].append(_block(
-            'figures', heading,
-            [{'title': 'To buy from a dealer', 'value': _euro(figures.get('retail_average')) or '—'},
-             {'title': 'As a trade-in', 'value': _euro(figures.get('trade_average')) or '—'}],
-            f"at {dist(figures['mileage'])}" if isinstance(figures.get('mileage'), int) else None,
-            scale=[{'title': p['label'], 'value': _euro(p['value']), 'colour': p['colour'], 'at': p['pct'],
-                    'on': bool(p['shown'])} for p in figures.get('points') or []]))
-    mine, later = now.get('retail_average'), (future or {}).get('retail_average')
-    if isinstance(mine, (int, float)) and isinstance(later, (int, float)):
-        doc['blocks'].append(_block('text', note=f'Expected to lose about {_euro(mine - later)} over the year.'))
-    first = reports.checks_value(car)
-    if first:
-        rows = []
-        for label, ours, theirs in (('To buy from a dealer', now.get('retail_average'), first['retail']),
-                                    ('As a trade-in', now.get('trade_average'), first['trade'])):
-            if isinstance(ours, (int, float)) and isinstance(theirs, (int, float)):
-                rows.append({'title': label, 'detail': f'This valuation {_euro(ours)} · History check {_euro(theirs)}',
-                             'value': 'The same' if ours == theirs
-                             else f"{_euro(abs(ours - theirs))} {'higher' if ours > theirs else 'lower'}"})
-        if rows:
-            doc['blocks'].append(_block('rows', 'Beside Your History Check', rows,
-                                        f"History check of {day_text(first['report'].date_added)}"))
+    doc['lead'] = (f'Valued as {described}. ' if described else '') + 'A guide, not an offer.'
+    found = reports.valuers(car, report)
+    said = reports.together(found)
+    title = {'average': 'Average of Brego and Cartell', 'range': 'Brego and Cartell'}.get(said['kind'], 'Today')
+    doc['blocks'].append(_block('tiles', title, [r for r in (
+        {'title': 'To buy from a dealer', 'value': reports.euros(said['retail'])},
+        {'title': 'As a trade-in', 'value': reports.euros(said['trade'])}) if r['value']]))
+    sets = [{'title': s['title'],
+             'average': {'title': 'Average', 'value': _euro(s['average']['value']), 'at': s['average']['at']} if s['average'] else None,
+             'points': [{'title': p['name'], 'value': _euro(p['value']), 'at': p['at']} for p in s['points']]}
+            for s in reports.compared(found)]
+    if sets:
+        doc['blocks'].append(_block('compare', sets=sets))
+    for v in found:
+        doc['blocks'].append(_block('rows', v['name'], _prices(v['rows']), _when(v['report'].date_added, v['mileage'])))
+        if v['future']:
+            doc['blocks'].append(_block('rows', 'In a Year', _prices(v['future']['rows']), _when(None, v['future']['mileage'])))
+            mine, later = v['retail'], v['future']['retail']
+            if isinstance(mine, (int, float)) and isinstance(later, (int, float)) and mine > later:
+                doc['blocks'].append(_block('text', note=f'Expected to lose about {_euro(mine - later)} over the year.'))
+
+
+def _prices(rows):
+    """A valuer's figures as a list: what a dealer asks, then what one gives."""
+    return [{'title': label, 'value': _euro(value), 'group': group}
+            for group, at in (('From a dealer', 1), ('Trade-in', 2))
+            for label, value in ((r[0], r[at]) for r in rows) if value is not None]
+
+
+def _when(day, mileage):
+    return ' · '.join(x for x in (day_text(day) if day else None,
+                                  dist(mileage) if isinstance(mileage, int) else None) if x) or None
 
 
 def _schedule(doc, car, report):

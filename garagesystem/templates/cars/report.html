@@ -38,45 +38,55 @@
 
 {% elif value %}
 {% if not value.now %}<div class="cp-note">The provider had no valuation for this car.</div>{% else %}
-{# What was valued and what the figures are, said once at the top in plain text, not in a footnote. #}
-<p class="cp-lead">{% if result.vehicle_desc %}Valued as {{ result.vehicle_desc }}. {% endif %}A guide from Brego market data, not an offer.</p>
+<p class="cp-lead">{% if result.vehicle_desc %}Valued as {{ result.vehicle_desc }}. {% endif %}A guide, not an offer.</p>
+<div class="cp-card cp-pad vl-card">
+    <div class="cp-head"><h2>{{ {'average': 'Average of Brego and Cartell', 'range': 'Brego and Cartell'}.get(headline.kind, 'Today') }}</h2></div>
+    <div class="vl-top{{ ' vl-range' if headline.kind == 'range' }}">
+        <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euros(headline.retail) }}</p>
+        {% if headline.trade %}<p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euros(headline.trade) }}</p>{% endif %}
+    </div>
+</div>
+{% if compared %}
+{# Each provider's typical price on one line, the price itself over its dot. Both cards share a scale. #}
 <div class="cp-grid">
-    {% for heading, figures in [('Today', value.now), ('In a year', value.future)] if figures %}
-    <div class="cp-card cp-pad vl-card">
-        <div class="cp-head"><h2>{{ heading }}</h2>{% if figures.mileage %}<span class="cp-src">at {{ figures.mileage | dist }}</span>{% endif %}</div>
-        <div class="vl-top">
-            <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euro(figures.retail_average) }}</p>
-            <p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euro(figures.trade_average) }}</p>
-        </div>
-        {% if figures.points %}
-        <div class="cp-scale vl-scale" aria-hidden="true">{% for p in figures.points %}<span{% if p.shown %} class="cp-scale-on"{% endif %} style="left: {{ p.pct }}%"></span>{% endfor %}</div>
-        <ul class="cp-scale-key vl-key">
-            {% for p in figures.points %}
-            <li{% if p.shown %} class="cp-scale-on"{% endif %}><i style="background: {{ p.colour }}"></i><span>{{ p.label }}</span><strong>{{ euro(p.value) }}</strong></li>
+    {% for set in compared %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>{{ set.title }}</h2></div>
+        <div class="vc">
+            {% if set.average %}<div class="vc-average" style="--at: {{ set.average.at }}"><span>Average {{ euro(set.average.value) }}</span></div>{% endif %}
+            {% for p in set.points %}
+            <div class="vc-row"><span class="vc-name">{{ p.name }}</span>
+                <span class="vc-line" style="--at: {{ p.at }}"><strong>{{ euro(p.value) }}</strong><i></i></span></div>
             {% endfor %}
-        </ul>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+{% macro prices(rows) %}
+<table class="vl-prices">
+    <thead><tr><th></th><th>From a dealer</th><th>Trade-in</th></tr></thead>
+    <tbody>{% for label, retail, trade, typical in rows %}
+        <tr{% if typical %} class="vl-typical"{% endif %}><th>{{ label }}</th><td>{{ euro(retail) }}</td><td>{{ euro(trade) }}</td></tr>{% endfor %}
+    </tbody>
+</table>
+{% endmacro %}
+<div class="cp-grid">
+    {% for v in valuers %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>{{ v.name }}</h2>
+            <span class="cp-meta">{% if v.report.id != report.id %}<a href="{{ url_for('cars.view_report', car_id=car.id, report_id=v.report.id) }}">History check of {{ day_text(v.report.date_added) }}</a>{% else %}{{ day_text(v.report.date_added) }}{% endif %}{% if v.mileage %} · {{ v.mileage | dist }}{% endif %}</span></div>
+        {{ prices(v.rows) }}
+        {% if v.future %}
+        <div class="cp-head mt-4"><h2>In a year</h2>{% if v.future.mileage %}<span class="cp-meta">{{ v.future.mileage | dist }}</span>{% endif %}</div>
+        {{ prices(v.future.rows) }}
+        {% if v.retail is number and v.future.retail is number and v.retail > v.future.retail %}
+        <p class="mb-0 mt-3">Expected to lose about <strong>{{ euro(v.retail - v.future.retail) }}</strong> over the year.</p>
+        {% endif %}
         {% endif %}
     </div>
     {% endfor %}
 </div>
-{% if value.future and value.now.retail_average is number and value.future.retail_average is number %}
-<p class="mb-0">Expected to lose about <strong>{{ euro(value.now.retail_average - value.future.retail_average) }}</strong> over the year.</p>
-{% endif %}
-{% if first_opinion %}
-<div class="cp-card cp-pad">
-    <div class="cp-head"><h2>Beside Your History Check</h2>
-        <a class="cp-src" href="{{ url_for('cars.view_report', car_id=car.id, report_id=first_opinion.report.id) }}">History check of {{ day_text(first_opinion.report.date_added) }}</a></div>
-    <table class="table table-sm align-middle mb-0 adm-table rp-beside">
-        <thead><tr><th></th><th>This valuation</th><th>History check</th><th>Difference</th></tr></thead>
-        <tbody>
-            {% for label, mine, theirs in [('To buy from a dealer', value.now.retail_average, first_opinion.retail), ('As a trade-in', value.now.trade_average, first_opinion.trade)] if mine is number and theirs is number %}
-            <tr><td>{{ label }}</td><td>{{ euro(mine) }}</td><td>{{ euro(theirs) }}</td>
-                <td>{% if mine == theirs %}The same{% else %}{{ euro((mine - theirs) | abs) }} {{ 'higher' if mine > theirs else 'lower' }}{% endif %}</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</div>
-{% endif %}
 {% endif %}
 
 {% elif schedule is not none %}

@@ -204,14 +204,38 @@ def test_a_valuation_laid_out_for_the_app(phone):
     assert {k: doc[k] for k in ('id', 'car_id', 'key', 'name', 'date', 'mileage', 'status', 'notice', 'action')} == {
         'id': row.id, 'car_id': car.id, 'key': 'valuation', 'name': 'Valuation', 'date': '2026-12-01',
         'mileage': 80000, 'status': 'ready', 'notice': None, 'action': None}
-    assert doc['lead'] == 'Valued as Mini Cooper S. A guide from Brego market data, not an offer.'
-    today, = _blocks(doc, 'figures')
-    assert today['title'] == 'Today' and today['note'] == 'at 80,000 km'
+    assert doc['lead'] == 'Valued as Mini Cooper S. A guide, not an offer.'
+    today, = _blocks(doc, 'tiles')
+    assert today['title'] == 'Today' and _blocks(doc, 'compare') == []             # one provider: nothing to compare
     assert today['rows'] == [{'title': 'To buy from a dealer', 'value': '€22,767'},
                              {'title': 'As a trade-in', 'value': '€17,239'}]
-    assert [p['value'] for p in today['scale']] == ['€16,351', '€17,239', '€18,032', '€21,595', '€22,767', '€23,814']
-    assert [p['title'] for p in today['scale'] if p['on']] == ['Trade-in, typical', 'From a dealer, typical']
-    assert today['scale'][0]['at'] == 0 and today['scale'][-1]['at'] == 100 and today['scale'][0]['colour'].startswith('#')
+    brego, = _blocks(doc, 'rows')
+    assert brego['title'] == 'Brego' and brego['note'] == '1 Dec 2026 · 80,000 km'
+    assert [(r['group'], r['title'], r['value']) for r in brego['rows']] == [
+        ('From a dealer', 'Low', '€21,595'), ('From a dealer', 'Typical', '€22,767'), ('From a dealer', 'High', '€23,814'),
+        ('Trade-in', 'Low', '€16,351'), ('Trade-in', 'Typical', '€17,239'), ('Trade-in', 'High', '€18,032')]
+
+    # With a History Check to hand, the two providers are set side by side.
+    _report(car, 'history_check', {'success': True, 'result': {'report_details': {'report_summary': {}, 'report_details': {
+        'cartell_price_guide': {'retail_valuation_good': 21000, 'trade_valuation_good': 16000}}}}},
+        mileage=81000, date_added=datetime(2026, 12, 2, 9))
+    doc = _read(phone, car, row)
+    assert [(b['kind'], b['title']) for b in doc['blocks']] == [
+        ('tiles', 'Average of Brego and Cartell'), ('compare', None), ('rows', 'Brego'), ('rows', 'Cartell')]
+    assert [r['value'] for r in _blocks(doc, 'tiles')[0]['rows']] == ['€21,900', '€16,600']
+    dealer, trade = _blocks(doc, 'compare')[0]['sets']
+    assert dealer['title'] == 'To buy from a dealer' and trade['title'] == 'As a trade-in'
+    assert [(p['title'], p['value']) for p in dealer['points']] == [('Brego', '€22,767'), ('Cartell', '€21,000')]
+    assert dealer['average']['value'] == '€21,900' and dealer['points'][0]['at'] == 86 and trade['points'][1]['at'] == 14
+    assert dealer['points'][1]['at'] < dealer['average']['at'] < 86
+    assert _blocks(doc, 'rows')[1]['note'] == '2 Dec 2026 · 81,000 km'
+
+    ahead = _report(car, 'forecast', {'success': True, 'result': {'valuations': [
+        VALUATION['result'], {**VALUATION['result'], 'retail_average_valuation': 20000, 'current_mileage': 95000}]}},
+        date_added=datetime(2026, 12, 3, 9))
+    doc = _read(phone, car, ahead)
+    assert [b['title'] for b in _blocks(doc, 'rows')] == ['Brego', 'In a Year', 'Cartell']
+    assert _blocks(doc, 'text')[0]['note'] == 'Expected to lose about €2,767 over the year.'
 
     empty = _read(phone, car, _report(car, 'valuation', {'success': True, 'result': {}}))
     assert empty['notice'] == {'text': 'The provider had no valuation for this car.'} and empty['blocks'] == []
