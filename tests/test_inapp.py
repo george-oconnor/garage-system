@@ -167,7 +167,7 @@ def test_the_shop_when_nothing_is_for_sale(phone):
     client, key, _ = phone
     body = client.get('/api/v1/shop', headers=key).json
     assert body == {'selling': False, 'plans': [], 'plans_path': '/pricing', 'reports': [], 'bought': [], 'kept': [],
-                    'by_plate': None}
+                    'by_plate': None, 'saving': None, 'site_credit': False}
 
 
 def test_the_shop_lists_every_report_the_cars_hold(phone, buyer):

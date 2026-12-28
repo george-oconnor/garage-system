@@ -335,7 +335,9 @@ as the site's Add Car page does, and takes a VIN in place of a plate.
 
 `found` false is a plate to fill in by hand: `said` says why, and `car` still
 carries the plate and the year read from it. `lookups_left` is `null` when
-there is no limit.
+there is no limit. Once the plan's look-ups are used up, `more_lookups` says
+what the next plan gives ("A Few comes with 10 every 30 days."): show it with
+a button to the plans. It is `null` otherwise.
 
 `POST /cars` → `201 {"car": {...}}`, the car in full.
 `PUT /cars/<id>` → `{"car": {...}}`. `DELETE /cars/<id>` → `204`: the car and
@@ -610,9 +612,9 @@ only.
    first (`ExternalPurchaseCustomLink.showNotice(for:)`, or the older
    `showNotice(type: .withinApp)` where that is what the SDK has) and go on
    only if they continue.
-4. Then open the site's own page for it inside the app, signed in (next
-   section). The page takes it from there: what it is, the price, Stripe's
-   payment page, the result.
+4. Then open the page inside the app, signed in. For a report ordered on the
+   app's own screen that is Stripe's payment page ("Ordering a report"
+   below). For a plan it is the site's own page, which takes it from there.
 
 The entitlement is `com.apple.developer.storekit.custom-purchase-link.allowed-regions`,
 an array of lower-case country codes: the 27 EU countries (`ie`, `fr`, `de`,
@@ -680,6 +682,53 @@ question, so give the browser a Done button of the app's own.
 `selling` false means the site isn't selling just now: show what was bought
 and nothing to buy. Show prices from this list, never hard-coded ones.
 After the browser closes, call `/shop` and `/garage` again.
+
+`/shop` also says what a bigger plan would save: `saving` is
+`{"plan": "Too Many", "percent": 20, "month": 7.99}`, or null when the person
+has the discount or can't buy a plan, and each report's `plan_price` is what
+it would cost there (null for the History Check, which no plan discounts).
+`needs_mileage` is true when a reading is all a report is waiting for, and
+`at_mileage` is the reading it will be asked for at. `site_credit` true is an
+administrator, who can also have a report on the site's credit from its `path`.
+
+**Ordering a report.** `can` in `/garage` lists `orders` when the site has these.
+
+`POST /shop/plate` `{"registration": "201D12345"}` looks a car up to choose a
+report for it. It comes off the look-up allowance; one looked up lately is free.
+
+```json
+{"car_id": null, "lookups_left": 2,
+ "car": {"registration": "201D12345", "found": true, "name": "Skoda Octavia", "...": "as in /lookup"},
+ "reports": [{"key": "valuation", "name": "Valuation", "about": "...", "price": 2.99, "plan_price": 2.39,
+              "asks_distance": false}],
+ "later": ["Dealer Service History", "Factory Build Sheet"],
+ "saving": {"plan": "Too Many", "percent": 20, "month": 7.99}}
+```
+
+`car_id` is set, and nothing else, when the car is one of the garage's own.
+`later` is what can be had once it is in the garage. With no look-ups left the
+answer is `403`: code `plan` when a bigger plan has more (offer the plans),
+`lookups` when none does. The message says which.
+
+`POST /orders` → `201 {"order": 12, "url": "...", "expires_in": 60}`
+
+| Field | |
+|---|---|
+| `report` | its `key` |
+| `price` | what the app showed. If it has changed the answer is `409 price` and nothing is ordered |
+| `agree` | true: they asked for it straight away and know it can't be cancelled |
+| `car_id` | for one of the garage's cars |
+| `registration`, `mileage`, `unit` | for any other, looked up through `/shop/plate` |
+| `annual` | how far it is driven in a year, in the same `unit`, when `asks_distance` |
+| `purchase_token` | Apple's, if there is one |
+
+Open `url` at once: it goes to Stripe's page. Nothing is charged before that.
+Coming back from it, a page says how it went, with a button to
+`toomanycars://done`: close the browser. Then `GET /orders/<id>` →
+`{"order": 12, "status": "delivered", "car_id": 7, "path": "/cars/7/reports/9"}`.
+`status` is `created` (not paid), `paid` (being fetched: ask again in a few
+seconds), `delivered`, `refunded`, `refund_due` or `expired`. A car that
+wasn't in the garage is put under "Cars I'm Looking At", whichever report it was.
 
 A report is a rich page (charts, timelines), so the first version shows
 reports in the in-app browser, not natively.

@@ -26,7 +26,8 @@
                     lookup{{ '' if lookup_allowance == 1 else 's' }} left{{ '' if lookup_for_life else ' this month' }}.</p>
                 {% elif lookups_left is not none %}
                 <p class="mb-4">You've used your {{ lookup_allowance }} automatic lookups{{ '' if lookup_for_life else ' for this month' }}, so
-                    you'll fill in the details yourself. Year and county still come from the plate.</p>
+                    you'll fill in the details yourself. Year and county still come from the plate.
+                    {% if more_lookups %}{{ more_lookups }} <a href="{{ url_for('main.pricing') }}">See the plans</a>.{% endif %}</p>
                 {% endif %}
                 <form method="POST" action="{{ url_for('cars.add_car_step1') }}">
                     {{ form.hidden_tag() }}

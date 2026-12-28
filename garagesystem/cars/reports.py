@@ -112,8 +112,22 @@ def customer_price(kind, garage=None):
     price = PRICE_CENTS.get(kind.key)
     if price is None:
         return None
-    off = tiers.of(garage).report_discount if garage is not None and tiers.enforced() and kind.key != 'history_check' else 0
-    return int(price * (100 - off) / 100)
+    off = tiers.of(garage).report_discount if garage is not None and tiers.enforced() else 0
+    return _less(kind, price, off)
+
+
+def _less(kind, price, off):
+    return price if kind.key == 'history_check' else int(price * (100 - off) / 100)
+
+
+def price_on(kind, tier):
+    """What this kind would cost on that tier, in cents, when that is less
+    than its full price. None for the History Check, which no tier discounts."""
+    price = PRICE_CENTS.get(kind.key)
+    if price is None or tier is None:
+        return None
+    less = _less(kind, price, tier.report_discount)
+    return less if less < price else None
 
 
 def price_cents(kind, user, garage=None):

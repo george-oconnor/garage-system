@@ -194,7 +194,8 @@ def add_car_step1():
     return render_template('cars/add_car_step1.html', title='Add Car', form=form,
                            lookup_available=provider_configured(), vin_available=vin_lookup_available(),
                            lookups_left=lookups_remaining(current_user), lookup_allowance=allowance(current_user)[0],
-                           lookup_for_life=allowance(current_user)[1] is None)
+                           lookup_for_life=allowance(current_user)[1] is None,
+                           more_lookups=tiers.more_lookups(current_garage()))
 
 
 @cars.route('/cars/new/details', methods=['GET', 'POST'])
@@ -523,7 +524,9 @@ def order_report(car_id, kind):
         item = analytics.report_item(kind, card_price)
         analytics.viewed(item)
         checkout_event = analytics.checkout_event(item)
-    return render_template('cars/report_order.html', title=kind.name, car=car, kind=kind, problem=problem,
+    saving = tiers.saving(current_garage()) if by_card else None
+    plan_price = reports.price_on(kind, saving)
+    return render_template('cars/report_order.html', title=kind.name, car=car, saving=saving, plan_price=plan_price, kind=kind, problem=problem,
                            needs_mileage=kind.needs_mileage and not car.latest_mileage, today=date.today(),
                            checkout_event=checkout_event,
                            offer=reports.offer(car, kind), previous=reports.latest(car, kind.key),
