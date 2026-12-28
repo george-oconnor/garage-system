@@ -225,7 +225,7 @@ and sign-up can be offered a strong password. Mark the fields `.username`,
 
 ```json
 "user":   {"id": 1, "first_name": "Sam", "last_name": "Byrne", "email": "a@b.ie",
-           "units": {"distance": "km", "economy": "l_per_100km"}}
+           "units": {"distance": "km", "economy": "l_per_100km"}, "reminder_emails": true}
 "garage": {"id": 1, "name": "Sam's garage", "role": "owner", "cars": 2,
            "plan": {"key": "few", "name": "A Few", "cars": 5, "renews": "2027-01-25T00:00:00Z", "ending": false}}
 "device": {"id": 3, "name": "iPhone", "model": "iPhone17,1", "app_version": "1.0", "notifications": true,
@@ -263,8 +263,12 @@ another phone out.
  "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ],
  "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
             "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
- "can": ["board", "cars", "events", "lines", "orders", "papers", "reports"]}
+ "garages": [{"id": 1, "name": "Sam's garage", "here": true}],
+ "can": ["board", "cars", "events", "lines", "orders", "papers", "people", "reports", "watching"]}
 ```
+
+- `garages` are the ones this person can work in, their own first; `here` is the
+  one they are in. Offer a switch only when there is more than one.
 
 - `gifts` are free reports George has given this person and they haven't used:
   see **Gifts** below. Usually empty.
@@ -325,6 +329,31 @@ added, empty after 14 days, for a car being watched, and when there is too
 little to say; `docs/ios-welcome.md` has what is in them and how to show them.
 Adding a car (`POST /cars`) answers with both.
 
+#### The people in the garage
+
+Where `can` lists `people`. `GET /garage/people` →
+
+```json
+{"garage": {...},
+ "people": [{"id": 1, "name": "Sam Byrne", "role": "owner", "you": true}],
+ "invites": [{"id": 4, "email": "a@b.ie", "sent": "2026-12-28"}],
+ "can_invite": true,
+ "garages": [{"id": 1, "name": "Sam's garage", "here": true}]}
+```
+
+Each of these answers with the same thing as it then stands:
+
+- `PUT /garage` `{"name": "..."}` renames it.
+- `POST /garage/invites` `{"email": "..."}` emails an invitation, `201`. `403 plan`
+  when the plan doesn't include sharing; `409 not_invited` with the reason.
+- `DELETE /garage/invites/<id>` cancels one, `DELETE /garage/people/<id>` removes someone.
+- `POST /garage/leave` for someone who isn't the owner; they are back in their own garage.
+- `POST /garage/switch` `{"id": 1}` works in another of `garages`. Everything held
+  on the phone belongs to the garage it was read in, so drop it and read again.
+
+Renaming, inviting, cancelling and removing are the owner's: `403 not_allowed` for anyone else.
+`invites` is empty for them. An invitation is accepted on the site, from its email.
+
 #### Adding and changing a car
 
 `POST /cars/lookup` `{"registration": "201-D-12345"}` → what the register
@@ -363,6 +392,16 @@ left on the plan, `POST /cars/lookup` and `POST /cars` answer `403 plan` with
 a message to show ("One Car covers one car. A Few is the next step up."):
 offer the plans. The site finds the car's picture itself.
 
+**Watching a car.** `can` in `/garage` lists `watching` when the site has these.
+
+`POST /cars/watch` `{"registration": "201D12345"}` → `201 {"car": {...}}`: a car
+just looked up through `/shop/plate` is kept with `watching` true, free. It
+takes none of the plan's room. One already in the garage is answered as it is,
+with `200`; one not looked up lately is `404`: look it up again.
+
+`POST /cars/<id>/bought` → `{"car": {...}}`: a watched car is now theirs, and
+gets a service schedule like any other. `403 plan` when the plan has no room.
+
 #### The reports a car holds
 
 `/shop` lists them (`kept`), each with a `path` of `/cars/<car>/reports/<id>`.
@@ -373,11 +412,13 @@ Everything in it is text ready to show.
 
 ```json
 {"id": 12, "car_id": 7, "key": "valuation", "name": "Valuation", "date": "2026-12-01", "mileage": 80000,
- "status": "ready", "notice": null, "lead": "Valued as Skoda Octavia. A guide from Brego market data, not an offer.",
- "blocks": [{"kind": "figures", "title": "Today", "note": "at 80,000 km",
-             "rows": [{"title": "To buy from a dealer", "value": "€22,767"}],
-             "scale": [{"title": "Trade-in, low", "value": "€16,351", "colour": "#6f8fb5", "at": 0, "on": false}]}],
- "action": null, "link": null, "footnote": null}
+ "status": "ready", "notice": null, "lead": null,
+ "blocks": [{"kind": "tiles", "title": "Average of Brego and Cartell",
+             "rows": [{"title": "To buy from a dealer", "value": "€21,900*"}]},
+            {"kind": "compare", "sets": [{"title": "To buy from a dealer",
+             "average": {"title": "Average", "value": "€21,900", "at": 76.8},
+             "points": [{"title": "Brego", "value": "€22,767", "at": 86}, {"title": "Cartell", "value": "€21,000", "at": 67.2}]}]}],
+ "action": null, "link": null, "footnote": "* A guide based on market data from Brego and Cartell, not an offer or guaranteed valuation."}
 ```
 
 - A finished History Check also has `slides`, and `greet` true for its first 14
@@ -396,7 +437,8 @@ Everything in it is text ready to show.
 | `facts` | label and value pairs: rows of `title`, `value`, `tone`, `note` |
 | `rows` | a list: rows of `title`, `detail`, `value`, `when`, `pill`, `tone`, `colour`, `group`, `note`, `link`, and `lists` (`[{"title", "items": [...]}]`, folded away) |
 | `notes` | things to read: rows of `title`, `detail` |
-| `figures` | a valuation: rows of `title`, `value`, and `scale`, six figures along a bar (`at` is 0 to 100; `on` marks the two typical ones) |
+| `compare` | two valuers side by side: `sets`, one for each price, of `{"title", "average", "points": [{"title", "value", "at"}]}`. `at` is 0 to 100 along a line both sets share; `average` is shaped like a point, or null when the two can't be averaged |
+| `figures` | no longer sent: how a valuation came before `compare` |
 | `chart` | mileage over the car's life: `line` of `{"date", "km", "source"}` and `marks` of `{"title", "colour", "points": [{"date", "km", "what", "detail"}]}` |
 | `table` | the provider's own tables: `tables` of `{"title", "columns", "groups": [{"title", "rows", "flags"}]}` |
 | `text` | a sentence, in `note` |
@@ -593,6 +635,8 @@ the slides' figures with their own `unit`) already comes in the person's units, 
 read the garage again after changing them. A reading typed in miles goes up with
 `"unit": "miles"`. When something is edited and a reading goes back as it was shown,
 the site keeps the km it had.
+
+`PUT /account/reminders` `{"emails": true}` → `{"user": {...}}`, with `reminder_emails` in it.
 
 `DELETE /account` `{"password": "..."}` → `204`. Deletes the account and, if
 nobody else is in it, the garage and everything in it, and cancels a paid

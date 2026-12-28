@@ -26,6 +26,7 @@ cars = Blueprint('cars', __name__)
 # For the car and report pages: names stored in capitals, and dates, in ordinary words.
 cars.add_app_template_global(tidy_caps, 'nice')
 cars.add_app_template_global(reports.day_text, 'day_text')
+cars.add_app_template_global(reports.recorded_readings, 'recorded_readings')
 
 SERVICE_DEFAULT_KM = 10000
 SERVICE_DEFAULT_MONTHS = 12
@@ -118,6 +119,16 @@ def cars_list():
                            can_check=checks.open_to(current_user))
 
 
+def now_theirs(car):
+    """A car they were looking at becomes one of the garage's own, with the
+    service every car's schedule starts with. The caller has checked there is
+    room for it, and commits."""
+    car.watching = False
+    if not car.schedule_items:
+        db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
+                                           interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
+
+
 @cars.route('/cars/<int:car_id>/bought', methods=['POST'])
 @login_required
 def bought_car(car_id):
@@ -126,10 +137,7 @@ def bought_car(car_id):
     if car.watching:
         if not tiers.room_for_a_car():
             return tiers.needs_upgrade('car')
-        car.watching = False
-        if not car.schedule_items:
-            db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
-                                               interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
+        now_theirs(car)
         db.session.commit()
         flash(f'{car.registration} is in your garage.', 'success')
     return redirect(url_for('cars.view_car', car_id=car.id))
@@ -563,11 +571,13 @@ def view_report(car_id, report_id):
     if is_check:
         cartell.ensure_page(report)
     worth = reports.worth(car) if is_check else None
+    valuers = reports.valuers(car, report) if report.kind in ('valuation', 'forecast') and report.status == 'ready' else []
     return render_template(
         'cars/report.html', title=f'{kind.name}: {car}', car=car, report=report, kind=kind,
         result=report.result,
         value=reports.valuation_figures(report) if report.kind in ('valuation', 'forecast') else None,
-        first_opinion=reports.checks_value(car) if report.kind in ('valuation', 'forecast') else None,
+        valuers=valuers, headline=reports.together(valuers), compared=reports.compared(valuers), euros=reports.euros,
+        small_print=reports.small_print(valuers),
         schedule=reports.schedule_rows(report) if report.kind == 'schedule' else None,
         visits=reports.history_rows(report) if report.kind == 'dealer_history' else None,
         check=(report.result.get('report_details') or {}) if report.kind == 'history_check' else None,

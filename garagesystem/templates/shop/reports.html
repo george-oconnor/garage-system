@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{# The garage's reports (shop.garage_reports), laid out as the app's Reports tab. #}
+{% block head %}{% include 'cars/_head.html' %}{% endblock head %}
+{% block content %}
+<div class="cp cp-narrow">
+    <section class="cp-band"><h1>Reports</h1></section>
+
+    <div class="cp-stack">
+    {% if can_check %}
+    <div class="cp-card cp-pad">
+        <div class="cp-head"><h2>Check any car</h2></div>
+        <form method="GET" action="{{ url_for('shop.check') }}" class="d-flex flex-wrap gap-2">
+            <input class="form-control" style="max-width: 16rem" name="registration" placeholder="Registration" aria-label="Registration"
+                   required maxlength="14" autocapitalize="characters" autocomplete="off">
+            <button type="submit" class="cp-do">Look it up</button>
+        </form>
+    </div>
+    {% endif %}
+
+    {% if kept %}
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head"><h2>Your reports</h2><span class="cp-src">{{ kept | length }}</span></div>
+        {% for car, r, kind, said in kept %}
+        {# One whose answer is no longer held has nothing in it to open. #}
+        {% set link = url_for('cars.view_report', car_id=car.id, report_id=r.id) if r.status != 'expired' %}
+        <div class="cp-row">
+            <div class="cp-row-main">
+                <p class="cp-title">{% if link %}<a href="{{ link }}">{{ kind.name }}</a>{% else %}{{ kind.name }}{% endif %}</p>
+                <p class="cp-meta">{{ nice(car.make) }} {{ nice(car.model) }} · <span class="text-nowrap">{{ car.registration | format_reg }}</span> · {{ day_text(r.date_added.date()) }}{% if r.mileage %} · at {{ r.mileage | dist }}{% endif %}{% if said %} · {{ said }}{% endif %}</p>
+            </div>
+            {% if link %}<a class="cp-quiet text-nowrap" href="{{ link }}">Open</a>{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if available %}
+    <div class="cp-card cp-pad" style="padding-bottom: 12px">
+        <div class="cp-head"><h2>Available</h2></div>
+        {% for car, count in available %}
+        <div class="cp-row">
+            <div class="cp-row-main">
+                <p class="cp-title">{{ nice(car.make) }} {{ nice(car.model) }}</p>
+                <p class="cp-meta"><span class="text-nowrap">{{ car.registration | format_reg }}</span></p>
+            </div>
+            <a class="cp-quiet text-nowrap" href="{{ url_for('cars.view_car', car_id=car.id, _anchor='reports') }}">{{ count }} report{{ '' if count == 1 else 's' }}</a>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if not (can_check or kept or available) %}
+    <div class="cp-card cp-pad"><p class="mb-0">Reports you get for your cars show here.</p></div>
+    {% endif %}
+    </div>
+</div>
+{% endblock content %}

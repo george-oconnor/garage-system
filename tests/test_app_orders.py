@@ -27,6 +27,9 @@ def phone(app, member):
         def post(self, where, **sent):
             return client.post('/api/v1' + where, json=sent, headers={'Authorization': f'Bearer {key}'})
 
+        def put(self, where, **sent):
+            return client.put('/api/v1' + where, json=sent, headers={'Authorization': f'Bearer {key}'})
+
         def order(self, report='history_check', price=19.99, **more):
             return self.post('/orders', **{'report': report, 'registration': PLATE, 'mileage': 90000, 'unit': 'km',
                                            'price': price, 'agree': True, **more})
@@ -89,6 +92,62 @@ def test_a_car_already_in_the_garage(phone, member, world):
     _db.session.add(car)
     _db.session.commit()
     assert phone.post('/shop/plate', registration='201d12345').json['car_id'] == car.id and world['lookups'] == []
+
+
+# ── Watching ────────────────────────────────────────────────
+
+def test_a_looked_up_car_can_be_watched_for_nothing(plans, phone, member, world):
+    assert phone.post('/cars/watch', registration=PLATE).status_code == 404            # not looked up yet
+    assert phone.post('/cars/watch').status_code == 400 and Car.query.count() == 0
+    phone.post('/shop/plate', registration=PLATE)
+    r = phone.post('/cars/watch', registration=PLATE)
+    assert r.status_code == 201, r.json
+    sent, car = r.json['car'], Car.query.one()
+    assert sent['id'] == car.id and sent['watching'] is True and sent['due'] == [] and sent['schedule'] == []
+    assert car.garage_id == member.garage.id and car.registration == '201D12345' and car.lookup_data and car.vin
+    assert (car.make, sent['make'], sent['model']) == ('SKODA', 'Skoda', 'Octavia')    # the register's capitals aren't shown
+    assert len(world['lookups']) == 1 and Purchase.query.count() == 0                  # no second look-up, nothing owed
+    again = phone.post('/cars/watch', registration='201d12345')
+    assert again.status_code == 200 and again.json['car']['id'] == car.id and Car.query.count() == 1
+    assert phone.post('/shop/plate', registration=PLATE).json['car_id'] == car.id
+    phone.post('/shop/plate', registration='00D1')                                     # the register has nothing for it
+    assert phone.post('/cars/watch', registration='00D1').status_code == 404
+
+
+def test_a_watched_car_becomes_theirs(plans, phone, member):
+    phone.post('/shop/plate', registration=PLATE)
+    looking = phone.post('/cars/watch', registration=PLATE).json['car']['id']
+    own = Car(garage_id=member.garage.id, registration='12D1', make='Ford', model='Focus')
+    _db.session.add(own)                                                               # One Car is full: watching takes no room
+    _db.session.commit()
+    r = phone.post(f'/cars/{looking}/bought')
+    assert r.status_code == 403 and r.json['error']['code'] == 'plan' and 'A Few' in r.json['error']['message']
+    assert _db.session.get(Car, looking).watching is True
+    _tier(member, 'few')
+    r = phone.post(f'/cars/{looking}/bought')
+    assert r.status_code == 200 and r.json['car']['watching'] is False
+    assert [s['name'] for s in r.json['car']['schedule']] == ['Service']
+    r = phone.post(f'/cars/{looking}/bought')                                          # pressed twice
+    assert r.status_code == 200 and len(r.json['car']['schedule']) == 1
+
+
+def test_saving_a_cars_details_as_shown_keeps_its_picture(phone, member):
+    phone.post('/shop/plate', registration=PLATE)
+    car = _db.session.get(Car, phone.post('/cars/watch', registration=PLATE).json['car']['id'])
+    car.image_url = 'https://example.com/this-one.jpg'
+    _db.session.commit()
+    r = phone.put(f'/cars/{car.id}', registration=PLATE, make='Skoda', model='Octavia', year=2020)
+    assert r.status_code == 200 and car.make == 'Skoda' and car.image_url == 'https://example.com/this-one.jpg'
+
+
+def test_another_garages_watched_car_is_out_of_reach(phone, app):
+    from garagesystem.tenancy import create_user_with_garage
+    mary = create_user_with_garage('mary', 'mary@example.com', 'x', verified=True)
+    _db.session.flush()
+    theirs = Car(garage_id=mary.garage.id, registration='191D1', make='Ford', model='Focus', watching=True)
+    _db.session.add(theirs)
+    _db.session.commit()
+    assert phone.post(f'/cars/{theirs.id}/bought').status_code == 404 and theirs.watching is True
 
 
 def test_running_out_of_lookups_offers_the_next_plan(plans, phone, member):

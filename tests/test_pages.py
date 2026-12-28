@@ -34,7 +34,7 @@ def _populated(db):
 
 def test_pages_render(client, db):
     car = _populated(db)
-    for url in ('/', '/board', '/shelf', f'/cars/{car.id}', f'/cars/{car.id}/events/new',
+    for url in ('/', '/board', '/shelf', '/reports', f'/cars/{car.id}', f'/cars/{car.id}/events/new',
                 f'/cars/{car.id}/schedule/{car.schedule_items[0].id}/edit',
                 f'/events/{car.service_events[0].id}', f'/events/{car.service_events[0].id}/edit'):
         r = client.get(url)

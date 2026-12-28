@@ -81,10 +81,33 @@ def car(app):
 def test_only_administrators_see_or_order_reports(client, user, car, api):
     user.is_admin = False
     _db.session.commit()
-    assert 'Reports' not in client.get(f'/cars/{car.id}').get_data(as_text=True)
+    assert 'reports-tab' not in client.get(f'/cars/{car.id}').get_data(as_text=True)
+    page = client.get('/reports').get_data(as_text=True)                # its own page has nothing to sell them
+    assert 'Reports you get for your cars show here.' in page and 'Check any car' not in page and 'Available' not in page
     assert client.get(f'/cars/{car.id}/reports/order/valuation').status_code == 404
     assert client.post(f'/cars/{car.id}/reports/order/valuation').status_code == 404
     assert api['calls'] == [] and CarReport.query.count() == 0
+
+
+def test_the_reports_page(admin, car, api, monkeypatch):
+    """Everything the cars hold in one place, and the way to more. Reading it spends nothing."""
+    from datetime import datetime
+    from garagesystem import checks
+    for kind, status, day in (('history_check', 'ready', 2), ('valuation', 'pending', 3), ('build_sheet', 'expired', 1), ('schedule', 'failed', 4)):
+        _db.session.add(CarReport(car_id=car.id, kind=kind, status=status, date_added=datetime(2026, 11, day, 9), mileage=80000,
+                                  raw_response=json.dumps({'result': {'report_details': {'report_summary': {'is_written_off': False}}}})))
+    _db.session.commit()
+    ids = {r.kind: r.id for r in CarReport.query}
+    monkeypatch.setattr(checks, 'open_to', lambda user: True)
+    page = admin.get('/reports').get_data(as_text=True)
+    kept = page.split('Your reports')[1].split('Available')[0]
+    assert kept.index('Valuation') < kept.index('History Check') < kept.index('Build Sheet') and 'never written off' in kept
+    assert '2 Nov 2026 · at 80,000 km' in kept
+    assert f"/cars/{car.id}/reports/{ids['history_check']}" in kept and f"/cars/{car.id}/reports/{ids['valuation']}" in kept
+    assert f"/cars/{car.id}/reports/{ids['build_sheet']}" not in kept and str(ids['schedule']) + '"' not in kept
+    assert f'/cars/{car.id}#reports' in page.split('Available')[1] and 'action="/check"' in page
+    assert 'aria-current="page"' in page and 'href="/reports"' in admin.get('/cars').get_data(as_text=True)
+    assert api['calls'] == []
 
 
 def test_nothing_is_spent_until_the_button_is_pressed(admin, car, api):
@@ -101,9 +124,10 @@ def test_valuation(admin, car, api):
     r = admin.post(f'/cars/{car.id}/reports/order/valuation', follow_redirects=True)
     page = r.get_data(as_text=True)
     assert '€22,767' in page and '€17,239' in page and '€21,595' in page
-    # all six figures sit on the coloured line, the two typical ones marked out
-    assert 'vl-scale' in page and 'Trade-in, low</span><strong>€16,351<' in page
-    assert page.count('class="cp-scale-on"') == 4 and 'class="cp-figure">€22,767<' in page
+    # the provider's own card has all six, and with only one provider there is nothing to compare
+    assert '<h2>Brego</h2>' in page and '<th>Low</th><td>€21,595</td><td>€16,351</td>' in page
+    assert 'Valued as' not in page and page.index('€22,767<span class="vl-star">*') < page.index('* A guide based on market data from Brego, not an offer')
+    assert 'class="cp-figure">€22,767<' in page and 'vc-row' not in page and 'Cartell</h2>' not in page
     url, params = api['calls'][0]
     assert url.endswith('/brego/ireland/valuationfromvrm/v2')
     assert params == {'vehicle_registration_mark': '251D561', 'current_kms': 80000}
@@ -333,7 +357,7 @@ def test_history_check_timeline(admin, car, api):
         (2023, 'Mileage recorded'), (2018, 'History checked'), (2013, 'Tax class changed'),
         (2012, 'Advertised for sale'), (2007, 'First registered')]
     page = admin.get(f'/cars/{car.id}/reports/{report.id}').get_data(as_text=True)
-    assert 'Timeline' in page and '€36,900, Carzone' in page and 'to Hackney' in page and '305,000 kms (trade)' in page
+    assert 'Timeline' in page and '€36,900, Carzone' in page and 'to Hackney' in page and '305,000 km (trade)' in page
     assert 'The date each one bought the car is on Cartell' in page
 
 
@@ -376,10 +400,10 @@ def test_car_page_puts_the_check_and_the_past_in_their_own_places(admin, car, ap
     assert 'Not checked' not in page
     past = page[page.index('id="past"'):page.index('id="reports"')]
     assert 'Advertised for sale' in past and '>2012<' in past and "Doesn&#39;t add up" in past and '<small>8 readings</small>' in past
-    # A valuation, once bought, is what the car is worth
+    # A valuation bought since says something very different, so both are shown
     api['answers'] = [Answer(VALUATION)]
     admin.post(f'/cars/{car.id}/reports/order/valuation')
-    assert reports.worth(car)['source'] == 'valuation'
+    assert reports.worth(car)['says'] == '€6,400 to €22,767'
 
 
 def test_build_sheet_and_repeated_readings_are_tidied(admin, car, api):
@@ -454,12 +478,13 @@ def test_a_valuation_is_offered_as_a_second_opinion_once_there_is_a_history_chec
     assert 'Second opinion' in order and 'Your history check put it at €6,400 from a dealer.' in order
     assert 'Second opinion' not in admin.get(f'/cars/{car.id}/reports/order/schedule').get_data(as_text=True)
 
-    # The valuation itself is set beside the check's figures.
+    # The valuation shows both providers by name, and with the two far apart no average.
     api['answers'] = [Answer(VALUATION)]
     bought = admin.post(f'/cars/{car.id}/reports/order/valuation', follow_redirects=True).get_data(as_text=True)
-    assert 'Beside Your History Check' in bought
-    assert '<td>To buy from a dealer</td><td>€22,767</td><td>€6,400</td>' in bought and '€16,367 higher' in bought
-    assert '<td>As a trade-in</td><td>€17,239</td><td>€4,600</td>' in bought
+    assert 'Beside Your History Check' not in bought and '<h2>Brego</h2>' in bought and '<h2>Cartell</h2>' in bought
+    assert 'class="cp-figure">€6,400 to €22,767<' in bought and '€4,600 to €17,239' in bought and 'Average' not in bought
+    assert bought.count('class="vc-name">Brego<') == bought.count('class="vc-name">Cartell<') == 2
+    assert '<th>Good condition</th><td>€6,400</td><td>€4,600</td>' in bought and 'Fair condition' not in bought
 
 
 def test_a_check_with_no_valuation_leaves_the_valuations_as_they_were(admin, car, api):
@@ -469,7 +494,8 @@ def test_a_check_with_no_valuation_leaves_the_valuations_as_they_were(admin, car
     _db.session.commit()
     assert 'Second opinion' not in admin.get(f'/cars/{car.id}').get_data(as_text=True)
     valuation = CarReport.query.filter_by(kind='valuation').one()
-    assert 'Beside Your History Check' not in admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
+    page = admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
+    assert '<h2>Brego</h2>' in page and 'Cartell</h2>' not in page and 'vc-row' not in page
 
 
 def _two_valuations(car, check_retail, check_trade, days_between=0):
@@ -490,33 +516,36 @@ def test_two_valuations_that_broadly_agree_are_averaged(admin, car, api):
     assert worth['credit'] == 'From the history check of 23 Dec 2026 and the valuation of 24 Dec 2026'
     assert [p['label'] for p in worth['points'] if p['shown']] == ['From a dealer, average']
     page = admin.get(f'/cars/{car.id}').get_data(as_text=True)
-    assert '<p class="cp-num">€21,900</p>' in page and 'The average of two valuations that broadly agree' in page
+    assert '<p class="cp-num">€21,900</p>' in page and 'The average of Brego and Cartell, who broadly agree' in page
     assert 'From the history check of 23 Dec 2026 and the valuation of 24 Dec 2026' in page
     valuation = CarReport.query.filter_by(kind='valuation').one()
     beside = admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
-    assert 'Beside Your History Check' in beside and 'rp-beside' in beside and "car's page shows" not in beside
+    assert 'Average of Brego and Cartell' in beside and 'class="cp-figure">€21,900<' in beside         # as the car's page says
+    assert 'Average €21,900' in beside and 'Average €16,600' in beside
+    assert 'History check of 23 Dec 2026' in beside
 
 
-def test_two_valuations_far_apart_are_not_averaged(admin, car, api):
+def test_two_valuations_far_apart_are_both_shown(admin, car, api):
     _two_valuations(car, 6400, 4600, days_between=1)
     worth = reports.worth(car)
-    assert (worth['source'], worth['retail']) == ('valuation', 22767)
-    assert worth['what'].endswith('Your history check put it at €6,400, too far from this to average.')
-    assert worth['credit'] == 'From the valuation · 24 Dec 2026'
+    assert (worth['source'], worth['says']) == ('range', '€6,400 to €22,767')
+    assert worth['what'].startswith('Brego and Cartell are too far apart to average, so both are shown.')
+    assert '<p class="cp-num">€6,400 to €22,767</p>' in admin.get(f'/cars/{car.id}').get_data(as_text=True)
     valuation = CarReport.query.filter_by(kind='valuation').one()
-    assert 'shows the average' not in admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
+    assert '€6,400 to €22,767' in admin.get(f'/cars/{car.id}/reports/{valuation.id}').get_data(as_text=True)
 
 
-def test_valuations_bought_months_apart_are_not_averaged_and_the_newer_one_stands(admin, car, api):
+def test_valuations_bought_months_apart_are_both_shown(admin, car, api):
     _two_valuations(car, 21000, 16000, days_between=200)        # they agree, but one is old news
     worth = reports.worth(car)
-    assert (worth['source'], worth['retail']) == ('valuation', 22767) and 'history check' not in worth['what']
+    assert (worth['source'], worth['retail'], worth['says']) == ('range', 22767, '€21,000 to €22,767')     # the newer one's number
+    assert 'more than three months apart' in worth['what']
 
 
-def test_a_newer_history_check_stands_over_an_old_valuation(admin, car, api):
+def test_a_newer_history_check_and_an_old_valuation_are_both_shown(admin, car, api):
     _two_valuations(car, 21000, 16000, days_between=-200)
     worth = reports.worth(car)
-    assert (worth['source'], worth['retail'], worth['credit']) == ('history check', 21000, 'From the history check · 23 Dec 2026')
+    assert (worth['source'], worth['retail'], worth['says']) == ('range', 21000, '€21,000 to €22,767')
 
 
 def test_history_pdf_can_carry_the_past_life_and_the_reports(admin, car, api):

@@ -296,7 +296,7 @@
                 {% if worth and worth.retail %}
                 <div class="cp-hint" tabindex="0" aria-describedby="worthFrom">
                     <p class="cp-label">Worth about <i class="bi bi-info-circle"></i></p>
-                    <p class="cp-num">€{{ '{:,}'.format(worth.retail) }}</p>
+                    <p class="cp-num">{{ worth.says }}</p>
                     <div class="cp-pop" id="worthFrom" role="tooltip">
                         <p class="cp-title mb-1">Where this comes from</p>
                         <p class="cp-meta mb-0">{{ worth.what }}</p>

@@ -9,13 +9,12 @@
         <p class="cp-band-sub">{{ ask.desc }}</p>
     </section>
     {% if not value.now %}<div class="cp-note">There was no valuation for this version.</div>{% else %}
-    <p class="cp-lead">A guide from Brego market data, not an offer.</p>
     <div class="cp-grid mt-3">
         <div class="cp-card cp-pad vl-card">
             <div class="cp-head"><h2>{{ purchase.done_at.strftime('%-d %B %Y') }}</h2><span class="cp-src">at {{ ask.km | dist }}</span></div>
             <div class="vl-top">
-                <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euro(value.now.retail_average) }}</p>
-                <p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euro(value.now.trade_average) }}</p>
+                <p class="cp-label">To buy from a dealer</p><p class="cp-figure">{{ euro(value.now.retail_average) }}<span class="vl-star">*</span></p>
+                <p class="cp-label">As a trade-in</p><p class="cp-figure vl-second">{{ euro(value.now.trade_average) }}<span class="vl-star">*</span></p>
             </div>
             {% if value.now.points %}
             <div class="cp-scale vl-scale" aria-hidden="true">{% for p in value.now.points %}<span{% if p.shown %} class="cp-scale-on"{% endif %} style="left: {{ p.pct }}%"></span>{% endfor %}</div>
@@ -27,6 +26,7 @@
             {% endif %}
         </div>
     </div>
+    <p class="cp-meta mt-3 mb-0">* A guide based on market data from Brego, not an offer or guaranteed valuation.</p>
     {% endif %}
 </div>
 {% endblock content %}

@@ -152,6 +152,16 @@ def test_lists_only_show_own_garage(client, mine, other):
     assert 'Secret oil 1' in client.get('/shelf').get_data(as_text=True)
 
 
+def test_the_reports_page_only_shows_own_garage(client, mine, other):
+    from garagesystem.models import CarReport
+    rows = [CarReport(car_id=place['car'], kind='build_sheet', status='expired') for place in (mine, other)]
+    _db.session.add_all(rows)
+    _db.session.commit()
+    page = client.get('/reports').get_data(as_text=True)
+    assert '201-D-12345' in page and '191-C-999' not in page
+    assert client.application.test_client().get('/reports').status_code == 302          # and nothing to a visitor
+
+
 def test_forms_cannot_point_at_another_garages_rows(client, mine, other):
     # A card for their car
     client.post('/board/tasks/new', data={'title': 'Sneaky', 'car_id': other['car'], 'status': 'todo',

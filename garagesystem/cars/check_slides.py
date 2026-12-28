@@ -112,7 +112,8 @@ def _tests(past, today):
 def _worth(car, report, found, past):
     # The car's own page may have averaged this with a valuation: the same figure is given here.
     figures = reports.worth(car) if reports.latest(car, 'history_check') is report else None
-    figures = figures or {'retail': found['retail'], 'trade': found['trade']}
+    if not figures or figures['source'] == 'range':        # with no one figure for the car, this report's own
+        figures = {'retail': found['retail'], 'trade': found['trade']}
     numbers = [{'label': label, 'value': round(value), 'unit': '', 'prefix': '€'} for label, value in (
         ('From a dealer', figures['retail']), ('As a trade-in', figures['trade'])) if isinstance(value, (int, float)) and value > 0]
     if not numbers:

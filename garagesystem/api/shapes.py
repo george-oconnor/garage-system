@@ -7,6 +7,7 @@ from flask import url_for
 from garagesystem import tiers, units
 from garagesystem.board.utils import SOURCE_EVENT_TYPES, car_due_specs, task_urgency
 from garagesystem.cars import certs, welcome
+from garagesystem.cars.status import tidy_caps
 from garagesystem.cars.utils import compute_fuel_stats
 from garagesystem.models import Task
 from garagesystem.tenancy import tasks_query
@@ -29,7 +30,13 @@ def _link(endpoint, **values):
 
 def user(u):
     return {'id': u.id, 'first_name': u.first_name, 'last_name': u.last_name, 'email': u.email,
-            'units': units.told(u)}
+            'units': units.told(u), 'reminder_emails': bool(u.reminder_emails)}
+
+
+def person(member, looking):
+    """Someone in a garage. Their address is left out, as it is on the Account page."""
+    return {'id': member.user_id, 'name': member.user.full_name or member.user.display_name, 'role': member.role,
+            'you': member.user_id == looking.id}
 
 
 def garage(g, u):
@@ -104,9 +111,10 @@ def picture(car):
 
 
 def car(c, today=None):
+    # A looked-up car is kept in the register's capitals, and shown without them, as on the site's pages.
     return {
-        'id': c.id, 'registration': c.registration, 'make': c.make, 'model': c.model, 'variant': c.variant,
-        'year': c.year, 'colour': c.color, 'fuel_type': c.fuel_type, 'transmission': c.transmission,
+        'id': c.id, 'registration': c.registration, 'make': tidy_caps(c.make), 'model': tidy_caps(c.model),
+        'variant': tidy_caps(c.variant), 'year': c.year, 'colour': tidy_caps(c.color), 'fuel_type': c.fuel_type, 'transmission': c.transmission,
         'engine_size': c.engine_size, 'mileage': c.latest_mileage, 'picture': picture(c),
         'own_picture': bool(c.image_custom), 'stock_picture': bool(c.stock_until),
         'watching': bool(c.watching), 'due': tracked(c, today),
@@ -197,7 +205,7 @@ def shelf_use(line):
     """A job that took something from the shelf."""
     e = line.event
     return {'event_id': e.id, 'car_id': e.car_id, 'title': e.title, 'date': day(e.date),
-            'car': f'{e.car.make} {e.car.model}'.strip() or e.car.registration, 'quantity': line.quantity}
+            'car': f'{tidy_caps(e.car.make)} {tidy_caps(e.car.model)}'.strip() or e.car.registration, 'quantity': line.quantity}
 
 
 def job_part(p):
