@@ -55,9 +55,10 @@ def _tier(member, tier):
 def test_a_plate_is_answered_with_the_car_and_its_reports(plans, phone, world):
     body = phone.post('/shop/plate', registration=PLATE).json
     assert body['car']['found'] and body['car']['name'] and body['car']['registration'] == '201D12345' and body['car_id'] is None
-    assert [(r['key'], r['price'], r['plan_price'], r['asks_distance']) for r in body['reports']] == [
-        ('history_check', 19.99, None, False), ('valuation', 2.99, 2.39, False), ('forecast', 3.99, 3.19, True)]
-    assert body['later'] == ['Dealer Service History', 'Factory Build Sheet']
+    assert [(r['key'], r['price'], r['plan_price'], r['asks_distance'], r['needs_mileage']) for r in body['reports']] == [
+        ('history_check', 19.99, None, False, True), ('valuation', 2.99, 2.39, False, True), ('forecast', 3.99, 3.19, True, True),
+        ('dealer_history', 5.99, 4.79, False, False), ('build_sheet', 4.99, 3.99, False, False)]
+    assert body['later'] == []
     assert body['saving'] == {'plan': 'Too Many', 'percent': 20, 'month': 7.99}
     assert body['lookups_left'] == 2 and Car.query.count() == 0
     phone.post('/shop/plate', registration=PLATE)                      # a moment later: nothing more is used
@@ -68,7 +69,8 @@ def test_a_plate_is_answered_with_the_car_and_its_reports(plans, phone, world):
 def test_someone_on_the_top_plan_has_the_discount_and_no_nudge(plans, phone, member):
     _tier(member, 'many')
     body = phone.post('/shop/plate', registration=PLATE).json
-    assert [(r['price'], r['plan_price']) for r in body['reports']] == [(19.99, None), (2.39, None), (3.19, None)]
+    assert [(r['price'], r['plan_price']) for r in body['reports']] == [
+        (19.99, None), (2.39, None), (3.19, None), (4.79, None), (3.99, None)]
     assert body['saving'] is None and phone.get('/shop').json['saving'] is None
 
 
@@ -162,6 +164,28 @@ def test_a_valuation_by_plate_is_of_a_car_being_looked_at(plans, phone, world):
     assert Car.query.one().watching                                     # the one space on the plan is still free
 
 
+@pytest.mark.parametrize('report, price, answer', [
+    ('dealer_history', 5.99, {'service_events': []}), ('build_sheet', 4.99, {'exterior_colour': 'GREY'})])
+def test_a_report_asked_for_by_vin(plans, phone, world, report, price, answer):
+    phone.post('/shop/plate', registration=PLATE)
+    order = phone.order(report, price, mileage=None).json['order']      # no reading is needed for it
+    world['stripe'].pay(Purchase.query.one().stripe_session_id)
+    world['answers'] = [Answer({'success': True, 'result': answer})]
+    assert phone.get(f'/orders/{order}').json['status'] == 'delivered'
+    car = Car.query.one()
+    assert car.watching and car.latest_mileage is None
+    assert world['calls'][0][1] == {'vehicle_identification_number': 'TMBAG7NE0L0000001'}
+
+
+def test_no_vin_from_the_register(phone, world, monkeypatch):
+    from tests.test_visitor_lookup import FOUND, RAW
+    monkeypatch.setattr('garagesystem.cars.lookup.lookup_vehicle_api', lambda reg: ({**FOUND, 'vin': ''}, None, RAW))
+    body = phone.post('/shop/plate', registration=PLATE).json
+    assert [r['key'] for r in body['reports']] == ['history_check', 'valuation', 'forecast']
+    assert body['later'] == ['Dealer Service History', 'Factory Build Sheet']
+    assert phone.order('build_sheet', 4.99).json['error']['field'] == 'report' and Purchase.query.count() == 0
+
+
 def test_one_that_cannot_be_fetched_is_refunded(phone, world):
     phone.post('/shop/plate', registration=PLATE)
     order = phone.order().json['order']
@@ -186,7 +210,7 @@ def test_what_an_order_needs(plans, phone, world):
     phone.post('/shop/plate', registration=PLATE)
     for sent, field in (({'agree': False}, 'agree'), ({'mileage': 'lots'}, 'mileage'), ({'price': 1}, 'price'),
                         ({'report': 'forecast', 'price': 3.99}, 'annual'), ({'report': 'refresh'}, 'report'),
-                        ({'report': 'build_sheet', 'price': 4.99}, 'report'), ({'purchase_token': 'rubbish'}, 'purchase_token')):
+                        ({'report': 'schedule', 'price': 4.99}, 'report'), ({'purchase_token': 'rubbish'}, 'purchase_token')):
         r = phone.order(**sent)
         assert r.status_code >= 400 and r.json['error']['field'] == field, (sent, r.json)
     assert Purchase.query.count() == 0

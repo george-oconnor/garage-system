@@ -23,7 +23,8 @@ as an ordinary car. Only if the garage has no room for another does it go
 under "Cars I'm Looking At" instead.
 
 Someone with an account can also buy either valuation by plate in the phone
-app (api.routes.order). They may only be thinking of buying the car, so it
+app (api.routes.order), and the reports asked for by VIN when the register
+gave one. They may only be thinking of buying the car, so it
 goes under "Cars I'm Looking At" whatever the report.
 """
 import json
