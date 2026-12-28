@@ -318,9 +318,10 @@ def test_a_refund_stripe_refuses_is_flagged_for_a_person(app, shop, buyer, strip
     page = shop.get(r.headers['Location']).get_data(as_text=True)
     assert 'id="refundModal"' in page and 'Your €2.99 will be refunded.' in page
     assert Purchase.query.one().status == 'refund_due' and 'REFUND NOT MADE' in caplog.text
-    # The Admin page says so
+    # Selling Analytics says so, and its tab does on the other pages
     admin = login(app.test_client(), User.query.filter_by(email='tester@example.com').one())
-    assert '1 refund to make in Stripe' in admin.get('/settings').get_data(as_text=True)
+    assert '1 refund to make in Stripe' in admin.get('/settings/selling').get_data(as_text=True)
+    assert '<span class="cp-count-alert">1</span>' in admin.get('/settings').get_data(as_text=True)
     # Refunding it by hand in Stripe's dashboard clears it
     charge = {'id': 'ch_1', 'refunded': True, 'payment_intent': 'pi_cs_test_1'}
     app.test_client().post('/stripe/webhook', **_signed(_event('charge.refunded', charge)))
@@ -427,8 +428,9 @@ def test_an_administrator_orders_on_credit_or_tries_the_card(app, client, user, 
     app.test_client().post('/stripe/webhook', **_signed(_event('checkout.session.completed', session, livemode=False)))
     assert Purchase.query.one().status == 'delivered'
     # Test sales are not takings
-    page = client.get('/settings').get_data(as_text=True)
-    assert 'Sales this month' in page and '0 reports sold' in page and 'test keys' in page
+    assert 'test keys' in client.get('/settings').get_data(as_text=True)
+    page = client.get('/settings/selling').get_data(as_text=True)
+    assert 'Nothing sold yet' in page and 'Sales this month</span><span class="cp-price">0 in all' in page
     # Without the card they still order on the site's credit, as before
     api['answers'] = [Answer(VALUATION)]
     r = client.post(f'/cars/{car.id}/reports/order/valuation')
@@ -441,8 +443,7 @@ def test_the_switch_is_on_the_admin_page(app, client, stripe):
     app.config['STRIPE_WEBHOOK_SECRET'] = ''
     assert 'No webhook secret' in client.get('/settings').get_data(as_text=True)
     app.config['STRIPE_SECRET_KEY'] = ''
-    page = client.get('/settings').get_data(as_text=True)
-    assert 'no keys yet' in page and 'Sales this month' not in page
+    assert 'no keys yet' in client.get('/settings').get_data(as_text=True)
 
 
 def test_the_policies_say_so(app, stripe):

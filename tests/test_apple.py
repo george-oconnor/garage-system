@@ -220,9 +220,12 @@ def test_apples_commission_comes_off_what_is_left(app, client, user):
     assert this['in_app'] == 1999 and this['apple'] == 200
     assert this['left'] == this['income'] - this['spend'] - this['fees'] - 200
     page = client.get('/settings/finance').get_data(as_text=True)
-    assert 'Sold In The App' in page and 'No Apple key' in page and '>Apple<' in page
+    assert '>Apple<' in page
+    page = client.get('/settings/selling').get_data(as_text=True)
+    assert 'Sold In The App' in page and 'No Apple key' in page
 
 
 def test_finance_says_nothing_of_the_app_until_there_is_something(app, client, user):
     page = client.get('/settings/finance').get_data(as_text=True)
-    assert 'Sold In The App' not in page and '>Apple<' not in page
+    assert '>Apple<' not in page
+    assert 'Sold In The App' not in client.get('/settings/selling').get_data(as_text=True)

@@ -67,7 +67,7 @@ def test_the_figures_set_income_against_what_the_data_cost(app, user):
 def test_the_page_is_for_administrators(app, client, user):
     _fill(user)
     page = client.get('/settings/finance').get_data(as_text=True)
-    for words in ('<h1>Finance</h1>', 'Month By Month', 'What Each Makes', 'Where One Auto Went', 'Per Person', 'VIN Decoder', 'In all'):
+    for words in ('<h1>Finance Overview</h1>', 'Month By Month', 'What One Auto Charged For', 'Where One Auto Went', 'Per Person', 'VIN Decoder', 'In all'):
         assert words in page, words
     assert 'href="/settings/finance"' in client.get('/settings').get_data(as_text=True)
     other = create_user_with_garage('Bea', 'bea@example.com', 'x', verified=True)
@@ -78,7 +78,7 @@ def test_the_page_is_for_administrators(app, client, user):
 
 def test_an_empty_site_has_a_page_too(app, client):
     page = client.get('/settings/finance').get_data(as_text=True)
-    assert 'Nothing sold yet' in page and '€0.00' in page
+    assert 'Nothing yet' in page and '€0.00' in page
 
 
 def test_stripes_own_fees_and_membership_payments_are_counted(app, user):
@@ -176,4 +176,4 @@ def test_stripe_being_down_does_not_stop_the_page(app, client, user, monkeypatch
         raise payments.requests.ConnectionError('no')
     monkeypatch.setattr(payments.requests, 'request', down)
     assert finance.catch_up() == (0, 0)
-    assert '<h1>Finance</h1>' in client.get('/settings/finance').get_data(as_text=True)
+    assert '<h1>Finance Overview</h1>' in client.get('/settings/finance').get_data(as_text=True)

@@ -263,8 +263,8 @@ def test_a_picture_that_is_the_wrong_car_is_taken_down_and_the_next_one_used(cli
     _db.session.commit()
     bought = StockPhoto.query.one()
     assert bought.image_id == 'trend-2' and not bought.wrong
-    # It is on the Admin page, with the way to say it is the wrong car
-    page = client.get('/settings').get_data(as_text=True)
+    # It is on the Car Analytics page, with the way to say it is the wrong car
+    page = client.get('/settings/cars').get_data(as_text=True)
     assert 'Stock Photos' in page and 'Ford Focus 2019 Red Hatchback' in page and f'/settings/stock-photo/{bought.id}/wrong' in page
     # Said so: it goes for good, and the car gets the next hatchback the service has, in red
     better = LINK + 'titanium'
@@ -277,7 +277,7 @@ def test_a_picture_that_is_the_wrong_car_is_taken_down_and_the_next_one_used(cli
     # The next car alike shares the good one, and the wrong one is not offered again
     asked = len(images['calls'])
     assert photos.stock_photo('Ford', 'Focus', 2019, 'red', body='hatchback') == better and len(images['calls']) == asked
-    page = client.get('/settings').get_data(as_text=True)
+    page = client.get('/settings/cars').get_data(as_text=True)
     assert f'/settings/stock-photo/{bought.id}/wrong' not in page and 'Stock Photos' in page
     # Every view of that picture is refused, so with both hatchbacks gone there is none to buy
     StockPhoto.query.filter_by(url=better).one().wrong = True
@@ -325,10 +325,10 @@ def test_an_owner_says_the_picture_is_the_wrong_car(client, user, app, images):
     # The administrator sees it first, and decides
     user.is_admin = True
     _db.session.commit()
-    page = client.get('/settings').get_data(as_text=True)
+    page = client.get('/settings/cars').get_data(as_text=True)
     assert 'Reported by 1' in page and '1 reported' in page and f'/settings/stock-photo/{photo.id}/right' in page
     assert client.post(f'/settings/stock-photo/{photo.id}/right').status_code == 302
-    page = client.get('/settings').get_data(as_text=True)
+    page = client.get('/settings/cars').get_data(as_text=True)
     assert StockPhotoReport.query.count() == 0 and 'Reported by' not in page and 'Stock Photos' in page
     assert not _db.session.get(StockPhoto, photo.id).wrong
     # Only an administrator can

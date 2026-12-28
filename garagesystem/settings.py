@@ -1,5 +1,5 @@
-"""The Admin page: the site settings an administrator can change there, and
-the figures it shows.
+"""The Admin Settings page: the site settings an administrator can change
+there, and the accounts. The pages beside it are finance.py and figures.py.
 
 Settings live in instance/config.json with everything else. Saving rewrites
 only the keys listed in EDITABLE, and every gunicorn worker picks the change
@@ -244,7 +244,7 @@ def other_spend(since=None, until=None):
 
 
 def stock_photos(now=None):
-    """The stock photos being shown, for the Admin page: [{'id', 'url',
+    """The stock photos being shown, for the Car Analytics page: [{'id', 'url',
     'what', 'when', 'reports'}], the reported first, then the newest. 'what'
     is the car it was bought for, 'reports' how many people called it wrong."""
     from garagesystem.cars import photos
@@ -258,17 +258,42 @@ def stock_photos(now=None):
     return sorted(shown, key=lambda p: -p['reports'])          # the ones somebody called wrong come first
 
 
-def overview(now=None):
-    """Everything the Admin page draws."""
-    from garagesystem import tiers
-    from garagesystem.cars import lookup, reports
+def spend(now=None):
+    """What One Auto has charged, for the Finance page: today against the
+    day's limit, this month, in all, and for what."""
+    from garagesystem.cars import reports
     now = now or datetime.utcnow()
     month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    week, allowance_from = now - timedelta(days=7), now - timedelta(days=30)
-    cfg = current_app.config
 
     def spent(*where):
         return db.session.query(func.coalesce(func.sum(CarReport.cost_cents), 0)).filter(*where).scalar() or 0
+
+    by_kind = []
+    for kind, bought, cents in (db.session.query(CarReport.kind, func.count(CarReport.id), func.sum(CarReport.cost_cents))
+                                .filter(CarReport.status == 'ready').group_by(CarReport.kind).all()):
+        known = reports.KINDS.get(kind)
+        by_kind.append({'title': known.name if known else kind, 'bought': bought, 'cents': cents or 0})
+    others = other_spend()
+    return {'today': reports.spent_today_cents(), 'cap': reports.cap_cents(),
+            'month': spent(CarReport.date_added >= month) + sum(k['cents'] for k in other_spend(month)),
+            'ever': spent() + sum(k['cents'] for k in others),
+            'by_kind': sorted(by_kind + others, key=lambda k: -k['cents'])}
+
+
+def waiting(now=None):
+    """What needs an administrator, by the page it is on: the red numbers on the tabs."""
+    from garagesystem.cars import photos
+    return {'main.selling': db.session.query(func.count(Purchase.id)).filter(Purchase.status == 'refund_due').scalar() or 0,
+            'main.car_analytics': sum(1 for p in photos.in_use(now) if p.reports)}
+
+
+def overview(now=None):
+    """Everything the Admin Settings page draws."""
+    from garagesystem import tiers
+    from garagesystem.cars import reports
+    now = now or datetime.utcnow()
+    week, allowance_from = now - timedelta(days=7), now - timedelta(days=30)
+    cfg = current_app.config
 
     def count(model, *where):
         return db.session.query(func.count(model.id)).filter(*where).scalar() or 0
@@ -289,47 +314,17 @@ def overview(now=None):
                  'tier': tier_of.get(garage_of.get(u.id), 'free')}
                 for u in User.query.order_by(User.date_added.desc()).limit(50)]
 
-    by_kind = []
-    for kind, bought, cents in (db.session.query(CarReport.kind, func.count(CarReport.id), func.sum(CarReport.cost_cents))
-                                .filter(CarReport.status == 'ready').group_by(CarReport.kind).all()):
-        known = reports.KINDS.get(kind)
-        by_kind.append({'title': known.name if known else kind, 'bought': bought, 'cents': cents or 0})
-    others = other_spend()
-    by_kind += others
-    by_kind.sort(key=lambda k: -k['cents'])
-    others_ever, others_month = sum(k['cents'] for k in others), sum(k['cents'] for k in other_spend(month))
-    recent = [{'report': r, 'title': reports.KINDS[r.kind].name if r.kind in reports.KINDS else r.kind,
-               'car': db.session.get(Car, r.car_id), 'who': db.session.get(User, r.user_id) if r.user_id else None}
-              for r in CarReport.query.order_by(CarReport.date_added.desc()).limit(8)]
-
     from garagesystem import extras, memberships, payments
-    sold = Purchase.query.filter(Purchase.status == 'delivered', Purchase.live.is_(True))
-    takings = lambda *where: db.session.query(func.coalesce(func.sum(Purchase.amount_cents), 0)).filter(
-        Purchase.status == 'delivered', Purchase.live.is_(True), *where).scalar() or 0
     return {
         'now': now,
         'extras': extras.summary(now),
         'members': {'state': memberships.state(),
                     'paying': count(Garage, Garage.stripe_subscription_id.isnot(None), Garage.stripe_live.is_(True))},
         'sales': {'state': payments.state(), 'webhook': bool(payments._pairs()[not payments.has_live()][1]),
-                  'both': payments.has_both(),
-                  'month': takings(Purchase.date_added >= month), 'ever': takings(),
-                  'count': sold.filter(Purchase.date_added >= month).count(),
-                  'owed': count(Purchase, Purchase.status == 'refund_due'),
-                  'held': count(Purchase, Purchase.status == 'held', Purchase.live.is_(True)),
-                  'refunded': count(Purchase, Purchase.status == 'refunded', Purchase.date_added >= month)},
+                  'both': payments.has_both()},
         'counts': {'accounts': count(User), 'new_accounts': count(User, User.date_added >= week),
-                   'unverified': count(User, User.email_verified_at.is_(None)),
-                   'cars': count(Car), 'new_cars': count(Car, Car.date_added >= week), 'events': count(ServiceEvent)},
-        'lookups': {'month': count(VehicleLookup, VehicleLookup.date_added >= month),
-                    'paid': count(VehicleLookup, VehicleLookup.date_added >= month, VehicleLookup.charged.is_(True)),
-                    'missed': count(VehicleLookup, VehicleLookup.date_added >= month, VehicleLookup.success.is_(False)),
-                    'visitors_today': lookup.visitor_lookups_today(now), 'visitor_cap': lookup.visitor_daily_cap()},
-        'spend': {'today': reports.spent_today_cents(), 'cap': reports.cap_cents(), 'month': spent(CarReport.date_added >= month) + others_month,
-                  'ever': spent() + others_ever, 'by_kind': by_kind, 'recent': recent,
-                  'failed': count(CarReport, CarReport.status == 'failed')},
+                   'unverified': count(User, User.email_verified_at.is_(None))},
         'accounts': accounts, 'signup': signup(), 'services': services(now), 'providers': PROVIDERS,
-        'stock_photos': stock_photos(now),
         'gifts': [{'id': g.id, 'email': g.email, 'when': g.date_added, 'what': reports.KINDS[g.kind].name if g.kind in reports.KINDS else g.kind}
                   for g in ReportGift.query.order_by(ReportGift.id.desc())],
         'gift_kinds': [(key, reports.KINDS[key].name) for key in reports.PRICE_CENTS],

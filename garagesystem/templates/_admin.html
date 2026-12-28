@@ -1,0 +1,30 @@
+{# What the four administrator pages share: the tabs across the top, and how
+   money, days and bars are written. Import it "with context". #}
+{% macro tabs() %}
+<nav class="nav cp-tabs adm-tabs" aria-label="Admin pages">
+    {# Each page's name, and the one word a phone has room for #}
+    {% for endpoint, name, short in [('main.settings', 'Admin Settings', 'Settings'), ('main.finance', 'Finance Overview', 'Finance'),
+                                     ('main.selling', 'Selling Analytics', 'Selling'), ('main.car_analytics', 'Car Analytics', 'Cars')] %}
+    {% set here = request.endpoint == endpoint %}
+    <a class="nav-link{{ ' active' if here }}"{% if here %} aria-current="page"{% endif %} href="{{ url_for(endpoint) }}">
+        <span class="adm-long">{{ name }}</span><span class="adm-short">{{ short }}</span>
+        {%- if waiting.get(endpoint) %} <span class="cp-count-alert">{{ waiting[endpoint] }}</span>{% endif %}</a>
+    {% endfor %}
+</nav>
+{% endmacro %}
+
+{% macro euro(cents) %}{% if cents is none %}—{% else %}{{ '−' if cents < 0 }}€{{ '{:,.2f}'.format((cents | abs) / 100) }}{% endif %}{% endmacro %}
+
+{% macro day(d) %}{{ d.day }} {{ d.strftime('%b %Y') }}{% endmacro %}
+
+{# A list of {name, count, percent}, each with a bar for its part of the whole. #}
+{% macro bars(rows) %}
+<div class="adm-bars">
+    {% for r in rows %}
+    <div class="adm-bar" data-tip="{{ r.name }}: {{ r.count }}, {{ r.percent }}%">
+        <span>{{ r.name }}</span><strong>{{ '{:,}'.format(r.count) }}</strong>
+        <div class="cp-bar" aria-hidden="true"><span style="width: {{ r.percent }}%"></span></div>
+    </div>
+    {% endfor %}
+</div>
+{% endmacro %}

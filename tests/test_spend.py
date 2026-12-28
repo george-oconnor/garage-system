@@ -1,4 +1,4 @@
-"""The Admin page's One Auto figures count everything the site pays for,
+"""The Finance page's One Auto figures count everything the site pays for,
 not only reports on a car in the garage."""
 import json
 from datetime import datetime, timedelta
@@ -30,7 +30,7 @@ def test_lookups_photos_and_things_sold_without_a_car_are_counted(app, user):
     rows = {r['title']: (r['bought'], r['cents']) for r in settings.other_spend()}
     assert rows == {'Plate lookups': (1, 18), 'VIN lookups': (2, 36), 'Stock photos': (2, 36),
                     'VIN Decoder': (1, 54), 'Valuation by model': (1, 79)}
-    spend = settings.overview(now)['spend']
+    spend = settings.spend(now)
     assert spend['ever'] == 18 + 36 + 36 + 54 + 79
     assert spend['month'] == spend['ever'] - 18 - 18          # the old VIN lookup and the old photo
     assert {'title': 'VIN Decoder', 'bought': 1, 'cents': 54} in spend['by_kind']
