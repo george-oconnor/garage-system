@@ -263,7 +263,7 @@ another phone out.
  "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ],
  "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
             "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
- "can": ["board", "cars", "events", "lines", "orders", "papers", "reports"]}
+ "can": ["board", "cars", "events", "lines", "orders", "papers", "reports", "watching"]}
 ```
 
 - `gifts` are free reports George has given this person and they haven't used:
@@ -362,6 +362,16 @@ cleared. A plate another car in the garage has is `409 taken`. With no room
 left on the plan, `POST /cars/lookup` and `POST /cars` answer `403 plan` with
 a message to show ("One Car covers one car. A Few is the next step up."):
 offer the plans. The site finds the car's picture itself.
+
+**Watching a car.** `can` in `/garage` lists `watching` when the site has these.
+
+`POST /cars/watch` `{"registration": "201D12345"}` → `201 {"car": {...}}`: a car
+just looked up through `/shop/plate` is kept with `watching` true, free. It
+takes none of the plan's room. One already in the garage is answered as it is,
+with `200`; one not looked up lately is `404`: look it up again.
+
+`POST /cars/<id>/bought` → `{"car": {...}}`: a watched car is now theirs, and
+gets a service schedule like any other. `403 plan` when the plan has no room.
 
 #### The reports a car holds
 

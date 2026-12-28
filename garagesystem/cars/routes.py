@@ -119,6 +119,16 @@ def cars_list():
                            can_check=checks.open_to(current_user))
 
 
+def now_theirs(car):
+    """A car they were looking at becomes one of the garage's own, with the
+    service every car's schedule starts with. The caller has checked there is
+    room for it, and commits."""
+    car.watching = False
+    if not car.schedule_items:
+        db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
+                                           interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
+
+
 @cars.route('/cars/<int:car_id>/bought', methods=['POST'])
 @login_required
 def bought_car(car_id):
@@ -127,10 +137,7 @@ def bought_car(car_id):
     if car.watching:
         if not tiers.room_for_a_car():
             return tiers.needs_upgrade('car')
-        car.watching = False
-        if not car.schedule_items:
-            db.session.add(MaintenanceSchedule(car_id=car.id, name='Service', interval_km=SERVICE_DEFAULT_KM,
-                                               interval_months=SERVICE_DEFAULT_MONTHS, is_service=True))
+        now_theirs(car)
         db.session.commit()
         flash(f'{car.registration} is in your garage.', 'success')
     return redirect(url_for('cars.view_car', car_id=car.id))

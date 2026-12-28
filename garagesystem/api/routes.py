@@ -466,7 +466,7 @@ def car(car_id):
 
 # What the app can do on its own screens and no longer needs a page of the
 # site for. /garage sends it, so an app can tell which calls are here.
-CAN = ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'reports']
+CAN = ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'reports', 'watching']
 
 
 # ── Adding and changing a car ───────────────────────────────
@@ -581,21 +581,58 @@ def add_car():
     return jsonify(car=shapes.car_in_full(found)), 201
 
 
+@api.route('/cars/watch', methods=['POST'])
+@limiter.limit('30 per hour')
+def watch_car():
+    """Keep a car looked up a moment ago (/shop/plate) under the cars they
+    are looking at, without buying a report on it. It takes none of the
+    plan's room, and the look-up is already off the allowance. One already
+    in the garage is answered as it is."""
+    from garagesystem.cars.lookup import car_from, known, normalise_registration
+    reg = normalise_registration(_text(_sent(), 'registration', 20, required=True))
+    found = _car_with(reg)
+    if found is not None:
+        return jsonify(car=shapes.car_in_full(found))
+    looked_up = known(reg)
+    data, raw = looked_up or (None, None)
+    if data:
+        found = car_from(garage_id(), reg, data, raw, _picture_for(data, raw), watching=True)
+    if found is None:
+        raise ApiError(404, 'not_found', 'Look the car up again first.', 'registration')
+    db.session.commit()
+    return jsonify(car=shapes.car_in_full(found)), 201
+
+
+@api.route('/cars/<int:car_id>/bought', methods=['POST'])
+def bought_car(car_id):
+    """A car they were looking at is now theirs, as "I bought it" on its page does it."""
+    from garagesystem.cars.routes import now_theirs
+    found = get_car_or_404(car_id)
+    if found.watching:
+        if not tiers.room_for_a_car():
+            raise _no_room()
+        now_theirs(found)
+        db.session.commit()
+        db.session.refresh(found)
+    return jsonify(car=shapes.car_in_full(found))
+
+
 @api.route('/cars/<int:car_id>', methods=['PUT'])
 def change_car(car_id):
     """Replaces the car's own details, so every field is sent. `mileage` is
     the exception: left out, the reading the car has is kept."""
     from garagesystem.cars.routes import _sync_purchase_mileage_log
     from garagesystem.cars import photos
+    from garagesystem.cars.status import tidy_caps
     from garagesystem.cars.utils import fetch_car_image
     found = get_car_or_404(car_id)
     sent = _sent()
-    was = (found.make, found.model)
+    was = (tidy_caps(found.make), tidy_caps(found.model))       # as the app was sent them
     _fill_car(found, sent)
     if sent.get('mileage') not in (None, ''):
         change_reading(found, _km(sent, held=found.current_mileage))
     _sync_purchase_mileage_log(found)
-    if (found.make, found.model) != was or not found.image_url:
+    if (tidy_caps(found.make), tidy_caps(found.model)) != was or not found.image_url:
         found.image_url = fetch_car_image(found.make, photos.sized(found.model, found.variant), found.year)
         found.image_until = None
     found.date_modified = datetime.utcnow()
