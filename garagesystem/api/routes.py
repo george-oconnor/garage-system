@@ -445,7 +445,13 @@ def garage():
                                   'due_mileage': i['due_mileage'], 'notes': i['notes']}, i['car'], today))
                  for i in reminders.garage_due_items(place, today)]
     return jsonify(garage=shapes.garage(place, current_user), cars=[shapes.car(c, today) for c in cars],
-                   attention=attention, gifts=_gifts(cars), can=CAN)
+                   attention=attention, gifts=_gifts(cars), garages=_garages(place), can=CAN)
+
+
+def _garages(place):
+    """The garages this person can work in, and which one they are in now."""
+    return [{'id': m.garage_id, 'name': m.garage.name, 'here': m.garage_id == place.id}
+            for m in sharing.open_to(current_user)]
 
 
 def _gifts(cars):
@@ -484,8 +490,7 @@ def _people():
         invites=[{'id': i.id, 'email': i.email, 'sent': shapes.day(i.date_added.date())}
                  for i in sharing.waiting(place)] if owner else [],
         can_invite=sharing.can_invite(current_user, place),
-        garages=[{'id': m.garage_id, 'name': m.garage.name, 'here': m.garage_id == place.id}
-                 for m in sharing.open_to(current_user)])
+        garages=_garages(place))
 
 
 def _owned_garage():

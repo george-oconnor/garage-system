@@ -72,7 +72,9 @@ def test_a_member_switches_and_leaves_and_changes_nothing(phones):
         assert refused.status_code == 403 and refused.json['error']['code'] == 'not_allowed', path
     assert _db.session.get(Garage, sam.garage).name != 'Mine'
     # Her own garage and back
-    assert len(mary('GET', '/garage').json['cars']) == 1
+    first = mary('GET', '/garage').json
+    assert len(first['cars']) == 1
+    assert [(g['id'], g['here']) for g in first['garages']] == [(mary.garage, False), (sam.garage, True)]
     assert mary('POST', '/garage/switch', id=mary.garage).json['garage']['id'] == mary.garage
     assert mary('GET', '/garage').json['cars'] == []
     # From her own garage, Sam's invitations and people aren't hers to touch

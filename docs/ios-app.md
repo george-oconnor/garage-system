@@ -263,8 +263,12 @@ another phone out.
  "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ],
  "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
             "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
- "can": ["board", "cars", "events", "lines", "orders", "papers", "reports", "watching"]}
+ "garages": [{"id": 1, "name": "Sam's garage", "here": true}],
+ "can": ["board", "cars", "events", "lines", "orders", "papers", "people", "reports", "watching"]}
 ```
+
+- `garages` are the ones this person can work in, their own first; `here` is the
+  one they are in. Offer a switch only when there is more than one.
 
 - `gifts` are free reports George has given this person and they haven't used:
   see **Gifts** below. Usually empty.
