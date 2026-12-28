@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, date as _date
+from datetime import datetime, date as _date
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required
@@ -7,17 +7,15 @@ from garagesystem import db
 from garagesystem.models import Car, Task, TaskPart, StockItem, TASK_STATUSES, PART_STATUSES
 from garagesystem.board.forms import TaskForm, TaskPartForm, TaskPartEditForm
 from garagesystem.tenancy import (
-    cars_query, garage_id, get_part_or_404, get_stock, get_task, get_task_or_404, stock_query, tasks_query,
+    cars_query, garage_id, get_part_or_404, get_stock, get_task, get_task_or_404, stock_query,
 )
-from garagesystem.board.utils import sync_auto_tasks, task_urgency, sort_open_tasks, _next_position
+from garagesystem.board.utils import (
+    _next_position, change_part_status, jobs_on_board, rub_off, set_status, task_urgency, wipe_done_jobs,
+)
 from garagesystem.cars.utils import convert_mileage_to_km
 from garagesystem.users.utils import safe_next
 
 board = Blueprint('board', __name__)
-
-# Finished jobs stay on the board this long, then they're "wiped off".
-DONE_VISIBLE_DAYS = 14
-
 
 
 def _car_choices():
@@ -35,15 +33,8 @@ def _stock_choices():
 @board.route('/board')
 @login_required
 def view_board():
-    sync_auto_tasks()
     today = _date.today()
-    open_tasks = tasks_query().filter(Task.status.in_(('todo', 'parts', 'doing'))).all()
-    urgency = {t.id: task_urgency(t, today) for t in open_tasks}
-    open_tasks = sort_open_tasks(open_tasks, urgency)
-
-    cutoff = datetime.utcnow() - timedelta(days=DONE_VISIBLE_DAYS)
-    done_tasks = (tasks_query().filter(Task.status == 'done', Task.completed_at >= cutoff)
-                  .order_by(Task.completed_at.desc()).all())
+    open_tasks, urgency, done_tasks = jobs_on_board(today)
 
     # Just ticked off a car job: offer to log it in the service history.
     just_done = None
@@ -109,7 +100,7 @@ def view_task(task_id):
     if form.submit.data and form.validate_on_submit():
         new_status = form.status.data
         if new_status != task.status:
-            _set_status(task, new_status)
+            set_status(task, new_status)
         task.title = form.title.data.strip()
         task.car_id = form.car_id.data or None
         task.priority = form.priority.data
@@ -124,19 +115,11 @@ def view_task(task_id):
                            part_form=part_form, urgency=task_urgency(task), part_statuses=PART_STATUSES)
 
 
-def _set_status(task, status):
-    if status == task.status:
-        return
-    task.status = status
-    task.position = _next_position(status)
-    task.completed_at = datetime.utcnow() if status == 'done' else None
-
-
 @board.route('/board/tasks/<int:task_id>/done', methods=['POST'])
 @login_required
 def complete_task(task_id):
     task = get_task_or_404(task_id)
-    _set_status(task, 'done')
+    set_status(task, 'done')
     db.session.commit()
     flash(f'"{task.title}" ticked off.', 'success')
     if request.form.get('next'):
@@ -150,7 +133,7 @@ def complete_task(task_id):
 def reopen_task(task_id):
     """Untick a finished job and put it back on the list."""
     task = get_task_or_404(task_id)
-    _set_status(task, 'todo')
+    set_status(task, 'todo')
     db.session.commit()
     flash(f'"{task.title}" is back on the list.', 'info')
     return redirect(url_for('board.view_board'))
@@ -175,12 +158,7 @@ def log_task(task_id):
 def delete_task(task_id):
     task = get_task_or_404(task_id)
     title = task.title
-    if task.is_auto:
-        # Keep the row so the same reminder isn't raised again this cycle.
-        task.status = 'dismissed'
-        task.completed_at = datetime.utcnow()
-    else:
-        db.session.delete(task)
+    rub_off(task)
     db.session.commit()
     flash(f'"{title}" rubbed off the board.', 'success')
     return redirect(url_for('board.view_board'))
@@ -190,10 +168,7 @@ def delete_task(task_id):
 @login_required
 def wipe_done():
     """The eraser: clear the Done column now rather than waiting for it to age out."""
-    count = 0
-    for task in tasks_query().filter_by(status='done').all():
-        task.status = 'archived'
-        count += 1
+    count = wipe_done_jobs()
     db.session.commit()
     flash(f'Wiped {count} finished card(s) off the board.', 'success')
     return redirect(url_for('board.view_board'))
@@ -235,19 +210,9 @@ def add_part(task_id):
 
 
 def _change_part_status(part, status):
-    """Set a part's status and move its card to match: ordering a part for a
-    card in To do parks it in Waiting on parts, and once every part has
-    arrived a parked card goes back to To do."""
-    if status not in PART_STATUSES or status == part.status:
-        return
-    part.status = status
-    task = part.task
-    if status == 'arrived' and task.status == 'parts' and all(p.status == 'arrived' for p in task.parts):
-        _set_status(task, 'todo')
-        flash('All parts are in, so the card has moved back to To do.', 'info')
-    elif status == 'ordered' and task.status == 'todo':
-        _set_status(task, 'parts')
-        flash('Card moved to Waiting on parts.', 'info')
+    moved = change_part_status(part, status)
+    if moved:
+        flash(moved, 'info')
 
 
 @board.route('/board/parts/<int:part_id>/status', methods=['POST'])

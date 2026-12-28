@@ -163,7 +163,7 @@ shared garages). A garage belongs to one person and can have members.
    (Apple requires this in the app). Deleting asks for the password again.
 
 Later, not now: adding a car in the app, scanning a plate or VIN with the
-camera, scanning an NCT certificate, a home-screen widget, the whiteboard.
+camera, scanning an NCT certificate, a home-screen widget.
 Until then "Add a car" opens the site's page for it inside the app.
 
 Tone: the site is plain and uncluttered. Short labels, no explanatory
@@ -259,7 +259,7 @@ another phone out.
  "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ],
  "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
             "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
- "can": ["cars", "events", "lines", "papers", "reports"]}
+ "can": ["board", "cars", "events", "lines", "orders", "papers", "reports"]}
 ```
 
 - `gifts` are free reports George has given this person and they haven't used:
@@ -267,7 +267,8 @@ another phone out.
 
 - `can` names what the interface has calls for beyond the first version:
   `cars` (adding, changing and deleting a car), `events` (changing and
-  deleting an event), `reports` (reading a report). Anything not named is
+  deleting an event), `reports` (reading a report), `board` (the whiteboard).
+  Anything not named is
   still done on the site's own page.
 
 - `due` is everything tracked for the car, most pressing first. `stage` is
@@ -529,6 +530,51 @@ the last twenty jobs that took some of it.
 
 Taking something from the shelf while logging a job isn't in the interface
 yet: that is still done on the event's page on the site.
+
+### The whiteboard
+
+The garage's list of jobs, for its cars and for the garage itself. Reminders
+for what is due add themselves. `can` has `board` where the site has these.
+
+`GET /board` →
+
+```json
+{"jobs": [{"id": 12, "car_id": 7, "title": "Rear wiper", "notes": null, "status": "parts", "priority": "high",
+           "due_date": "2027-01-10", "due_mileage": null, "urgency": "soon", "reminder": null, "done": null,
+           "event_id": null, "schedule_id": null, "log_as": "Maintenance",
+           "parts": [{"id": 3, "description": "Wiper blade", "part_number": "A950S", "quantity": 1.0,
+                      "unit_cost": 18.5, "shipping": null, "total": 18.5, "status": "ordered", "shelf": null}]}],
+ "done": [ ...the same shape, ticked off in the last two weeks, newest first... ]}
+```
+
+`jobs` come in the order to show them, most pressing first. `car_id` is `null`
+for a job of the garage's own. `status` is `todo`, `parts` (waiting on parts),
+`doing` or `done`; `priority` is `normal`, `high` or `low`; `urgency` is
+`overdue`, `soon` or `null`. `reminder` is `null` for a job someone wrote up,
+else what raised it: `service`, `schedule`, `nct`, `tax`, `insurance` or
+`stock`. A part's `status` is `needed`, `ordered` or `arrived`, and `shelf` is
+the shelf item it comes off (`id`, `name`, `quantity`, `unit`).
+
+`POST /board/jobs` → `201 {"job": {...}}` and `PUT /board/jobs/<id>` →
+`{"job": {...}}` take `title` (needed), `car_id`, `status`, `priority`,
+`due_date`, `due_mileage` with `unit`, and `notes`. `PUT` replaces all of them
+but the status, which stays when it is left out. The parts stay.
+
+`POST /board/jobs/<id>/done` and `/reopen` → `{"job": {...}}`. `DELETE
+/board/jobs/<id>` → `204`; a reminder stays away until the next time it's due.
+`POST /board/wipe` → `{"wiped": 2}` takes the finished jobs off.
+
+`POST /board/jobs/<id>/parts` → `201`, `PUT /board/parts/<id>` and `DELETE
+/board/parts/<id>` answer `{"job": {...}}`, the first two with `said`, a list of
+things to tell the person. A part takes `description`, `part_number`,
+`quantity`, `unit_cost`, `shipping` and `status`; a new one also `shelf_id`,
+which fills in what is left out. Ordering a part moves its job to `parts`, and
+the last one arriving moves it back to `todo`.
+
+To log a job as an event, send its id as `job` to `POST /cars/<id>/events`. The
+job is ticked off, and its parts go on the event and come off the shelf, unless
+the event has a `cost` of its own. `said` in the answer says what the shelf was
+short of.
 
 ### The account
 

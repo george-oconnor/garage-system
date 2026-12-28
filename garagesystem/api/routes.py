@@ -11,12 +11,12 @@ from garagesystem.api import ApiError, VERSION, api, shapes, sign_in
 from garagesystem.cars.utils import change_reading, convert_mileage_to_km, first_reading
 from garagesystem.cars.forms import FUEL_TYPES, TRANSMISSIONS
 from garagesystem.models import (Car, CarReport, Device, EventLineItem, FuelLog, MaintenanceSchedule, MileageLog,
-                                 ServiceEvent, StockItem, User)
+                                 PART_STATUSES, ServiceEvent, StockItem, TASK_STATUSES, Task, TaskPart, User)
 from garagesystem.shelf.forms import STOCK_CATEGORIES, STOCK_UNITS
 from garagesystem.tenancy import (all_cars_query, current_garage, events_query, garage_id, get_car_or_404,
                                   get_event_or_404, get_fuel_log_or_404, get_line_item_or_404,
-                                  get_mileage_log_or_404, get_stock_or_404,
-                                  stock_query, tasks_query)
+                                  get_mileage_log_or_404, get_part_or_404, get_stock_or_404, get_task,
+                                  get_task_or_404, stock_query, tasks_query)
 
 EVENT_TYPES = ('Service', 'Repair', 'Maintenance', 'NCT', 'Tax', 'Insurance', 'Inspection', 'Modification',
                'Purchase', 'Other')
@@ -465,7 +465,7 @@ def car(car_id):
 
 # What the app can do on its own screens and no longer needs a page of the
 # site for. /garage sends it, so an app can tell which calls are here.
-CAN = ['cars', 'events', 'lines', 'orders', 'papers', 'reports']
+CAN = ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'reports']
 
 
 # ── Adding and changing a car ───────────────────────────────
@@ -776,10 +776,19 @@ def delete_fuel(car_id, fuel_id):
 @api.route('/cars/<int:car_id>/events', methods=['POST'])
 def add_event(car_id):
     """A job, a test or a renewal. Sent as a form when the receipt comes with
-    it: one PDF, or up to six photos, each in a part named `receipt`."""
-    from garagesystem.events.routes import RENEWAL_TYPES, _set_schedule_items, _sync_mileage_log
+    it: one PDF, or up to six photos, each in a part named `receipt`. `job` is
+    the whiteboard job this finishes: its parts go on the event."""
+    from garagesystem.events.routes import (RENEWAL_TYPES, _complete_task_with_event, _set_schedule_items,
+                                            _sync_mileage_log)
     found = get_car_or_404(car_id)
     sent = _sent()
+    job = None
+    if sent.get('job'):
+        job = get_task(_number(sent, 'job', int, most=2 ** 31 - 1))
+        if job is None or job.car_id != found.id:
+            raise ApiError(400, 'invalid', "That job isn't on the whiteboard for this car.", 'job')
+        if job.event_id:
+            raise ApiError(400, 'invalid', 'That job has already been logged.', 'job')
     kind = sent.get('type') or 'Maintenance'
     if kind not in EVENT_TYPES:
         raise ApiError(400, 'invalid', 'type must be one of: ' + ', '.join(EVENT_TYPES) + '.', 'type')
@@ -808,8 +817,10 @@ def add_event(car_id):
     _sync_mileage_log(found, event)
     if receipt is not None:
         event.invoice_filename = _keep_receipt(receipt, found.garage_id, event.id)
+    short = _complete_task_with_event(job, event) if job else []
     db.session.commit()
-    return jsonify(event=shapes.event(event), car=shapes.car(found)), 201
+    said = [f'Not enough on the shelf for: {", ".join(short)}. Nothing was taken off the shelf for it.'] if short else []
+    return jsonify(event=shapes.event(event), car=shapes.car(found), said=said), 201
 
 
 @api.route('/events/<int:event_id>', methods=['PUT'])
@@ -1409,6 +1420,141 @@ def delete_shelf_item(stock_id):
     remove_item(get_stock_or_404(stock_id))
     db.session.commit()
     return '', 204
+
+
+# ── The whiteboard ──────────────────────────────────────────
+#
+# What the whiteboard's pages do (board.routes), with the same limits.
+
+JOB_PRIORITIES = ['normal', 'high', 'low']
+
+
+@api.route('/board')
+def whiteboard():
+    """The whiteboard as its page shows it: what's to do, most pressing first,
+    then what was done in the last two weeks."""
+    from garagesystem.board.utils import jobs_on_board
+    today = _date.today()
+    to_do, _, done = jobs_on_board(today)
+    return jsonify(jobs=[shapes.job(t, today) for t in to_do], done=[shapes.job(t, today) for t in done])
+
+
+def _fill_job(task, sent):
+    from garagesystem.board.utils import set_status
+    title = _text(sent, 'title', 200, required=True)
+    car = get_car_or_404(_number(sent, 'car_id', int, most=2 ** 31 - 1)) if sent.get('car_id') else None
+    status = _one_of(sent, 'status', TASK_STATUSES, task.status or 'todo')
+    priority = _one_of(sent, 'priority', JOB_PRIORITIES, 'normal')
+    due_date, due_mileage = _day(sent, 'due_date', future=True), _km(sent, 'due_mileage')
+    task.title, task.car_id, task.priority = title, car.id if car else None, priority
+    task.due_date, task.due_mileage, task.notes = due_date, due_mileage, _text(sent, 'notes', 5000)
+    set_status(task, status)
+
+
+@api.route('/board/jobs', methods=['POST'])
+def add_job():
+    task = Task(garage_id=garage_id())
+    _fill_job(task, _sent())
+    db.session.add(task)
+    db.session.commit()
+    return jsonify(job=shapes.job(task)), 201
+
+
+@api.route('/board/jobs/<int:job_id>', methods=['PUT'])
+def change_job(job_id):
+    """Replaces what the job says, apart from its parts."""
+    task = get_task_or_404(job_id)
+    _fill_job(task, _sent())
+    db.session.commit()
+    return jsonify(job=shapes.job(task))
+
+
+@api.route('/board/jobs/<int:job_id>/done', methods=['POST'])
+def finish_job(job_id):
+    from garagesystem.board.utils import set_status
+    task = get_task_or_404(job_id)
+    set_status(task, 'done')
+    db.session.commit()
+    return jsonify(job=shapes.job(task))
+
+
+@api.route('/board/jobs/<int:job_id>/reopen', methods=['POST'])
+def reopen_job(job_id):
+    """Put a finished job back on the list."""
+    from garagesystem.board.utils import set_status
+    task = get_task_or_404(job_id)
+    if not task.is_open:
+        set_status(task, 'todo')
+    db.session.commit()
+    return jsonify(job=shapes.job(task))
+
+
+@api.route('/board/jobs/<int:job_id>', methods=['DELETE'])
+def delete_job(job_id):
+    """Rub a job off. A reminder stays away until the next time it's due."""
+    from garagesystem.board.utils import rub_off
+    rub_off(get_task_or_404(job_id))
+    db.session.commit()
+    return '', 204
+
+
+@api.route('/board/wipe', methods=['POST'])
+def wipe_board():
+    """The eraser: the finished jobs come off now."""
+    from garagesystem.board.utils import wipe_done_jobs
+    wiped = wipe_done_jobs()
+    db.session.commit()
+    return jsonify(wiped=wiped)
+
+
+@api.route('/board/jobs/<int:job_id>/parts', methods=['POST'])
+def add_job_part(job_id):
+    """A part the job needs. `shelf_id` takes it from the shelf, which fills in
+    what is left out; it leaves the shelf when the job is logged."""
+    from garagesystem.board.utils import change_part_status
+    task, sent = get_task_or_404(job_id), _sent()
+    stock = get_stock_or_404(_number(sent, 'shelf_id', int, most=2 ** 31 - 1)) if sent.get('shelf_id') else None
+    quantity = _number(sent, 'quantity', least=0.001, most=1_000_000)
+    cost = _number(sent, 'unit_cost', most=1_000_000)
+    part = TaskPart(
+        description=_text(sent, 'description', 300, required=stock is None) or stock.name,
+        part_number=_text(sent, 'part_number', 100) or (stock.part_number if stock else None),
+        quantity=1.0 if quantity is None else quantity,
+        unit_cost=stock.unit_cost if cost is None and stock else cost,
+        shipping_cost=_number(sent, 'shipping', most=1_000_000) or None,
+        status='needed', stock_item_id=stock.id if stock else None)
+    status = _one_of(sent, 'status', PART_STATUSES, 'arrived' if stock else 'needed')
+    task.parts.append(part)
+    said = [change_part_status(part, status)]
+    if stock and stock.quantity < part.quantity:
+        said.append(f'Only {stock.quantity:g} {stock.unit} of {stock.name} on the shelf.')
+    db.session.commit()
+    return jsonify(job=shapes.job(task), said=[s for s in said if s]), 201
+
+
+@api.route('/board/parts/<int:part_id>', methods=['PUT'])
+def change_job_part(part_id):
+    """Replaces what the part says. Which shelf item it comes from stays."""
+    from garagesystem.board.utils import change_part_status
+    part, sent = get_part_or_404(part_id), _sent()
+    description = _text(sent, 'description', 300, required=True)
+    quantity = _number(sent, 'quantity', required=True, least=0.001, most=1_000_000)
+    cost, shipping = _number(sent, 'unit_cost', most=1_000_000), _number(sent, 'shipping', most=1_000_000)
+    status = _one_of(sent, 'status', PART_STATUSES, part.status)
+    part.description, part.part_number = description, _text(sent, 'part_number', 100)
+    part.quantity, part.unit_cost, part.shipping_cost = quantity, cost, shipping or None
+    said = change_part_status(part, status)
+    db.session.commit()
+    return jsonify(job=shapes.job(part.task), said=[said] if said else [])
+
+
+@api.route('/board/parts/<int:part_id>', methods=['DELETE'])
+def remove_job_part(part_id):
+    part = get_part_or_404(part_id)
+    task = part.task
+    task.parts.remove(part)
+    db.session.commit()
+    return jsonify(job=shapes.job(task))
 
 
 # ── The account ─────────────────────────────────────────────
