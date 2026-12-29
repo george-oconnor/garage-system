@@ -256,6 +256,45 @@ def test_cancelling_and_keeping(bea, stripe):
     assert bea('POST', '/membership/keep').json['garage']['plan']['ending'] is False and sub['cancel_at'] is None
 
 
+def test_down_to_the_free_plan(bea, stripe):
+    assert 'plan-free' in bea('GET', '/garage').json['can']
+    # Paid for: it runs out first, like any cancelling
+    bea.join('few')
+    body = bea('POST', '/membership/free').json
+    assert body['member'] and body['garage']['plan']['key'] == 'few' and body['garage']['plan']['ending'] is True
+
+
+def test_down_from_a_plan_that_was_given(bea, stripe):
+    bea.garage().tier = 'many'
+    _db.session.commit()
+    asked = len(stripe.calls)
+    body = bea('POST', '/membership/free').json
+    assert body['garage']['plan']['key'] == 'free' and not body['member'] and len(stripe.calls) == asked
+    assert [p['key'] for p in body['plans'] if p['current']] == ['free'] and bea.garage().tier == 'free'
+    assert bea('POST', '/membership/free').json['garage']['plan']['key'] == 'free'         # again changes nothing
+
+
+def test_a_real_membership_is_not_dropped_while_trying_test_cards(app, bea, stripe):
+    bea.join('few')
+    app.config.update(STRIPE_LIVE_SECRET_KEY='sk_live_x', STRIPE_TEST_SECRET_KEY='sk_test_x', STRIPE_TEST_MODE=True)
+    _db.session.get(User, bea.user_id).is_admin = True
+    _db.session.commit()
+    answer = bea('POST', '/membership/free')
+    assert answer.status_code == 409 and 'real card' in answer.json['error']['message']
+    assert bea.garage().tier == 'few' and bea.garage().stripe_subscription_id
+
+
+def test_an_administrators_cars_are_not_said_to_be_locked(bea, stripe):
+    bea.garage().tier = 'many'
+    _db.session.add_all([Car(registration=f'12D{n}', make='Skoda', model='Fabia', garage_id=bea.garage().id) for n in range(3)])
+    _db.session.commit()
+    loses = lambda: {p['key']: p['loses'] for p in bea('GET', '/membership').json['plans']}['free']
+    assert 'One of your 3 cars stays open' in loses()[0]
+    _db.session.get(User, bea.user_id).is_admin = True
+    _db.session.commit()
+    assert loses() == []
+
+
 def test_only_the_owner(app, bea, stripe):
     bea.join('many')
     mary = create_user_with_garage('Mary', 'mary@example.com', 'x', verified=True, last_name='Murphy')
@@ -270,6 +309,7 @@ def test_only_the_owner(app, bea, stripe):
     assert ask('GET', '/membership').status_code == 403
     assert ask('POST', '/membership/quote', plan='few', interval='year').status_code == 403
     assert ask('POST', '/membership/cancel').status_code == 403
+    assert ask('POST', '/membership/free').status_code == 403
     # And the owner is told what she would lose
     loses = {p['key']: p['loses'] for p in bea('GET', '/membership').json['plans']}
     assert loses['many'] == []

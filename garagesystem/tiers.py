@@ -170,11 +170,12 @@ def _by_right(garage):
     return sorted(cars, key=lambda c: (c.opened_at is None, -(c.opened_at or _KEPT).timestamp(), c.id))
 
 
-def car_limit(garage):
-    """How many cars stay open in this garage whoever is looking, or None for all."""
+def car_limit(garage, tier=None):
+    """How many cars stay open in this garage whoever is looking, or None for
+    all: on the tier it has, or on another one it might move to."""
     if garage is None or not enforced() or any(m.role == 'owner' and m.user.is_admin for m in garage.members):
         return None
-    return of(garage).cars
+    return (tier or of(garage)).cars
 
 
 def locked_ids(garage):

@@ -31,7 +31,9 @@ def _link(endpoint, **values):
 
 def user(u):
     return {'id': u.id, 'first_name': u.first_name, 'last_name': u.last_name, 'email': u.email,
-            'units': units.told(u), 'reminder_emails': bool(u.reminder_emails)}
+            'units': units.told(u), 'reminder_emails': bool(u.reminder_emails),
+            'notifications': {how: {what: bool(getattr(u, column)) for what, column in kinds.items()}
+                              for how, kinds in u.NOTICES.items()}}
 
 
 def person(member, looking):

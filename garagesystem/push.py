@@ -4,8 +4,8 @@ A phone that has allowed notifications tells the site where they go
 (Device.push_token, set through /api/v1/device). Each night the things that
 have newly come due, or gone overdue, are sent to it through Apple's push
 service, the same things the reminder emails are about, but kept track of
-apart from them: turning the emails off doesn't stop the phone, whose own
-settings decide that.
+apart from them: turning the emails off doesn't stop the phone. Each kind has
+a switch of its own in the app (User.NOTICES), under the phone's own setting.
 
 Nothing is sent until the site is given a push key from the Apple developer
 account:
@@ -132,7 +132,7 @@ def send_due(today=None):
         try:
             for garage in Garage.query.order_by(Garage.id).all():
                 people = [m.user for m in garage.members
-                          if m.user is not None and m.user.is_verified and (m.role == 'owner' or sharing.included(garage))
+                          if m.user is not None and m.user.is_verified and m.user.reminder_push and (m.role == 'owner' or sharing.included(garage))
                           and any(d.push_token for d in m.user.devices)]
                 if not people:
                     continue

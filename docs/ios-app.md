@@ -225,7 +225,8 @@ and sign-up can be offered a strong password. Mark the fields `.username`,
 
 ```json
 "user":   {"id": 1, "first_name": "Sam", "last_name": "Byrne", "email": "a@b.ie",
-           "units": {"distance": "km", "economy": "l_per_100km"}, "reminder_emails": true}
+           "units": {"distance": "km", "economy": "l_per_100km"}, "reminder_emails": true,
+           "notifications": {"push": {"reminders": true, "reports": true, "gifts": true}, "email": {"reminders": true, "reports": true}}}
 "garage": {"id": 1, "name": "Sam's garage", "role": "owner", "cars": 2,
            "plan": {"key": "few", "name": "A Few", "cars": 5, "renews": "2027-01-25T00:00:00Z", "ending": false}}
 "device": {"id": 3, "name": "iPhone", "model": "iPhone17,1", "app_version": "1.0", "notifications": true,
@@ -264,7 +265,7 @@ another phone out.
  "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
             "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
  "garages": [{"id": 1, "name": "Sam's garage", "here": true}],
- "can": ["board", "cars", "events", "lines", "orders", "papers", "people", "plan", "reports", "watching"]}
+ "can": ["account", "board", "cars", "events", "lines", "orders", "papers", "people", "plan", "plan-free", "reports", "watching"]}
 ```
 
 - `garages` are the ones this person can work in, their own first; `here` is the
@@ -370,7 +371,7 @@ Where `can` lists `plan`. All of it is the owner's: `403 not_allowed` for anyone
             "includes": ["Up to five cars"], "loses": ["Mary Murphy won't be able to open your garage."]}]}
 ```
 
-`plans` includes the free one: moving to it is cancelling. `credit` is what comes off the next
+`plans` includes the free one, which has a call of its own (`/membership/free`). `credit` is what comes off the next
 bills, null when there is none. `late` is a renewal the bank refused: only the card can be changed.
 Somebody who isn't a `member` joins on the site's pricing page (`plans_path`), with Apple's notice first.
 
@@ -383,6 +384,8 @@ Somebody who isn't a `member` joins on the site's pricing page (`plans_path`), w
   `path` opens the same change on Stripe's page, where the bank can ask for approval or another card be used.
   Show Apple's notice before a switch with a `charge`.
 - `POST /membership/cancel` ends it when what is paid for runs out; `POST /membership/keep` takes that back.
+- `POST /membership/free` (`plan-free` in `can`) goes down to the free plan. For a `member` it is the same as
+  cancelling. A plan that was given ends there and then, and only paying brings it back: say so first.
 - `/membership/card`, through `/web-link`, is where the card is changed.
 - `path` and `/membership/card` are Stripe's own pages. Opening one from the app notes it on the subscription, so a
   dearer plan agreed there within two hours counts as sold in the app, whether the person comes back or only
@@ -691,14 +694,24 @@ read the garage again after changing them. A reading typed in miles goes up with
 `"unit": "miles"`. When something is edited and a reading goes back as it was shown,
 the site keeps the km it had.
 
-`PUT /account/reminders` `{"emails": true}` → `{"user": {...}}`, with `reminder_emails` in it.
+`PUT /account/reminders` `{"emails": true}` → `{"user": {...}}`, with `reminder_emails` in it. For an app that knows no
+others; it is the same switch as `email.reminders` below.
+
+`PUT /account/notifications` `{"push": {"gifts": false}, "email": {"reports": true}}`, any of the switches in
+`user.notifications` → `{"user": {...}}`. They are one setting for the person, on every phone they have, and the
+phone's own permission comes first. A report that couldn't be fetched is emailed whatever they say, since it is
+about their money, and so is a changed password.
+
+Where `can` lists `account`:
+
+- `PUT /account/name` `{"first_name": "Sam", "last_name": "Byrne"}`, both needed → `{"user": {...}}`.
+- `PUT /account/password` `{"current": "...", "password": "..."}` → `{"user": {...}}`. 8 to 72 characters. This
+  phone stays signed in and every other one is signed out. `403 wrong_password` when `current` isn't it.
 
 `DELETE /account` `{"password": "..."}` → `204`. Deletes the account and, if
 nobody else is in it, the garage and everything in it, and cancels a paid
 plan. `403 wrong_password`; `409 cannot_delete` with the reason in `message`.
 Say plainly that it can't be undone before sending it.
-
-Changing the name, the password or the plan happens on the site.
 
 ## Gifts
 

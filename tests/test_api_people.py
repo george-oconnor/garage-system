@@ -112,3 +112,50 @@ def test_an_older_app_is_taken_to_the_account_page(app, phones, user):
     _, key = sign_in(user, 'iPhone')
     link = app.test_client().post('/api/v1/web-link', json={'path': '/settings'}, headers={'Authorization': f'Bearer {key}'})
     assert lands(link.json['url']).endswith('/settings')
+
+
+# ── Notifications, name and password ────────────────────────
+
+def test_a_switch_for_each_kind_of_notice(phones):
+    sam, _ = phones
+    everything = {'push': {'reminders': True, 'reports': True, 'gifts': True}, 'email': {'reminders': True, 'reports': True}}
+    assert sam('GET', '/me').json['user']['notifications'] == everything
+    now = sam('PUT', '/account/notifications', push={'gifts': False}, email={'reminders': False}).json['user']
+    assert now['notifications'] == {'push': {'reminders': True, 'reports': True, 'gifts': False}, 'email': {'reminders': False, 'reports': True}}
+    assert now['reminder_emails'] is False                          # the same switch as the site's own
+    for wrong in ({'push': {'gifts': 'no'}}, {'push': {'adverts': True}}, {'email': {'gifts': True}}, {'email': True}):
+        assert sam('PUT', '/account/notifications', **wrong).status_code == 400
+    # One bad switch changes none of them
+    assert sam('PUT', '/account/notifications', push={'reports': False}, email={'gifts': True}).status_code == 400
+    assert sam('GET', '/me').json['user']['notifications']['push']['reports'] is True
+
+
+def test_changing_the_name(phones):
+    sam, _ = phones
+    assert 'account' in sam('GET', '/garage').json['can']
+    user = sam('PUT', '/account/name', first_name=' Samantha ', last_name="O'Byrne").json['user']
+    assert (user['first_name'], user['last_name']) == ('Samantha', "O'Byrne")
+    for wrong, field in (({'first_name': 'Sam'}, 'last_name'), ({'first_name': '<b>', 'last_name': 'Byrne'}, 'first_name')):
+        answer = sam('PUT', '/account/name', **wrong)
+        assert answer.status_code == 400 and answer.json['error']['field'] == field
+    assert _db.session.get(User, sam.id).first_name == 'Samantha'
+
+
+def test_changing_the_password(app, phones):
+    from garagesystem import bcrypt
+    sam, mary = phones
+    user = _db.session.get(User, sam.id)
+    user.password = bcrypt.generate_password_hash('old password').decode()
+    _db.session.commit()
+    _, other = sign_in(user, 'Old iPhone')
+    refused = sam('PUT', '/account/password', current='a guess', password='new password')
+    assert refused.status_code == 403 and refused.json['error']['code'] == 'wrong_password'
+    short = sam('PUT', '/account/password', current='old password', password='short')
+    assert short.status_code == 400 and short.json['error']['field'] == 'password'
+    assert sam('PUT', '/account/password', password='new password').status_code == 400 and mail.outbox == []
+    assert sam('PUT', '/account/password', current='old password', password='new password').status_code == 200
+    assert bcrypt.check_password_hash(_db.session.get(User, sam.id).password, 'new password')
+    assert [m['to'] for m in mail.outbox] == ['sam@example.com'] and 'password was changed' in mail.outbox[0]['subject']
+    # This phone stays signed in, the other doesn't, and nobody else's is touched
+    assert sam('GET', '/me').status_code == 200 and mary('GET', '/me').status_code == 200
+    assert app.test_client().get('/api/v1/me', headers={'Authorization': f'Bearer {other}'}).status_code == 401

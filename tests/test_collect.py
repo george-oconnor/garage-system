@@ -61,6 +61,23 @@ def test_a_finished_check_is_collected_and_its_buyer_told_once(app, buyer, api, 
     assert not any(collect.run(NOW + timedelta(minutes=4)).values()) and len(mail.outbox) == 1 and len(apns.got) == 1
 
 
+def test_only_in_the_ways_they_want(app, buyer, api, apns):
+    _phone(buyer)
+    buyer.report_push = False
+    first = _pending(buyer, buyer.car_id)
+    api['answers'] = [DONE]
+    assert collect.run(NOW)['told'] == 1 and apns.got == [] and len(mail.outbox) == 1
+    buyer.report_push, buyer.report_emails = True, False
+    second = _pending(buyer, buyer.car_id)
+    api['answers'] = [DONE]
+    assert collect.run(NOW)['told'] == 0 and len(apns.got) == 1 and len(mail.outbox) == 1
+    assert (first.tell, second.tell) == (None, None)
+    # One that couldn't be fetched is emailed all the same
+    _pending(buyer, buyer.car_id)
+    api['answers'] = [NONE]
+    assert collect.run(NOW)['told'] == 1 and len(mail.outbox) == 2
+
+
 def test_one_finished_while_its_page_is_open_needs_no_message(app, shop, buyer, api):
     report = _pending(buyer, buyer.car_id)
     report.date_added = datetime.utcnow()

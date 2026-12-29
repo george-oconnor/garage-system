@@ -33,6 +33,12 @@ class User(db.Model, UserMixin):
     terms_accepted_at = db.Column(db.DateTime, nullable=True)
     # Email me when something comes due. Off = whiteboard and dashboard only.
     reminder_emails = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
+    # The other things they can be told of, each its own switch in the app
+    # (NOTICES below): on their phones, and by email.
+    reminder_push = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
+    report_push = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
+    gift_push = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
+    report_emails = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
     # How they are shown distances and fuel economy: km or mi, l100 or mpg
     # (garagesystem/units.py). Everything is stored in km and L/100 km.
     distance_unit = db.Column(db.String(5), nullable=False, default='km', server_default='km')
@@ -53,6 +59,10 @@ class User(db.Model, UserMixin):
     vouchers = db.relationship('ReportVoucher', backref='user', lazy=True, cascade='all, delete-orphan')
     devices = db.relationship('Device', backref='user', lazy=True, cascade='all, delete-orphan',
                               order_by='Device.id')
+
+    # The switches as the app names them: how, about what, and the column it is.
+    NOTICES = {'push': {'reminders': 'reminder_push', 'reports': 'report_push', 'gifts': 'gift_push'},
+               'email': {'reminders': 'reminder_emails', 'reports': 'report_emails'}}
 
     def __repr__(self):
         return f'User({self.email})'

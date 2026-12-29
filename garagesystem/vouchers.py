@@ -76,7 +76,7 @@ def tell(voucher):
     from garagesystem import push
     from garagesystem.cars import reports
     user = voucher.user
-    if not push.configured() or not any(d.push_token for d in user.devices):
+    if not user.gift_push or not push.configured() or not any(d.push_token for d in user.devices):
         return 0
     cars = [c for c in user.garage.cars if not c.watching] if user.garage else []
     data = {'gift': voucher.id, **({'car_id': cars[0].id} if len(cars) == 1 else {})}

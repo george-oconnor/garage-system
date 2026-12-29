@@ -72,10 +72,12 @@ def device_for(key):
     return Device.query.filter_by(key_hash=_hash(key)).first()
 
 
-def sign_out_everywhere(user):
+def sign_out_everywhere(user, but=None):
     """Every phone signed in to this account loses its key: after a password
-    change, since whoever knew the old one may have signed a phone in."""
-    Device.query.filter_by(user_id=user.id).delete()
+    change, since whoever knew the old one may have signed a phone in. but is
+    the phone it was changed on, which stays."""
+    phones = Device.query.filter_by(user_id=user.id)
+    (phones.filter(Device.id != but.id) if but else phones).delete()
 
 
 def _bearer():

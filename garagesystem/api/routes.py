@@ -474,7 +474,7 @@ def car(car_id):
 
 # What the app can do on its own screens and no longer needs a page of the
 # site for. /garage sends it, so an app can tell which calls are here.
-CAN = ['board', 'cars', 'events', 'lines', 'order-watch', 'orders', 'papers', 'people', 'plan', 'reports', 'watching']
+CAN = ['account', 'board', 'cars', 'events', 'lines', 'order-watch', 'orders', 'papers', 'people', 'plan', 'plan-free', 'reports', 'watching']
 
 
 # ── The people in the garage ────────────────────────────────
@@ -1564,7 +1564,8 @@ def _loses(place, tier):
                else f'The {len(others)} people you share with')
         said.append(f"{who} won't be able to open your garage.")
     have = sum(1 for c in place.cars if not c.watching)
-    if tier.cars is not None and have > tier.cars:
+    # An administrator's cars are never locked, whatever the plan.
+    if tiers.car_limit(place, tier) is not None and have > tier.cars:
         rest = have - tier.cars
         stay = 'One of your' if tier.cars == 1 else f'{tier.cars} of your'
         said.append(f"{stay} {have} cars {'stays' if tier.cars == 1 else 'stay'} open, and you can pick which, once. "
@@ -1661,6 +1662,20 @@ def membership_cancel():
 @limiter.limit('20 per hour')
 def membership_keep():
     return _set_ending(False)
+
+
+@api.route('/membership/free', methods=['POST'])
+@limiter.limit('20 per hour')
+def membership_free():
+    """Down to the free plan. One that is paid for is cancelled, as above; one that was given ends now."""
+    place = _owned_garage()
+    try:
+        memberships.to_free(place)
+    except memberships.NoChange as e:
+        raise ApiError(409, 'no_change', str(e))
+    except payments.PaymentError as e:
+        raise _not_now(place, e)
+    return _plan(place)
 
 
 def _set_ending(ending):
@@ -1917,6 +1932,69 @@ def set_reminder_emails():
         raise ApiError(400, 'invalid', 'emails must be true or false.', 'emails')
     current_user.reminder_emails = sent['emails']
     db.session.commit()
+    return jsonify(user=shapes.user(current_user))
+
+
+@api.route('/account/notifications', methods=['PUT'])
+def set_notifications():
+    """What they are told of, and how: any of the switches in User.NOTICES,
+    as {"push": {"gifts": false}}. Those left out stay as they are."""
+    sent = _sent()
+    changes = {}
+    for how, kinds in User.NOTICES.items():
+        asked = sent.get(how, {})
+        if not isinstance(asked, dict):
+            raise ApiError(400, 'invalid', f'{how} must be a set of switches.', how)
+        for what, on in asked.items():
+            if what not in kinds or not isinstance(on, bool):
+                raise ApiError(400, 'invalid', f'{how} takes true or false for: {", ".join(kinds)}.', how)
+            changes[kinds[what]] = on
+    for column, on in changes.items():
+        setattr(current_user, column, on)
+    db.session.commit()
+    return jsonify(user=shapes.user(current_user))
+
+
+def _checked(form, names):
+    """The Account page's own rules for a form, or what is wrong with the first field that breaks one."""
+    if not form.validate():
+        name = next((n for n in names if form[n].errors), None)
+        raise ApiError(400, 'invalid', f'{form[name].label.text}: {form[name].errors[0]}' if name else "That can't be saved.", name)
+
+
+@api.route('/account/name', methods=['PUT'])
+@limiter.limit('30 per hour')
+def change_my_name():
+    from werkzeug.datastructures import MultiDict
+    from garagesystem.users.forms import NameForm
+    sent, names = _sent(), ('first_name', 'last_name')
+    form = NameForm(formdata=MultiDict({n: _text(sent, n, 200) or '' for n in names}), meta={'csrf': False})
+    _checked(form, names)
+    current_user.first_name, current_user.last_name = form.first_name.data, form.last_name.data
+    db.session.commit()
+    return jsonify(user=shapes.user(current_user))
+
+
+@api.route('/account/password', methods=['PUT'])
+@limiter.limit('10 per hour')
+def change_my_password():
+    """As the Account page does it. Every other phone is signed out; this one stays."""
+    from werkzeug.datastructures import MultiDict
+    from garagesystem import bcrypt
+    from garagesystem.api import sign_out_everywhere
+    from garagesystem.users.forms import ChangePasswordForm
+    from garagesystem.users.routes import _password_matches
+    from garagesystem.users.utils import send_password_changed_email
+    sent = _sent()
+    now, new = (sent.get(n) if isinstance(sent.get(n), str) else '' for n in ('current', 'password'))
+    form = ChangePasswordForm(formdata=MultiDict({'current_password': now, 'password': new, 'confirm_password': new}), meta={'csrf': False})
+    _checked(form, ('current_password', 'password'))
+    if not _password_matches(current_user, now):
+        raise ApiError(403, 'wrong_password', "That isn't your current password.", 'current')
+    current_user.password = bcrypt.generate_password_hash(new).decode('utf-8')
+    sign_out_everywhere(current_user, but=g.device)
+    db.session.commit()
+    send_password_changed_email(current_user)
     return jsonify(user=shapes.user(current_user))
 
 

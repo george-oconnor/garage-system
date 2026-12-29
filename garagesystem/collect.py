@@ -125,6 +125,8 @@ def _tell(report, now):
         _push(report, user, headline, more)
     if not _claim(report, 'email', None):
         return False
+    if report.status == 'ready' and not user.report_emails:
+        return False        # one that failed is always emailed: it says what became of their money
     if _email(report, user, headline, more):
         return True
     if report.asked_at is not None and report.asked_at > now - KEEP_TRYING:
@@ -137,7 +139,7 @@ def _tell(report, now):
 
 def _push(report, user, headline, more):
     from garagesystem import push
-    if not push.configured() or not any(d.push_token for d in user.devices):
+    if not user.report_push or not push.configured() or not any(d.push_token for d in user.devices):
         return
     car = report.car
     data = {'car_id': car.id, 'kind': 'report', 'name': reports.KINDS[report.kind].name}

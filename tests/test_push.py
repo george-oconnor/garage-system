@@ -89,6 +89,17 @@ def test_turning_the_emails_off_does_not_stop_the_phone(app, user, apns):
     assert push.send_due(TODAY)['sent'] == 2
 
 
+def test_reminders_turned_off_in_the_app(app, user, apns):
+    _phone(user)
+    _due(user)
+    user.reminder_push = False
+    _db.session.commit()
+    assert push.send_due(TODAY)['sent'] == 0 and apns.got == [] and user.reminder_emails
+    user.reminder_push = True
+    _db.session.commit()
+    assert push.send_due(TODAY)['sent'] == 2
+
+
 def test_a_lot_at_once_is_one_notification(app, user, apns):
     for n in range(3):
         car = make_car(registration=f'25{n}D1', year=2025)

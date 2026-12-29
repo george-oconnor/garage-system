@@ -566,6 +566,20 @@ def set_ending(garage, ending):
     return apply(garage, subscription)
 
 
+def to_free(garage):
+    """Go down to the free plan: at the end of what is paid for, or at once
+    when the plan was given and there is nothing to run out."""
+    if has_membership(garage):
+        return set_ending(garage, True)
+    if garage.stripe_subscription_id and garage.stripe_live and garage.sub_status in PAID:
+        # An administrator, with the test switch on: the garage would go free and the card go on being charged.
+        raise NoChange('This plan is paid for with a real card. Turn off test cards to cancel it.')
+    _forget_other_mode(garage)
+    garage.tier = 'free'
+    db.session.commit()
+    return garage
+
+
 def credit(garage):
     """What Stripe holds for this garage's next bills, in cents, or None when it can't be asked."""
     try:
