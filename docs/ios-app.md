@@ -854,7 +854,15 @@ has the discount or can't buy a plan, and each report's `plan_price` is what
 it would cost there (null for the History Check, which no plan discounts).
 `needs_mileage` is true when a reading is all a report is waiting for, and
 `at_mileage` is the reading it will be asked for at. `site_credit` true is an
-administrator, who can also have a report on the site's credit from its `path`.
+administrator, who can also have a report on the site's own One Auto credit:
+each report's `site_cost` is what that takes from it (null for everyone else).
+
+`POST /cars/<id>/reports` `{"report": "dealer_history", "cost": 3.0}` orders one
+that way, at once and with no card → `201 {"report": 9, "status": "ready",
+"path": "/cars/7/reports/9"}`. `status` can be `pending`: opening the report
+asks again. `404` for anyone but an administrator, `409 price` when `cost` isn't
+what it costs now, `409 refused` past the day's spending limit, and `502
+not_fetched` when the supplier had nothing. Confirm it first: it spends money.
 
 **Ordering a report.** `can` in `/garage` lists `orders` when the site has these.
 
@@ -883,7 +891,7 @@ answer is `403`: code `plan` when a bigger plan has more (offer the plans),
 |---|---|
 | `report` | its `key` |
 | `price` | what the app showed. If it has changed the answer is `409 price` and nothing is ordered |
-| `agree` | true: they asked for it straight away and know it can't be cancelled |
+| `agree` | true: they accepted the terms, on a screen that says it is delivered straight away and can't be cancelled after |
 | `car_id` | for one of the garage's cars |
 | `registration`, `mileage`, `unit` | for any other, looked up through `/shop/plate` |
 | `annual` | how far it is driven in a year, in the same `unit`, when `asks_distance` |

@@ -790,6 +790,38 @@ def report(car_id, report_id):
     return jsonify(report=layout.document(found, row, kind, refunded))
 
 
+@api.route('/cars/<int:car_id>/reports', methods=['POST'])
+@limiter.limit('30 per hour')
+def order_on_credit(car_id):
+    """Order a report on the site's own credit, as an administrator's button
+    on the report's order page does (cars.order_report). It is ordered there
+    and then, with no card. cost is what the app showed: if it has changed,
+    nothing is ordered."""
+    from garagesystem import vouchers
+    from garagesystem.cars import reports
+    from garagesystem.cars.utils import compute_car_insights
+    found = get_car_or_404(car_id)
+    if not current_user.is_admin:
+        raise ApiError(404, 'not_found', "That isn't here.")
+    sent = _sent()
+    kind = reports.KINDS.get(sent.get('report') if isinstance(sent.get('report'), str) else '')
+    if kind is None or kind not in reports.on_offer(current_user, found):
+        raise ApiError(404, 'not_found', "That report can't be had for this car.", 'report')
+    if vouchers.held(current_user, kind.key) is not None:
+        raise ApiError(409, 'free', f'You have a free {kind.name} waiting. Use that instead.')
+    if round((_number(sent, 'cost', required=True) or 0) * 100) != kind.cost_cents:
+        raise ApiError(409, 'price', f'It now costs €{kind.cost_cents / 100:.2f}. Check it and try again.', 'cost')
+    problem = reports.missing_for(found, kind)
+    if problem:
+        raise ApiError(409, 'needs', problem)
+    row, error = reports.order(found, kind, current_user, annual_km=compute_car_insights(found).get('annual_mileage'))
+    if row is None:
+        raise ApiError(409, 'refused', error)
+    if row.status == 'failed':
+        raise ApiError(502, 'not_fetched', f'{kind.name} could not be fetched: {row.error}')
+    return jsonify(report=row.id, status=row.status, path=f'/cars/{found.id}/reports/{row.id}'), 201
+
+
 @api.route('/cars/<int:car_id>/reports/<int:report_id>/use', methods=['POST'])
 def use_report(car_id, report_id):
     """Add a schedule report's items to the car's schedule, or a dealer
@@ -1257,6 +1289,8 @@ def shop():
                 on_sale.append({
                     'car_id': found.id, 'key': kind.key, 'name': kind.name, 'about': kind.blurb, 'price': price / 100,
                     'plan_price': less / 100 if less else None,
+                    # What it takes from the site's own credit, for an administrator (order_on_credit).
+                    'site_cost': kind.cost_cents / 100 if current_user.is_admin else None,
                     'needs': reports.missing_for(found, kind),
                     # Asked for at the car's latest reading, so it is worth showing which.
                     'at_mileage': found.latest_mileage if kind.needs_mileage else None,
@@ -1285,7 +1319,7 @@ def shop():
                     'path': '/check'}
     return jsonify(selling=bool(selling or plans), plans=plans, plans_path='/pricing', reports=on_sale, bought=bought,
                    kept=kept, by_plate=by_plate, saving=_saving(saving),
-                   # An administrator can have a report on the site's own credit, from its page on the site.
+                   # An administrator can have a report on the site's own credit (order_on_credit).
                    site_credit=bool(selling and current_user.is_admin))
 
 

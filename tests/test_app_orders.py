@@ -1,10 +1,12 @@
 """Reports chosen and ordered on the app's own screens: a car looked up by
 its plate, the order, Stripe's page and back (api.routes, api.pages)."""
+from datetime import date
+
 import pytest
 
 from garagesystem import db as _db, payments
 from garagesystem.api import sign_in
-from garagesystem.models import AppleToken, Car, MileageLog, Purchase, VehicleLookup
+from garagesystem.models import AppleToken, Car, CarReport, MileageLog, Purchase, VehicleLookup
 from tests.test_checks import CHECK, member, world  # noqa: F401  (fixtures)
 from tests.test_inapp import _apple_token
 from tests.test_payments import FAILED
@@ -312,3 +314,55 @@ def test_stripe_not_answering(phone, monkeypatch):
     monkeypatch.setattr(payments, 'open_page', broken)
     r = phone.order()
     assert r.status_code == 502 and 'Nothing was charged' in r.json['error']['message']
+
+
+# ── On the site's own credit ────────────────────────────────
+
+@pytest.fixture
+def boss(phone, member):
+    """An administrator with one car, read at 91,000 km."""
+    member.is_admin = True
+    car = Car(garage_id=member.garage.id, registration='201D1', make='Skoda', model='Octavia')
+    _db.session.add(car)
+    _db.session.flush()
+    _db.session.add(MileageLog(car_id=car.id, date=date.today(), mileage=91000))
+    _db.session.commit()
+    return car
+
+
+def test_an_administrator_orders_on_the_sites_credit(phone, boss, world):
+    body = phone.get('/shop').json
+    assert body['site_credit'] is True
+    assert {r['key']: r['site_cost'] for r in body['reports']}['valuation'] == 0.84
+    world['answers'] = [Answer(VALUATION)]
+    r = phone.post(f'/cars/{boss.id}/reports', report='valuation', cost=0.84)
+    assert r.status_code == 201, r.json
+    row = CarReport.query.one()
+    assert r.json == {'report': row.id, 'status': 'ready', 'path': f'/cars/{boss.id}/reports/{row.id}'}
+    assert (row.kind, row.mileage, row.cost_cents) == ('valuation', 91000, 84)
+    assert Purchase.query.count() == 0 and world['stripe'].made('/checkout/sessions') == []
+
+
+def test_nobody_else_can_use_the_sites_credit(phone, boss, member, world):
+    member.is_admin = False
+    _db.session.commit()
+    body = phone.get('/shop').json
+    assert body['site_credit'] is False and body['reports'] and all(r['site_cost'] is None for r in body['reports'])
+    assert phone.post(f'/cars/{boss.id}/reports', report='valuation', cost=0.84).status_code == 404
+    assert CarReport.query.count() == 0 and world['calls'] == []
+
+
+def test_the_sites_credit_isnt_spent_by_mistake(app, phone, boss, world):
+    def error(**sent):
+        r = phone.post(f'/cars/{boss.id}/reports', **{'report': 'valuation', 'cost': 0.84, **sent})
+        return r.status_code, r.json['error']['code']
+    assert error(cost=0.5) == (409, 'price') and error(cost=None)[0] == 400
+    assert error(report='nonsense') == (404, 'not_found')
+    assert error(report='dealer_history', cost=3) == (409, 'needs')                    # no VIN
+    app.config['CAR_REPORTS_DAILY_CAP_EUR'] = 0.5
+    assert error() == (409, 'refused')
+    assert CarReport.query.count() == 0 and world['calls'] == []
+    app.config['CAR_REPORTS_DAILY_CAP_EUR'] = 20
+    world['answers'] = [Answer(FAILED)]
+    assert error() == (502, 'not_fetched')
+    assert CarReport.query.one().cost_cents == 0
