@@ -342,14 +342,16 @@ def _deliver(purchase, now):
         current_app.logger.exception(f'purchase {purchase.id}: ordering the report broke')
         return refund(db.session.get(Purchase, purchase.id), 'Something went wrong on our side.')
     if report is None or report.status == 'failed':
-        return refund(purchase, error or 'The report could not be fetched.')
+        from garagesystem.cars import norecord
+        return refund(purchase, error or 'The report could not be fetched.', kind.key in norecord.kinds_for(car))
     return purchase
 
 
-def refund(purchase, reason):
-    """Give the whole payment back. If Stripe won't, the purchase is marked as
+def refund(purchase, reason, nothing=False):
+    """Give the whole payment back. nothing: the provider has no such report
+    for the car, so there is no use in their trying again. If Stripe won't, the purchase is marked as
     owed a refund and the error is logged for a person to deal with."""
-    purchase.error = str(reason or '')[:300]
+    purchase.error, purchase.none_held = str(reason or '')[:300], nothing
     try:
         if not purchase.stripe_payment_intent:
             raise PaymentError('no payment to refund')
@@ -373,7 +375,8 @@ def report_failed(report):
     vouchers.report_failed(report)          # had for nothing: the free one is theirs to use again
     purchase = Purchase.query.filter_by(report_id=report.id, status='delivered').first()
     if purchase is not None:
-        refund(purchase, report.error or 'The report could not be prepared.')
+        from garagesystem.cars import norecord
+        refund(purchase, report.error or 'The report could not be prepared.', report.kind in norecord.kinds_for(report.car))
     return purchase
 
 

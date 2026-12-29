@@ -282,7 +282,8 @@ def test_refunded_when_the_report_fails(app, shop, buyer, stripe, api):
     # Told in a pop-up they have to close, not a strip across the top
     popup = page[page.index('id="refundModal"'):page.index("getElementById('refundModal')")]
     assert 'We&#39;re Sorry' in popup or "We're Sorry" in popup
-    assert 'There was a problem fetching the valuation for your car. You have been refunded €2.99.' in popup
+    assert 'Sorry, we couldn&#39;t get your Valuation.' in popup and 'You have been refunded €2.99.' in popup
+    assert 'can&#39;t put a value on this car' in popup and 'We won&#39;t offer it for this car again.' in popup
     assert 'bootstrap.Modal' in page and 'alert-refund' not in page
     assert 'One Auto' not in page and 'No data found' not in page                # the supplier's wording stays with us
     purchase = Purchase.query.one()

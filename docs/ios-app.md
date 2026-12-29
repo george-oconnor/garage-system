@@ -902,8 +902,18 @@ Coming back from it, a page says how it went, with a button to
 `toomanycars://done`: close the browser. Then `GET /orders/<id>` →
 `{"order": 12, "status": "delivered", "car_id": 7, "path": "/cars/7/reports/9"}`.
 `status` is `created` (not paid), `paid` (being fetched: ask again in a few
-seconds), `delivered`, `refunded`, `refund_due` or `expired`. A car that
-wasn't in the garage is put under "Cars I'm Looking At", whichever report it was.
+seconds), `delivered`, `refunded`, `refund_due` or `expired`. For the two
+refunds, `title`, `why` and `money` say what happened in words to show as they
+are, and `again` is false when the supplier has nothing for that car, so there
+is no use in ordering it again: the report also leaves `/shop` for that car.
+It comes back if the car's VIN (or plate) is corrected.
+
+With `order-watch` in `can`, ask `GET /orders/<id>?watch=1` every couple of
+seconds while the browser is open, and close it once `status` is no longer
+`created`: how it went is then the app's own to show. This asks nothing of
+Stripe, so ask once more without `watch` after the browser closes.
+
+A car that wasn't in the garage is put under "Cars I'm Looking At", whichever report it was.
 
 A report is a rich page (charts, timelines), so the first version shows
 reports in the in-app browser, not natively.

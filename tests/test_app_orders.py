@@ -196,7 +196,8 @@ def test_a_check_ordered_paid_for_and_read(phone, world):
     assert purchase.channel == 'ios' and purchase.apple_token_id == AppleToken.query.one().id and purchase.amount_cents == 1999
     # The browser goes straight on to Stripe's page.
     assert phone.follow(r.json['url']).headers['Location'].startswith('https://checkout.stripe.test/')
-    assert phone.get(f'/orders/{purchase.id}').json == {'order': purchase.id, 'status': 'created', 'car_id': None, 'path': None}
+    assert phone.get(f'/orders/{purchase.id}').json == {
+        'order': purchase.id, 'status': 'created', 'car_id': None, 'path': None, 'title': None, 'why': None, 'money': None, 'again': None}
     world['stripe'].pay(purchase.stripe_session_id)
     world['answers'] = [Answer(CHECK)]
     page = phone.browser.get(f'/app/paid/{purchase.id}').get_data(as_text=True)

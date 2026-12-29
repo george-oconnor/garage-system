@@ -6,7 +6,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_login import current_user, login_required
 
 from garagesystem import analytics, checks, csrf, db, limiter, memberships, payments, sharing, tiers, units
-from garagesystem.cars import reports
+from garagesystem.cars import norecord, reports
 from garagesystem.models import Car, Purchase
 from garagesystem.main.routes import front_door
 from garagesystem.tenancy import all_cars_query, current_garage, garage_id
@@ -43,13 +43,8 @@ def _told_refunded(purchase):
     """Say the money has gone back, if it has. purchase.error is the
     supplier's own wording, kept for the Admin page."""
     kind = reports.KINDS.get(purchase.kind)
-    name = kind.name.lower() if kind else 'report'
-    if purchase.status == 'refunded':
-        flash(f"There was a problem fetching the {name} for your car. "
-              f"You have been refunded {euro(purchase.amount_cents)}.", 'refund')
-    elif purchase.status == 'refund_due':
-        flash(f"There was a problem fetching the {name} for your car. "
-              f"Your {euro(purchase.amount_cents)} will be refunded.", 'refund')
+    if purchase.status in ('refunded', 'refund_due'):
+        flash(f'{norecord.sorry(kind)}. {norecord.why(kind, purchase.none_held)} {norecord.money(purchase)}', 'refund')
     if purchase.status in ('refunded', 'refund_due'):
         analytics.refunded(purchase)
         return True
@@ -177,6 +172,9 @@ def check():
         found = lookup.lookup_vehicle(reg, current_user, garage_id())
         if not found.data:
             flash(found.error or lookup.NOT_FOUND_MESSAGE.split('.')[0] + '.', 'warning')
+            return redirect(url_for('shop.check'))
+        if checks.KIND in norecord.kinds_for_plate(current_garage(), reg):
+            flash(norecord.not_offered(checks.kind()), 'warning')
             return redirect(url_for('shop.check'))
     else:
         looked_up = lookup.waiting_car(session)

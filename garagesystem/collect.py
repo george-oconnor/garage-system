@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from flask import current_app, url_for
 
 from garagesystem import db
-from garagesystem.cars import reports
+from garagesystem.cars import norecord, reports
 from garagesystem.mail import send_email
 from garagesystem.models import CarReport, Purchase, User
 
@@ -102,10 +102,8 @@ def _words(report, user):
         return f'Your {name} is ready', ''
     headline = f"Your {name} couldn't be fetched"
     bought = Purchase.query.filter_by(report_id=report.id).first()
-    if bought is not None and bought.status == 'refunded':
-        return headline, f'You have been refunded €{bought.amount_cents / 100:.2f}.'
-    if bought is not None and bought.status == 'refund_due':
-        return headline, f'Your refund of €{bought.amount_cents / 100:.2f} is on its way.'
+    if bought is not None and bought.status in ('refunded', 'refund_due'):
+        return headline, norecord.money(bought)
     from garagesystem import vouchers
     if vouchers.held(user, report.kind) is not None:
         return headline, f'Your free {name} is still yours to use.'
@@ -166,6 +164,9 @@ def _email(report, user, headline, more):
             label, link = 'Open the car', url_for('cars.view_car', car_id=car.id, _external=True)
     happened = 'is ready' if report.status == 'ready' else "couldn't be fetched"
     lines = [f'Hi {user.display_name},', f'Your {name} for the {car.make} {car.model} ({car.registration}) {happened}.']
+    if report.status == 'failed':
+        kind = reports.KINDS[report.kind]
+        lines.append(f"We're sorry about that. {norecord.why(kind, report.kind in norecord.kinds_for(car))}")
     if more:
         lines.append(more)
     app_name = current_app.config.get('APP_NAME', 'Too Many Cars')

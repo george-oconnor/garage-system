@@ -34,7 +34,7 @@ def test_a_new_car_starts_from_what_the_register_says(phone, provider):
     assert r.status_code == 200 and r.json['found'] is False and r.json['said'] and r.json['car']['make'] is None
     assert r.json['car']['registration'] == '00-D-1' and r.json['car']['year'] == 2000
     assert client.post('/api/v1/cars/lookup', headers=key, json={}).status_code == 400
-    assert client.get('/api/v1/garage', headers=key).json['can'] == ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'people', 'plan', 'reports',
+    assert client.get('/api/v1/garage', headers=key).json['can'] == ['board', 'cars', 'events', 'lines', 'order-watch', 'orders', 'papers', 'people', 'plan', 'reports',
                                                                           'watching']
     assert client.post('/api/v1/cars/lookup', json={'registration': '201D12345'}).status_code == 401
 
@@ -363,7 +363,8 @@ def test_a_report_with_nothing_to_show_and_nobody_elses(phone):
     waiting = _read(phone, car, _report(car, 'valuation', status='pending'))
     assert waiting['status'] == 'pending' and waiting['blocks'] == [] and 'still preparing' in waiting['notice']['text']
     failed = _read(phone, car, _report(car, 'schedule', status='failed', error='Vehicle not covered'))
-    assert failed['notice'] == {'text': 'This report could not be fetched: Vehicle not covered.', 'tone': 'bad'}
+    assert failed['notice']['tone'] == 'bad' and failed['notice']['text'].startswith("Sorry, we couldn't get your Manufacturer's")
+    assert 'not covered' not in failed['notice']['text']                         # the supplier's wording stays with us
     gone = _read(phone, car, _report(car, 'build_sheet', status='expired'))
     assert gone['notice'] == {'text': 'This report was yours to read for 24 hours and is no longer held.'}
     old = _report(car, 'no_longer_a_kind')

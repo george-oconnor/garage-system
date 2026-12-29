@@ -81,7 +81,7 @@ def pay(purchase_id):
 def paid(purchase_id):
     """Back from Stripe's page, paid or not. The report itself is read in
     the app, so this says how it went and leads back there."""
-    from garagesystem.cars import reports
+    from garagesystem.cars import norecord, reports
     from garagesystem.shop.routes import ask_stripe
     purchase = _mine(purchase_id)
     ask_stripe(purchase)
@@ -91,4 +91,5 @@ def paid(purchase_id):
         analytics.refunded(purchase)
     kind = reports.KINDS.get(purchase.kind)
     name = kind.name if kind else 'Report'
-    return render_template('api/paid.html', title=name, name=name, purchase=purchase)
+    return render_template('api/paid.html', title=name, name=name, purchase=purchase,
+                           sorry=norecord.sorry(kind), why=norecord.why(kind, purchase.none_held), money=norecord.money(purchase))

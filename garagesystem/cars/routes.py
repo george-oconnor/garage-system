@@ -4,7 +4,7 @@ from datetime import datetime, date
 
 from garagesystem import db, limiter, payments, tiers, units, uploads
 from garagesystem.models import Car, CarReport, MileageLog, MaintenanceSchedule
-from garagesystem.cars import cartell, certs, check_slides, past, photos, plan, reports, welcome
+from garagesystem.cars import cartell, certs, check_slides, norecord, past, photos, plan, reports, welcome
 from garagesystem.cars import vin as vins
 from garagesystem.tenancy import (all_cars_query, cars_query, current_garage, garage_id, get_car_or_404,
                                   get_mileage_log_or_404, watched_query)
@@ -526,7 +526,7 @@ def order_report(car_id, kind):
         abort(404)
     card_price = reports.customer_price(kind, current_garage()) if payments.open_to(current_user) and voucher is None else None
     by_card = card_price is not None and (not current_user.is_admin or request.values.get('card') == '1')
-    problem = reports.missing_for(car, kind)
+    problem = (norecord.not_offered(kind) if kind.key in norecord.kinds_for(car) else None) or reports.missing_for(car, kind)
     if request.method == 'POST' and not problem and by_card:
         if not request.form.get('agree'):
             flash('Tick the box to have it delivered straight away.', 'warning')
@@ -551,7 +551,9 @@ def order_report(car_id, kind):
             flash(error, 'danger')
             return redirect(url_for('cars.view_car', car_id=car.id))
         if report.status == 'failed':
-            flash(f'{kind.name} could not be fetched: {report.error}', 'danger')
+            why = norecord.why(kind, kind.key in norecord.kinds_for(car))
+            said = f' The supplier said: {report.error}' if current_user.is_admin else ''
+            flash(f'{norecord.sorry(kind)}. {why}{said}', 'danger')
             return redirect(url_for('cars.view_car', car_id=car.id))
         if kind.key == 'refresh':
             flash('Car details refreshed from the register.', 'success')
@@ -588,10 +590,9 @@ def view_report(car_id, report_id):
             if bought is not None and bought.status == 'refunded':
                 from garagesystem import analytics
                 analytics.refunded(bought)
-                flash(f"There was a problem fetching the {kind.name.lower()} for your car. "
-                      f"You have been refunded €{bought.amount_cents / 100:.2f}.", 'refund')
+                flash(f'{norecord.sorry(kind)}. {norecord.why(kind, bought.none_held)} {norecord.money(bought)}', 'refund')
             else:
-                flash(f"The {kind.name} couldn't be fetched.", 'warning')
+                flash(f'{norecord.sorry(kind)}. {norecord.why(kind, kind.key in norecord.kinds_for(car))}', 'warning')
     if report.status == 'failed':       # nothing in it to read
         return redirect(url_for('cars.view_car', car_id=car.id))
     is_check = report.kind == 'history_check' and report.status == 'ready'

@@ -18,7 +18,7 @@ from flask import current_app
 from sqlalchemy import func
 
 from garagesystem import db, units
-from garagesystem.cars import cartell
+from garagesystem.cars import cartell, norecord
 from garagesystem.models import CarReport, MaintenanceSchedule, ServiceEvent
 
 MILES_TO_KM = 1.609344
@@ -96,13 +96,16 @@ def on_offer(user, car=None):
     """The kinds this person can order: all of them for an administrator,
     the ones with a price for everyone else. For a given car, Register
     Details is left out once the car holds the register's record: looking a
-    car up by its plate fetches it anyway, so there is nothing more to offer."""
+    car up by its plate fetches it anyway, so there is nothing more to offer.
+    So is any report the provider has said it has nothing for (norecord.py)."""
     if not can_order(user):
         return []
     from garagesystem.cars.facts import car_facts
     have_register = car is not None and bool(car_facts(car))
+    nothing = norecord.kinds_for(car) if car is not None else ()
     return [k for k in KINDS.values()
-            if (getattr(user, 'is_admin', False) or k.key in PRICE_CENTS) and not (k.key == 'refresh' and have_register)]
+            if (getattr(user, 'is_admin', False) or k.key in PRICE_CENTS) and not (k.key == 'refresh' and have_register)
+            and k.key not in nothing]
 
 
 def customer_price(kind, garage=None):
@@ -233,23 +236,46 @@ def _ask(car, kind, mileage, annual_km, waits=(2, 3, 4)):
     params = _params(car, kind, mileage, annual_km)
     first = replace(kind, path=kind.vin_path) if kind.vin_path and kind.needs != 'vin' and by_vin(car, kind) else kind
     status, raw, error = _call(first, params, waits)
-    if status not in ('failed', 'trouble') or not kind.second:
+    if status not in FAILURES or not kind.second:
         return status, raw, error, kind.cost_cents
     path, cost = kind.second
     again = _call(replace(kind, path=path), params, waits)
-    # Nothing from either: say what the first one said.
-    return (status, raw, error, kind.cost_cents) if again[0] in ('failed', 'trouble') else (*again, cost)
+    if again[0] not in FAILURES:
+        return (*again, cost)
+    # Nothing from either: say what the first one said. The second might
+    # have had it, so it only counts as nothing when they both said so.
+    if status == 'nothing' and again[0] != 'nothing':
+        status = again[0]
+    return status, raw, error, kind.cost_cents
 
 
 # Our key or credit, or too many at once: nothing to do with the car asked about.
 TROUBLE = (401, 402, 403, 408, 429)
 
+# The ways _call says there is no report: it has none for this car; it turned
+# the request down without saying that; or it couldn't be asked just then.
+FAILURES = ('nothing', 'failed', 'trouble')
+# How a refusal says there is nothing for this car.
+HAS_NONE = re.compile(r'not found|no (data|record|result|match|information|history|vehicle|schedule|valuation)|'
+                      r'not covered|not supported|unsupported|unable to (find|identify|value)', re.I)
+
+
+def _has_none(response, body, result, detail):
+    """Whether a refusal is the provider answering that it has nothing for
+    this car. A bare 400 isn't: that can be the request itself being wrong."""
+    if response.status_code in (200, 206) and isinstance(body, dict) and not detail and not result:
+        return True
+    if response.status_code == 404 and isinstance(body, dict) and 'success' in body:
+        return True             # not the address itself being gone, which is no word on the car
+    return bool(HAS_NONE.search(detail)) and 'parameter' not in detail.lower()
+
 
 def _call(kind, params, waits=(2, 3, 4)):
     """Ask the provider. Returns (status, raw_text, error). Some services
     answer 202 while they prepare the report and want asking again. The
-    status is 'trouble' when the failure says nothing about the report: they
-    couldn't be reached, or wouldn't serve anyone just then."""
+    status is 'trouble' when the failure says nothing about the report (they
+    couldn't be reached, or wouldn't serve anyone just then), and 'nothing'
+    when they answered that they have none for this car."""
     base = (current_app.config.get('ONEAUTOAPI_BASE_URL') or 'https://api.oneautoapi.com').rstrip('/')
     headers = {'x-api-key': current_app.config.get('ONEAUTOAPI_API_KEY', '')}
     response, accepted = None, None
@@ -273,7 +299,7 @@ def _call(kind, params, waits=(2, 3, 4)):
     if response.status_code == 202:
         return 'pending', response.text, None
     if response.status_code == 204:
-        return 'failed', None, 'The provider has nothing on record for this car'
+        return 'nothing', None, 'The provider has nothing on record for this car'
     if kind.key == 'schedule':
         response_text = compact_schedule(response.text)
     else:
@@ -290,8 +316,12 @@ def _call(kind, params, waits=(2, 3, 4)):
             return 'pending', response_text, None
         return 'ready', response_text, None
     detail = str(body.get('error') or '')[:200] if isinstance(body, dict) else ''
+    if not detail and isinstance(result, dict) and isinstance(result.get('error'), str):
+        detail = result['error'][:200]
     current_app.logger.warning(f'oneauto report {kind.key}: HTTP {response.status_code}: {detail}')
     status = 'trouble' if response.status_code in TROUBLE or response.status_code >= 500 else 'failed'
+    if status == 'failed' and _has_none(response, body, result, detail):
+        status = 'nothing'
     if status == 'trouble' and accepted is not None:
         return 'pending', accepted, None
     return status, response_text, detail or f'One Auto API returned HTTP {response.status_code}'
@@ -312,13 +342,16 @@ def order(car, kind, user, annual_km=None, paid=False, before_commit=None):
         return None, "Today's spending limit for reports has been reached. Try again tomorrow."
     mileage = car.latest_mileage if kind.needs_mileage else None
     status, raw, error, cost = _ask(car, kind, mileage, annual_km)
-    if status == 'trouble':         # nothing was ordered, so there is nothing to go back for
+    answered, nothing = status in ('ready', 'nothing'), status == 'nothing'
+    if status in FAILURES:          # nothing was ordered, so there is nothing to go back for
         status = 'failed'
     report = CarReport(car_id=car.id, user_id=user.id if user is not None else None, kind=kind.key, status=status, mileage=mileage,
                        raw_response=raw, error=error,
                        # A failure is recorded at no cost; the provider's bill is the last word.
                        cost_cents=0 if status == 'failed' else cost)
     db.session.add(report)
+    if answered:
+        norecord.note(car, kind, nothing)
     if status == 'ready' and kind.key == 'refresh':
         apply_refresh(car, report)
     if before_commit is not None:
@@ -365,6 +398,9 @@ def check_again(report, annual_km=None, waits=(3,), tell=False, now=None):
     status, raw, error, cost = _ask(report.car, kind, report.mileage, annual_km, waits=waits)
     if status not in ('pending', 'trouble'):    # trouble reaching them doesn't lose a report they are preparing
         report.tell = 'all' if tell else None
+        if status in ('ready', 'nothing'):
+            norecord.note(report.car, kind, status == 'nothing')
+        status = 'failed' if status == 'nothing' else status
         report.status, report.error = status, error
         report.raw_response = raw or report.raw_response
         report.cost_cents = 0 if status == 'failed' else cost

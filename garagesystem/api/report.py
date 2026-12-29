@@ -69,7 +69,8 @@ def _cap(text):
 
 def document(car, report, kind, refunded=None):
     """The whole answer for one report: what it is, anything to say before
-    its contents (`notice`), and its blocks."""
+    its contents (`notice`), and its blocks. refunded: the purchase just
+    given back because of it."""
     doc = {
         'id': report.id, 'car_id': car.id, 'key': report.kind, 'name': kind.name,
         'date': report.date_added.date().isoformat(), 'mileage': report.mileage, 'status': report.status,
@@ -79,9 +80,10 @@ def document(car, report, kind, refunded=None):
     if report.status == 'pending':
         doc['notice'] = {'text': reports.waiting_words(report)}
     elif report.status == 'failed':
-        text = 'This report could not be fetched' + (f': {report.error}' if report.error else '') + '.'
+        from garagesystem.cars import norecord
+        text = f'{norecord.sorry(kind)}. {norecord.why(kind, report.kind in norecord.kinds_for(car))}'
         if refunded is not None:
-            text += f' You have been refunded €{refunded:.2f}.'
+            text += f' {norecord.money(refunded)}'
         doc['notice'] = {'text': text, 'tone': 'bad'}
     elif report.status == 'expired':
         hours = reports.KEEP_HOURS.get(report.kind, 24)

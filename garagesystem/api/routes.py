@@ -457,10 +457,12 @@ def _garages(place):
 def _gifts(cars):
     """The free reports waiting for this person, and where each is had."""
     from garagesystem import vouchers
-    from garagesystem.cars import reports
+    from garagesystem.cars import norecord, reports
+    nothing = {c.id: norecord.kinds_for(c) for c in cars}
     return [{'id': v.id, 'key': v.kind, 'name': reports.KINDS[v.kind].name, 'about': reports.KINDS[v.kind].blurb,
              'given': shapes.day(v.date_added.date()),
-             'cars': [{'car_id': c.id, 'needs': reports.missing_for(c, reports.KINDS[v.kind]),
+             'cars': [{'car_id': c.id, 'needs': (norecord.not_offered(reports.KINDS[v.kind]) if v.kind in nothing[c.id]
+                                                   else reports.missing_for(c, reports.KINDS[v.kind])),
                        'path': f'/cars/{c.id}/reports/order/{v.kind}'} for c in cars]}
             for v in vouchers.waiting(current_user) if v.kind in reports.KINDS]
 
@@ -472,7 +474,7 @@ def car(car_id):
 
 # What the app can do on its own screens and no longer needs a page of the
 # site for. /garage sends it, so an app can tell which calls are here.
-CAN = ['board', 'cars', 'events', 'lines', 'orders', 'papers', 'people', 'plan', 'reports', 'watching']
+CAN = ['board', 'cars', 'events', 'lines', 'order-watch', 'orders', 'papers', 'people', 'plan', 'reports', 'watching']
 
 
 # ── The people in the garage ────────────────────────────────
@@ -784,7 +786,7 @@ def report(car_id, report_id):
             if bought is not None and bought.status == 'refunded':
                 from garagesystem import analytics
                 analytics.refunded(bought)
-                refunded = bought.amount_cents / 100
+                refunded = bought
     if row.kind == 'history_check' and row.status == 'ready':
         cartell.ensure_page(row)
     return jsonify(report=layout.document(found, row, kind, refunded))
@@ -798,7 +800,7 @@ def order_on_credit(car_id):
     and then, with no card. cost is what the app showed: if it has changed,
     nothing is ordered."""
     from garagesystem import vouchers
-    from garagesystem.cars import reports
+    from garagesystem.cars import norecord, reports
     from garagesystem.cars.utils import compute_car_insights
     found = get_car_or_404(car_id)
     if not current_user.is_admin:
@@ -818,7 +820,8 @@ def order_on_credit(car_id):
     if row is None:
         raise ApiError(409, 'refused', error)
     if row.status == 'failed':
-        raise ApiError(502, 'not_fetched', f'{kind.name} could not be fetched: {row.error}')
+        why = norecord.why(kind, kind.key in norecord.kinds_for(found))
+        raise ApiError(502, 'not_fetched', f'{norecord.sorry(kind)}. {why} The supplier said: {row.error}')
     return jsonify(report=row.id, status=row.status, path=f'/cars/{found.id}/reports/{row.id}'), 201
 
 
@@ -1333,14 +1336,16 @@ def _saving(tier):
     return {'plan': tier.name, 'percent': tier.report_discount, 'month': tier.month_cents / 100} if tier else None
 
 
-def _plate_kinds(data):
+def _plate_kinds(data, registration):
     """What can be bought by plate for a car that isn't in the garage, given
     what the register said of it. The reports asked for by VIN are among them
-    when it gave one."""
+    when it gave one. Any the provider has already told this garage it has
+    nothing for are left out."""
     from garagesystem import checks
-    from garagesystem.cars import reports
+    from garagesystem.cars import norecord, reports
+    nothing = norecord.kinds_for_plate(current_garage(), registration, data.get('vin'))
     by_vin = [k.key for k in reports.KINDS.values() if k.needs == 'vin'] if (data.get('vin') or '').strip() else []
-    return [checks.KIND, checks.VALUATION, checks.FORECAST, *by_vin]
+    return [key for key in (checks.KIND, checks.VALUATION, checks.FORECAST, *by_vin) if key not in nothing]
 
 
 @api.route('/shop/plate', methods=['POST'])
@@ -1376,7 +1381,7 @@ def shop_plate():
     found = bool(result.data and teaser['found'])
     saving = tiers.saving(place)
     offered = []
-    kinds = _plate_kinds(result.data) if found else []
+    kinds = _plate_kinds(result.data, reg) if found else []
     for key in kinds:
         kind = reports.KINDS[key]
         if reports.customer_price(kind, place) is None:
@@ -1386,7 +1391,7 @@ def shop_plate():
                         'plan_price': less / 100 if less else None, 'asks_distance': key == checks.FORECAST,
                         'needs_mileage': kind.needs_mileage})
     later = [kind.name for kind in reports.KINDS.values()
-             if found and kind.needs == 'vin' and kind.key not in kinds and reports.customer_price(kind, place) is not None]
+             if found and kind.needs == 'vin' and not (result.data.get('vin') or '').strip() and reports.customer_price(kind, place) is not None]
     return jsonify(car_id=None, car=shapes.visitor_car(teaser, _picture_for(result.data, result.raw) if found else None),
                    reports=offered, later=later, saving=_saving(saving), lookups_left=lookups_remaining(current_user))
 
@@ -1448,7 +1453,7 @@ def order():
         found = known(reg)
         if not found or not visitor_teaser(reg)['found']:
             raise ApiError(404, 'not_found', 'Look the car up again first.', 'registration')
-        if kind.key not in _plate_kinds(found[0]):
+        if kind.key not in _plate_kinds(found[0], reg):
             raise ApiError(404, 'not_found', 'That report needs the car to be in your garage.', 'report')
         # An app from before needs_mileage sends a reading whatever the report: it is kept.
         km = checks.to_km(sent.get('mileage'), sent.get('unit'))
@@ -1476,19 +1481,28 @@ def order():
 
 
 @api.route('/orders/<int:purchase_id>')
-@limiter.limit('120 per hour')
+@limiter.limit('1500 per hour')
 def order_status(purchase_id):
     """How an order stands, once the app's browser has closed. Asks Stripe,
     as coming back from its page does, so it is right even when that page
-    was shut before it could go anywhere."""
+    was shut before it could go anywhere. With ?watch=1 Stripe isn't asked:
+    the app does that every couple of seconds while its page is open, to
+    shut it as soon as the order is paid."""
+    from garagesystem.cars import norecord, reports
     from garagesystem.models import Purchase
     from garagesystem.shop.routes import ask_stripe
     purchase = Purchase.query.filter_by(id=purchase_id, user_id=current_user.id).first()
     if purchase is None:
         raise ApiError(404, 'not_found', "That order isn't here.")
-    ask_stripe(purchase)
+    if request.args.get('watch') != '1':
+        ask_stripe(purchase)
+    failed = purchase.status in ('refunded', 'refund_due')
+    kind = reports.KINDS.get(purchase.kind)
     ready = purchase.status == 'delivered' and purchase.car_id and purchase.report_id
     return jsonify(order=purchase.id, status=purchase.status, car_id=purchase.car_id,
+                   # Why there is no report, for one that was refunded, and whether to try again.
+                   title=norecord.sorry(kind) if failed else None, why=norecord.why(kind, purchase.none_held) if failed else None,
+                   money=norecord.money(purchase) if failed else None, again=not purchase.none_held if failed else None,
                    path=f'/cars/{purchase.car_id}/reports/{purchase.report_id}' if ready else None)
 
 

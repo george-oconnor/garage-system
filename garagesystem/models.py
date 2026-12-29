@@ -155,6 +155,7 @@ class Garage(db.Model):
     cars = db.relationship('Car', backref='garage', lazy=True, cascade='all, delete-orphan')
     stock_items = db.relationship('StockItem', backref='garage', lazy=True, cascade='all, delete-orphan')
     tasks = db.relationship('Task', backref='garage', lazy=True, cascade='all, delete-orphan')
+    no_records = db.relationship('NoRecord', lazy=True, cascade='all, delete-orphan')
 
     def __repr__(self):
         return f'Garage({self.name})'
@@ -340,6 +341,8 @@ class Purchase(db.Model):
     stripe_session_id = db.Column(db.String(255), nullable=True, unique=True)
     stripe_payment_intent = db.Column(db.String(255), nullable=True, index=True)
     error = db.Column(db.String(300), nullable=True)                # why it was refunded
+    # Refunded because the provider has nothing for the car, rather than for a fault worth trying again after
+    none_held = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     # A History Check for a car that is in nobody's garage yet (checks.py):
     # which car, at what mileage, and the key to collect it with.
     registration = db.Column(db.String(20), nullable=True)
@@ -387,6 +390,18 @@ class PlanFetch(db.Model):
     status = db.Column(db.String(10), nullable=False, default='ready')     # as CarReport.status
     cost_cents = db.Column(db.Integer, nullable=False, default=0)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+
+class NoRecord(db.Model):
+    """A report the provider has said it has nothing for, so this garage isn't
+    offered it for that car again (garagesystem/cars/norecord.py)."""
+    __table_args__ = (db.UniqueConstraint('garage_id', 'kind', 'asked_by', name='uq_no_record_once'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    garage_id = db.Column(db.Integer, db.ForeignKey('garage.id', ondelete='CASCADE'), nullable=False)
+    kind = db.Column(db.String(30), nullable=False)                 # a key of reports.KINDS
+    asked_by = db.Column(db.String(40), nullable=False)             # the plate or VIN it was asked with
+    date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class CarReport(db.Model):

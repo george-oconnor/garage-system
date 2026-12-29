@@ -171,9 +171,10 @@ def test_daily_cap_stops_spending(admin, car, api, app):
 
 
 def test_failure_costs_nothing_and_says_why(admin, car, api):
-    api['answers'] = [Answer({'success': False, 'error': 'No data found for this vehicle'}, 404)]
+    # (One the provider has nothing for isn't offered again: tests/test_norecord.py.)
+    api['answers'] = [Answer({'success': False, 'error': 'Could not be processed'}, 400)]
     page = admin.post(f'/cars/{car.id}/reports/order/valuation', follow_redirects=True).get_data(as_text=True)
-    assert 'No data found for this vehicle' in page
+    assert 'Could not be processed' in page
     report = CarReport.query.one()
     assert (report.status, report.cost_cents) == ('failed', 0)
     assert 'Get a valuation · €0.84' in page and 'cp-num cp-blank' in page     # still no figure, so the way to get one

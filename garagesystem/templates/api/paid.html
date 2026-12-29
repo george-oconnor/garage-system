@@ -11,12 +11,10 @@
     <div class="spinner-border text-primary mb-4" role="status" aria-hidden="true"></div>
     <h1 class="h3">Fetching your {{ name }}</h1>
     <p>Paid. This page moves on by itself.</p>
-    {% elif purchase.status == 'refunded' %}
-    <h1 class="h3">We couldn't fetch your {{ name }}</h1>
-    <p>You have been refunded €{{ '%.2f'|format(purchase.amount_cents / 100) }}.</p>
-    {% elif purchase.status == 'refund_due' %}
-    <h1 class="h3">We couldn't fetch your {{ name }}</h1>
-    <p>Your €{{ '%.2f'|format(purchase.amount_cents / 100) }} will be refunded.</p>
+    {% elif purchase.status in ('refunded', 'refund_due') %}
+    <h1 class="h3">{{ sorry }}</h1>
+    <p>{{ why }}</p>
+    <p>{{ money }}</p>
     {% else %}
     <h1 class="h3">No payment was taken</h1>
     <p>Go back to the app to try again.</p>
