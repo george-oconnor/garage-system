@@ -123,7 +123,8 @@
                     {%- elif sales.state == 'test' %} test keys. Only administrators can pay, with a test card.
                     {%- elif sales.state == 'closed' %} live keys. Only administrators can pay until the switch is on.
                     {%- else %} live, and open to everyone.{% endif %}
-                    {%- if sales.state != 'off' and not sales.webhook %} <span class="cp-pill cp-pill-amber">No webhook secret</span>{% endif %}</p>
+                    {%- if sales.state != 'off' and not sales.webhook %} <span class="cp-pill cp-pill-amber">No webhook secret</span>{% endif %}
+                    {%- if sales.state != 'off' %} The phone app {{ 'takes cards on its own form' if sales.form else "opens Stripe's page to pay" }}.{% endif %}</p>
                 <div class="adm-fields">
                     <div>
                         <label class="form-label" for="reports_daily_cap">Most the site may spend in a day (€)</label>

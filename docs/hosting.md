@@ -83,7 +83,9 @@ Add with `crontab -e` (as george):
 - `flask nightly` removes what the privacy policy says is removed (accounts
   never confirmed after 7 days, old lookup records), refreshes every
   garage's whiteboard and sends the reminder emails.
-- `flask collect-reports` goes back for the history checks the provider was
+- `flask collect-reports` first asks Stripe about payments made on the phone
+  app's card form that the app never came back about, and delivers the paid
+  ones. Then it goes back for the history checks the provider was
   still preparing when they were ordered, then notifies and emails whoever
   ordered each one. It writes a line only when it did something. The nightly
   job does the same once a night, in case this line is missing.

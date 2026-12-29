@@ -33,10 +33,7 @@ def purchase_return(purchase_id):
 
 def ask_stripe(purchase):
     """Bring a purchase up to date with what Stripe says of it."""
-    if purchase.status in ('created', 'paid'):
-        paid_for = payments.read_session(purchase)
-        if paid_for is not None:
-            payments.settle(purchase, paid_for)
+    payments.bring_up_to_date(purchase)
 
 
 def _told_refunded(purchase):

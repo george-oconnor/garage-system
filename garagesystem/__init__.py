@@ -364,6 +364,7 @@ def create_app():
                   + (f"; {told['orphans']} in-app sale(s) with no Apple token" if told['orphans'] else ''))
             failed += told['refused'] + (1 if 'skipped' in told and apple.configured() else 0)
         from garagesystem import collect
+        payments.sweep()
         print(f'==> Unfinished reports: {collect.said(collect.run())}')
         from garagesystem import extras
         got = extras.run()
@@ -394,8 +395,12 @@ def create_app():
     def collect_reports():
         """Fetch the history checks the provider was still preparing, and
         tell whoever ordered each one (garagesystem/collect.py). For cron,
-        every two minutes. Says nothing when there was nothing to do."""
-        from garagesystem import collect
+        every two minutes. Says nothing when there was nothing to do.
+        Looks first at the payments in the app that nobody came back about."""
+        from garagesystem import collect, payments
+        settled = payments.sweep()
+        if settled:
+            print(f'{collect.datetime.utcnow():%Y-%m-%d %H:%M} {settled} payments in the app settled')
         did = collect.run()
         if any(did.values()):
             print(f'{collect.datetime.utcnow():%Y-%m-%d %H:%M} {collect.said(did)}')

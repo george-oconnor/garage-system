@@ -29,6 +29,9 @@ STARTS = {
     'STRIPE_LIVE_WEBHOOK_SECRET': ('whsec_',),
     'STRIPE_TEST_SECRET_KEY': ('sk_test_', 'rk_test_'),
     'STRIPE_TEST_WEBHOOK_SECRET': ('whsec_',),
+    # For the card form in the phone app. Not secret, but one side's under the other's name wouldn't work.
+    'STRIPE_LIVE_PUBLISHABLE_KEY': ('pk_live_',),
+    'STRIPE_TEST_PUBLISHABLE_KEY': ('pk_test_',),
     'STRIPE_SECRET_KEY': ('sk_live_', 'sk_test_', 'rk_live_', 'rk_test_'),
     'STRIPE_WEBHOOK_SECRET': ('whsec_',),
 }

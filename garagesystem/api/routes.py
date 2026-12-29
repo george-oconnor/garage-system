@@ -1412,7 +1412,8 @@ def order():
     For a car in the garage send car_id; for any other, registration (looked
     up a moment ago through /shop/plate), mileage and unit when the report
     needs a reading, and for a forecast annual. price is what the app showed: if it has changed, nothing
-    is ordered."""
+    is ordered. sheet: the app has a card form of its own, so it is given
+    what that needs in place of the address, once the site has the key for it."""
     from garagesystem import checks, inapp, vouchers
     from garagesystem.cars import reports
     from garagesystem.cars.lookup import known, normalise_registration, visitor_teaser
@@ -1469,7 +1470,11 @@ def order():
     # Bought in the app, though this request isn't its browser's (inapp.py).
     purchase.channel, purchase.apple_token_id = inapp.IOS, token.id if token else None
     db.session.commit()
+    form_key = payments.publishable() if _yes(sent, 'sheet') else None
     try:
+        if form_key:
+            secret = payments.open_intent(purchase, kind, car, current_user)
+            return jsonify(order=purchase.id, url=None, sheet={'key': form_key, 'secret': secret, 'email': current_user.email}), 201
         payments.checkout(purchase, kind, car, current_user,
                           return_url=url_for('app_pages.paid', purchase_id=purchase.id, _external=True),
                           cancel_url=url_for('app_pages.paid', purchase_id=purchase.id, _external=True))
@@ -1478,6 +1483,19 @@ def order():
         raise ApiError(502, 'payment', "Card payment isn't working just now. Nothing was charged.")
     return jsonify(order=purchase.id, expires_in=inapp.LINK_LASTS,
                    url=inapp.web_link(g.device, url_for('app_pages.pay', purchase_id=purchase.id), token)), 201
+
+
+@api.route('/orders/<int:purchase_id>/cancel', methods=['POST'])
+@limiter.limit('120 per hour')
+def cancel_order(purchase_id):
+    """The app's card form was closed without paying. Answers as
+    order_status does: it may turn out to have been paid."""
+    from garagesystem.models import Purchase
+    purchase = Purchase.query.filter_by(id=purchase_id, user_id=current_user.id).first()
+    if purchase is None:
+        raise ApiError(404, 'not_found', "That order isn't here.")
+    payments.give_up(purchase)
+    return order_status(purchase_id)
 
 
 @api.route('/orders/<int:purchase_id>')

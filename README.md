@@ -53,7 +53,8 @@ database at `instance/garage.db` and a development secret key.
 | `ONEAUTOAPI_API_KEY` | One Auto API key, for the `oneauto` provider (adds colour and NCT due date) |
 | `ONEAUTOAPI_BASE_URL` | Defaults to the live API; `https://sandbox.oneautoapi.com` is free and always returns the same made-up car |
 | `STRIPE_SECRET_KEY` | Stripe's secret key, for selling reports by card. With a test key (`sk_test_...`) only administrators can pay; see `garagesystem/payments.py` |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) of the Stripe webhook pointed at `/stripe/webhook`, sending `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired` and `charge.refunded` |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) of the Stripe webhook pointed at `/stripe/webhook`, sending `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `payment_intent.succeeded` and `charge.refunded` |
+| `STRIPE_LIVE_PUBLISHABLE_KEY`, `STRIPE_TEST_PUBLISHABLE_KEY` | Stripe's publishable keys (`pk_live_...`, `pk_test_...`; not secret). With one set, the phone app takes cards on its own form for that side; without, it opens Stripe's page |
 | `REPORT_SALES_OPEN` | `true` lets everyone buy reports by card (needs live Stripe keys). Also a switch on the Admin page |
 | `MEMBERSHIPS_OPEN` | `true` lets everyone buy a membership (needs live Stripe keys). Also a switch on the Admin page. The webhook should also send `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted` |
 | `PLAN_EXTRAS_ON` | `true` has the nightly job fetch what each paid plan includes for its cars: the maker's service schedule once, the NCT date and a valuation every so often (`garagesystem/extras.py`). Each fetch costs the site money. Also a switch on the Admin page. |

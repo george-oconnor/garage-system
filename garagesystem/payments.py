@@ -10,13 +10,21 @@ The order of things, for every sale:
   3. Only then is the report ordered from the data provider.
   4. If the report cannot be had, the payment is refunded straight away.
 
+A report ordered in the phone app can be paid for on the app's own card form
+instead (Stripe's, drawn by its library): step 1 is then a PaymentIntent
+rather than a page (open_intent), the app says when it is done in place of
+the browser coming back, and the rest is the same. That is on once the side's
+publishable key is set. The job that runs every two minutes looks at the ones
+nobody came back about (sweep).
+
 Nothing here handles card details: those never reach this site.
 
 Keys, in instance/config.json (scripts/set_secret.py puts them there):
 STRIPE_LIVE_SECRET_KEY and STRIPE_LIVE_WEBHOOK_SECRET, and for testing
 STRIPE_TEST_SECRET_KEY and STRIPE_TEST_WEBHOOK_SECRET. The older pair
 STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET still counts, as whichever of
-the two its key says it is.
+the two its key says it is. STRIPE_LIVE_PUBLISHABLE_KEY and
+STRIPE_TEST_PUBLISHABLE_KEY are for the app's card form and aren't secret.
 
 With Stripe's test keys only administrators can pay, since a test card costs
 nothing and the report it buys costs the site real money. With live keys,
@@ -115,6 +123,14 @@ def configured():
     return bool(_key())
 
 
+def publishable():
+    """The key the app's own card form is opened with, for the side in use,
+    or None: then the app is sent to Stripe's page."""
+    side, start = ('TEST', 'pk_test_') if test_mode() else ('LIVE', 'pk_live_')
+    key = (current_app.config.get(f'STRIPE_{side}_PUBLISHABLE_KEY') or '').strip()
+    return key if key.startswith(start) else None
+
+
 def open_to(user):
     """Whether this person may pay by card."""
     if not configured() or user is None or not getattr(user, 'is_authenticated', True):
@@ -195,6 +211,29 @@ def checkout(purchase, kind, car, user, return_url, cancel_url, about=None):
     return session['url']
 
 
+def open_intent(purchase, kind, car, user):
+    """Open a payment for the app's own card form, and return the secret that
+    lets the form complete it: good for this one payment, at this amount."""
+    registration = car.registration if car is not None else purchase.registration
+    about = f'{kind.name} for {registration} ({current_app.config.get("APP_NAME", "Too Many Cars")})'
+    intent = _stripe('POST', '/payment_intents', {
+        'amount': purchase.amount_cents, 'currency': purchase.currency,
+        # Whatever is switched on in Stripe that can be finished without leaving the app: cards, Apple Pay, Link.
+        'automatic_payment_methods[enabled]': 'true', 'automatic_payment_methods[allow_redirects]': 'never',
+        'description': about, 'metadata[purchase_id]': str(purchase.id), 'receipt_email': user.email,
+    }, idempotency_key=f'purchase-{purchase.id}-{purchase.live}-app')
+    if not intent.get('id') or not intent.get('client_secret'):
+        raise PaymentError('Stripe opened no payment')
+    purchase.stripe_payment_intent = intent['id']
+    db.session.commit()
+    return intent['client_secret']
+
+
+def on_form(purchase):
+    """Whether this one is paid for on the app's card form, not on a page."""
+    return bool(purchase.stripe_payment_intent) and not purchase.stripe_session_id
+
+
 def open_page(data, key=None):
     """Ask Stripe for a Checkout page and return its session. An ordinary
     payment, with this site as the seller: a Stripe account can have "Managed
@@ -225,6 +264,75 @@ def read_session(purchase):
             return None
 
 
+def read_intent(purchase):
+    """Stripe's own account of a payment on the app's card form, or None."""
+    with side(not purchase.live):
+        if not on_form(purchase) or not configured():
+            return None
+        try:
+            return _stripe('GET', f'/payment_intents/{purchase.stripe_payment_intent}')
+        except PaymentError as e:
+            current_app.logger.warning(f'purchase {purchase.id}: {e}')
+            return None
+
+
+def bring_up_to_date(purchase, now=None):
+    """Ask Stripe how a purchase stands, and act on it."""
+    if purchase.status not in ('created', 'paid'):
+        return
+    if on_form(purchase):
+        intent = read_intent(purchase)
+        if intent is not None:
+            settle_intent(purchase, intent, now)
+        return
+    paid_for = read_session(purchase)
+    if paid_for is not None:
+        settle(purchase, paid_for, now)
+
+
+def give_up(purchase, now=None):
+    """The app's card form was closed without paying: cancel the payment, so
+    it can't be made later. If it was paid after all, it is delivered."""
+    if purchase.status != 'created' or not on_form(purchase):
+        return
+    with side(not purchase.live):
+        try:
+            intent = _stripe('POST', f'/payment_intents/{purchase.stripe_payment_intent}/cancel')
+        except PaymentError:            # too late to cancel, most likely
+            intent = None
+    if intent is None:
+        bring_up_to_date(purchase, now)
+    else:
+        settle_intent(purchase, intent, now)
+
+
+# The app says at once how its card form went. This long without a word and it is asked about here.
+FORM_QUIET = timedelta(minutes=2)
+
+
+def sweep(now=None):
+    """Look at the payments on the app's card form that nobody came back
+    about: the phone died, or the app was closed. One that was paid is
+    delivered; one still unpaid after as long as a page lasts is cancelled.
+    Returns how many were settled either way."""
+    now, done = now or datetime.utcnow(), 0
+    waiting = Purchase.query.filter(
+        Purchase.status.in_(('created', 'paid')), Purchase.stripe_session_id.is_(None), Purchase.report_id.is_(None),
+        Purchase.stripe_payment_intent.isnot(None), Purchase.date_added < now - FORM_QUIET, Purchase.date_added > now - timedelta(days=3))
+    for (purchase_id,) in waiting.order_by(Purchase.id).limit(20).with_entities(Purchase.id).all():
+        try:
+            purchase = db.session.get(Purchase, purchase_id)
+            before = purchase.status
+            bring_up_to_date(purchase, now)
+            if purchase.status == 'created' and purchase.date_added < now - PAGE_LASTS:
+                give_up(purchase, now)
+            done += purchase.status != before
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('sweep: purchase %s', purchase_id)
+    return done
+
+
 def _fee_of(charge):
     """What Stripe kept from a charge it describes, in cents, or None if it
     hasn't worked that out yet."""
@@ -253,7 +361,9 @@ def record_fees(limit=25):
     were filled in."""
     filled = 0
     for purchase in (Purchase.query.filter(Purchase.fee_cents.is_(None), Purchase.amount_cents > 0,
-                                           Purchase.stripe_payment_intent.isnot(None))
+                                           Purchase.stripe_payment_intent.isnot(None),
+                                           # The app's card form has its payment before anything is paid.
+                                           Purchase.status.notin_(('created', 'expired')))
                      .order_by(Purchase.id.desc()).limit(limit).all()):
         fee = read_fee(purchase)
         if fee is not None:
@@ -290,13 +400,35 @@ def settle(purchase, session, now=None):
         current_app.logger.error(f'purchase {purchase.id}: Stripe session {session.get("id")} is paid but does not match '
                                  f'({session.get("amount_total")} {session.get("currency")})')
         return purchase
+    return _take(purchase, session.get('payment_intent'), session, now)
 
+
+def settle_intent(purchase, intent, now=None):
+    """The same for a payment on the app's own card form."""
+    now = now or datetime.utcnow()
+    if not isinstance(intent, dict) or not on_form(purchase) or intent.get('id') != purchase.stripe_payment_intent:
+        return purchase
+    if intent.get('status') == 'canceled' and purchase.status == 'created':
+        purchase.status = 'expired'
+        db.session.commit()
+        return purchase
+    if intent.get('status') != 'succeeded':
+        return purchase
+    if intent.get('amount_received') != purchase.amount_cents or str(intent.get('currency') or '').lower() != purchase.currency:
+        current_app.logger.error(f'purchase {purchase.id}: Stripe payment {intent.get("id")} is paid but does not match '
+                                 f'({intent.get("amount_received")} {intent.get("currency")})')
+        return purchase
+    return _take(purchase, intent['id'], {'customer_email': intent.get('receipt_email')}, now)
+
+
+def _take(purchase, payment_intent, session, now):
+    """Order what has been paid for, once."""
     # Take it: only one of however many callers gets past this line.
     taken = Purchase.query.filter(
         Purchase.id == purchase.id,
         db.or_(Purchase.status == 'created',
                db.and_(Purchase.status == 'paid', Purchase.report_id.is_(None), Purchase.paid_at < now - STUCK_AFTER)),
-    ).update({'status': 'paid', 'paid_at': now, 'stripe_payment_intent': session.get('payment_intent')},
+    ).update({'status': 'paid', 'paid_at': now, 'stripe_payment_intent': payment_intent},
              synchronize_session=False)
     db.session.commit()
     db.session.refresh(purchase)
@@ -420,6 +552,11 @@ def handle_event(event):
         purchase = Purchase.query.filter_by(stripe_session_id=thing.get('id')).first() if thing.get('id') else None
         if purchase is not None and purchase.live == bool(event.get('livemode')):
             settle(purchase, thing)
+    elif kind == 'payment_intent.succeeded' and thing.get('id'):
+        # Every payment sends this. Only one made on the app's card form is known by it: a page has its own event.
+        purchase = Purchase.query.filter_by(stripe_payment_intent=thing['id'], stripe_session_id=None).first()
+        if purchase is not None and purchase.live == bool(event.get('livemode')):
+            settle_intent(purchase, thing)
     elif kind == 'charge.refunded' and thing.get('refunded') and thing.get('payment_intent'):
         # Refunded by hand in Stripe's dashboard.
         purchase = Purchase.query.filter_by(stripe_payment_intent=thing['payment_intent']).first()

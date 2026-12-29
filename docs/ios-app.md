@@ -896,8 +896,23 @@ answer is `403`: code `plan` when a bigger plan has more (offer the plans),
 | `registration`, `mileage`, `unit` | for any other, looked up through `/shop/plate` |
 | `annual` | how far it is driven in a year, in the same `unit`, when `asks_distance` |
 | `purchase_token` | Apple's, if there is one |
+| `sheet` | true from an app with a card form of its own (below) |
 
-Open `url` at once: it goes to Stripe's page. Nothing is charged before that.
+**Paying in the app.** To an order with `sheet`, a site with its publishable key set answers
+`201 {"order": 12, "url": null, "sheet": {"key": "pk_live_...", "secret": "pi_..._secret_...", "email": "..."}}`.
+Open Stripe's card form (PaymentSheet) with those: `key` is the publishable
+key, `secret` the payment's client secret. Never store or log the secret.
+
+- Completed: `GET /orders/<id>`, as after the browser closes. The site asks
+  Stripe itself, so the app's word is never taken for it. Stripe's webhook and
+  a job every two minutes deliver it if the app never gets that far.
+- Closed without paying, or it failed to open: `POST /orders/<id>/cancel`,
+  which answers as `GET` does. The payment can't be made after that. If it had
+  gone through after all, `status` says so.
+
+Without `sheet` in the answer, go on with `url` as below.
+
+**Paying on Stripe's page.** Open `url` at once: it goes to Stripe's page. Nothing is charged before that.
 Coming back from it, a page says how it went, with a button to
 `toomanycars://done`: close the browser. Then `GET /orders/<id>` →
 `{"order": 12, "status": "delivered", "car_id": 7, "path": "/cars/7/reports/9"}`.

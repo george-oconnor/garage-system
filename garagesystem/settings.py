@@ -25,7 +25,7 @@ EDITABLE = ('REGISTRATION_OPEN', 'TIERS_ENFORCED', 'REPORT_SALES_OPEN', 'STRIPE_
 # Never shown or changed on the Admin page, but picked up from the file
 # without a restart when someone edits it by hand.
 RELOADED = ('STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_LIVE_SECRET_KEY', 'STRIPE_LIVE_WEBHOOK_SECRET',
-            'STRIPE_TEST_SECRET_KEY', 'STRIPE_TEST_WEBHOOK_SECRET',
+            'STRIPE_TEST_SECRET_KEY', 'STRIPE_TEST_WEBHOOK_SECRET', 'STRIPE_LIVE_PUBLISHABLE_KEY', 'STRIPE_TEST_PUBLISHABLE_KEY',
             'APPLE_BUNDLE_ID', 'APPLE_ISSUER_ID', 'APPLE_KEY_ID', 'APPLE_KEY_FILE', 'APPLE_COMMISSION_PERCENT',
             'APPLE_TEAM_ID', 'APPLE_PUSH_KEY_ID', 'APPLE_PUSH_KEY_FILE')
 PROVIDERS = (('oneauto', 'One Auto API'), ('regcheck', 'RegCheck'), ('vehicledataglobal', 'VehicleDataGlobal'))
@@ -320,7 +320,7 @@ def overview(now=None):
         'extras': extras.summary(now),
         'members': {'state': memberships.state(),
                     'paying': count(Garage, Garage.stripe_subscription_id.isnot(None), Garage.stripe_live.is_(True))},
-        'sales': {'state': payments.state(), 'webhook': bool(payments._pairs()[not payments.has_live()][1]),
+        'sales': {'state': payments.state(), 'form': bool(payments.publishable()), 'webhook': bool(payments._pairs()[not payments.has_live()][1]),
                   'both': payments.has_both()},
         'counts': {'accounts': count(User), 'new_accounts': count(User, User.date_added >= week),
                    'unverified': count(User, User.email_verified_at.is_(None))},
