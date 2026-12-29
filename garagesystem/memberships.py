@@ -10,6 +10,9 @@ paying, Stripe's webhook, the customer coming back from Stripe's own
   finish()  they came back from it
   portal()  Stripe's own pages to change plan, change card, see invoices, cancel
   sync()    ask Stripe how a garage's subscription stands
+  quote()   what another plan would cost or credit today, to the cent
+  switch()  move to it, at that price or not at all
+  set_ending()  cancel at the end of what is paid for, or change your mind
 
 A garage can also be put on a tier by hand (Admin page) with no subscription
 at all; nothing here touches that until the garage buys one.
@@ -21,9 +24,11 @@ is nothing to sell. Never with test keys, when a pretend card would buy real
 allowances.
 """
 import hashlib
+import time
 from datetime import datetime
 
 from flask import current_app
+from itsdangerous import BadData, URLSafeTimedSerializer
 
 from garagesystem import db, tiers
 from garagesystem.models import Garage, MembershipPayment
@@ -192,6 +197,7 @@ def finish(garage, session_id):
 
 def apply(garage, subscription):
     """Make the garage match a subscription as Stripe describes it."""
+    before = standing(garage)
     status = subscription.get('status')
     item = ((subscription.get('items') or {}).get('data') or [{}])[0]
     price = item.get('price') or {}
@@ -217,7 +223,45 @@ def apply(garage, subscription):
         garage.sub_status = garage.sub_interval = garage.sub_renews_at = garage.sub_ending = None
         garage.sub_channel = garage.sub_apple_token_id = None
     db.session.commit()
+    _sold_in_app(garage, subscription, before)
     return garage
+
+
+# How long after the app opened one of Stripe's pages a change made there is taken to be that visit's.
+APP_PAGE_LASTS = 2 * 60 * 60
+
+
+def _opened_in_app(garage):
+    """Note on the subscription that the app has just opened one of Stripe's
+    pages about it. Whoever hears of a change first (the person coming back,
+    or Stripe's webhook when they shut the browser instead) can then tell."""
+    from garagesystem import inapp
+    if not inapp.in_app() or not garage.stripe_subscription_id or garage.sub_channel == inapp.IOS:
+        return
+    try:
+        _stripe('POST', f'/subscriptions/{garage.stripe_subscription_id}', {
+            'metadata[app_page]': int(time.time()), 'metadata[app_page_token]': str(inapp.token_id() or '')})
+    except PaymentError as e:
+        current_app.logger.error(f'garage {garage.id}: page opened in the app not noted: {e}')
+
+
+def _sold_in_app(garage, subscription, before):
+    """A dearer plan taken on a page the app opened was sold in the app: the
+    payments from here on say so (record_payments), as start() has it."""
+    from garagesystem import inapp
+    about, after = subscription.get('metadata') or {}, standing(garage)
+    opened = str(about.get('app_page') or '')
+    if (garage.sub_channel == inapp.IOS or not before or not after or not opened.isdigit()
+            or time.time() - int(opened) > APP_PAGE_LASTS
+            or cents(tiers.TIERS[after[0]], after[1]) <= cents(tiers.TIERS[before[0]], before[1])):
+        return
+    token = str(about.get('app_page_token') or '')
+    garage.sub_channel, garage.sub_apple_token_id = inapp.IOS, int(token) if token.isdigit() else None
+    db.session.commit()
+    try:
+        _stripe('POST', f'/subscriptions/{garage.stripe_subscription_id}', _in_app(token))
+    except PaymentError as e:
+        current_app.logger.error(f'garage {garage.id}: NOT MARKED AS SOLD IN THE APP in Stripe, do it by hand: {e}')
 
 
 def sync(garage):
@@ -360,15 +404,175 @@ def _portal_configuration():
     return _found[mine]
 
 
-def portal(garage, return_url):
-    """The address of Stripe's manage pages for this garage."""
-    data = {'customer': garage.stripe_customer_id, 'return_url': return_url}
+def portal(garage, return_url, flow=None):
+    """The address of Stripe's manage pages for this garage, or of the one
+    page of them that `flow` (Stripe's flow_data) asks for."""
+    _opened_in_app(garage)
+    data = {'customer': garage.stripe_customer_id, 'return_url': return_url, **(flow or {})}
     try:
         data['configuration'] = _portal_configuration()
     except PaymentError as e:
         # Fall back on whatever is set as the default in Stripe's dashboard.
         current_app.logger.error(f'membership portal could not be set up, using the default: {e}')
     return _stripe('POST', '/billing_portal/sessions', data)['url']
+
+
+def card_page(garage, return_url):
+    """Stripe's page for putting another card on the membership."""
+    return portal(garage, return_url, {'flow_data[type]': 'payment_method_update'})
+
+
+def switch_page(garage, tier, interval, return_url):
+    """Stripe's page for this one change of plan: for when the bank wants
+    the person to approve the payment, which only a page of Stripe's can ask."""
+    subscription = _stripe('GET', f'/subscriptions/{garage.stripe_subscription_id}')
+    at = 'flow_data[subscription_update_confirm]'
+    return portal(garage, return_url, {
+        'flow_data[type]': 'subscription_update_confirm', f'{at}[subscription]': garage.stripe_subscription_id,
+        f'{at}[items][0][id]': _item(subscription).get('id'), f'{at}[items][0][price]': price_id(tier, interval),
+        f'{at}[items][0][quantity]': 1})
+
+
+# ── Changing one in the app ─────────────────────────────────
+# The app shows what a change costs before it is agreed to. A quote is
+# Stripe's own sum for this second; the switch asks for the same sum again
+# at the same second, and goes ahead only if it is still what was shown.
+
+QUOTE_LASTS = 15 * 60
+
+
+class NoChange(Exception):
+    """Why a plan can't be changed, in words for the person changing it."""
+
+
+def _item(subscription):
+    return ((subscription.get('items') or {}).get('data') or [{}])[0]
+
+
+def _quotes():
+    return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt='plan-quote')
+
+
+def _is_proration(line):
+    # Where Stripe says so moved in its 2025-03-31 version.
+    about = (line.get('parent') or {}).get('subscription_item_details') or {}
+    return bool(line.get('proration') or about.get('proration'))
+
+
+def _sum(garage, subscription, price, interval, at):
+    """What moving to this price at this second comes to: (total, balance,
+    renews). total is below nothing when it is a credit; balance is what the
+    customer already has with Stripe, below nothing when it is in credit."""
+    invoice = _stripe('POST', '/invoices/create_preview', {
+        'customer': garage.stripe_customer_id, 'subscription': subscription['id'],
+        'subscription_details[items][0][id]': _item(subscription).get('id'),
+        'subscription_details[items][0][price]': price,
+        'subscription_details[proration_behavior]': 'always_invoice',
+        'subscription_details[proration_date]': at})
+    lines = (invoice.get('lines') or {}).get('data') or []
+    if (_item(subscription).get('price') or {}).get('recurring', {}).get('interval') == interval:
+        # The bill stays on its day, so the next one may be listed too: that isn't charged now.
+        lines = [line for line in lines if _is_proration(line)]
+    if not lines:
+        raise PaymentError('the preview of a change of plan had nothing in it')
+    ends = max(int((line.get('period') or {}).get('end') or 0) for line in lines)
+    return (sum(int(line.get('amount') or 0) for line in lines), int(invoice.get('starting_balance') or 0),
+            datetime.utcfromtimestamp(ends) if ends else None)
+
+
+def _card(subscription):
+    """The card the membership is paid with, like 'Visa ending 4242', or None."""
+    card = (subscription.get('default_payment_method') or {})
+    card = card.get('card') if isinstance(card, dict) else None
+    if not card or not card.get('last4'):
+        return None
+    return f"{str(card.get('brand') or 'card').replace('_', ' ').title()} ending {card['last4']}"
+
+
+def _changeable(garage):
+    """The garage's subscription as Stripe has it now, if its plan can be changed."""
+    subscription = _stripe('GET', f'/subscriptions/{garage.stripe_subscription_id}', [('expand[]', 'default_payment_method')])
+    apply(garage, subscription)
+    if not has_membership(garage):
+        raise NoChange('Your membership has ended.')
+    if garage.sub_status == 'past_due':
+        raise NoChange("Your last payment didn't go through. Change your card first.")
+    if garage.sub_ending:
+        raise NoChange('Your plan is cancelled. Keep it first, then change it.')
+    return subscription
+
+
+def quote(garage, tier, interval):
+    """What moving to this plan would do today. charge is what the card pays
+    now, credit what is left over to come off later bills, in cents. ticket
+    is what switch() takes to do it."""
+    subscription = _changeable(garage)
+    price = price_id(tier, interval)
+    if (_item(subscription).get('price') or {}).get('id') == price:
+        raise NoChange(f"You're on {tier.name} already.")
+    at = int(time.time())
+    total, balance, renews = _sum(garage, subscription, price, interval, at)
+    return {'charge': max(0, total + balance), 'credit': max(0, -(total + balance)), 'renews': renews, 'card': _card(subscription),
+            'ticket': _quotes().dumps({'g': garage.id, 's': subscription['id'], 'k': tier.key, 'i': interval, 'p': price,
+                                       'at': at, 't': total, 'b': balance})}
+
+
+def switch(garage, ticket, in_app_token=None, in_app=False):
+    """Make the change a quote was given for. Raises NoChange when it can't
+    be made as quoted, and PaymentError with status 402 when the card was
+    refused: the plan is then as it was."""
+    try:
+        found = _quotes().loads(ticket, max_age=QUOTE_LASTS)
+    except BadData:
+        raise NoChange('That took a while, so the price may have moved. Check it and try again.')
+    if found['g'] != garage.id or found['s'] != garage.stripe_subscription_id:
+        raise NoChange('Your membership has changed. Check it and try again.')
+    subscription = _changeable(garage)
+    if (_item(subscription).get('price') or {}).get('id') == found['p']:
+        return garage           # asked twice: it is done
+    if _sum(garage, subscription, found['p'], found['i'], found['at'])[:2] != (found['t'], found['b']):
+        raise NoChange('The price has moved. Check it and try again.')
+    note_payments(garage)       # any payment not yet noted belongs to the plan as it was
+    data = {'items[0][id]': _item(subscription).get('id'), 'items[0][price]': found['p'],
+            'proration_behavior': 'always_invoice', 'proration_date': found['at'],
+            'payment_behavior': 'error_if_incomplete'}
+    if in_app and found['t'] > 0:
+        # Something was sold in the app: it and what follows from it is told to Apple (start(), above).
+        data.update(_in_app(in_app_token))
+    apply(garage, _stripe('POST', f"/subscriptions/{subscription['id']}", data,
+                          idempotency_key='switch-' + hashlib.sha1(ticket.encode()).hexdigest()))
+    note_payments(garage)
+    return garage
+
+
+def _in_app(token_id):
+    from garagesystem import inapp
+    return {'metadata[channel]': inapp.IOS, 'metadata[apple_token]': str(token_id or '')}
+
+
+def standing(garage):
+    """The plan a garage pays for and how often, or None."""
+    return (tiers.of(garage).key, garage.sub_interval) if has_membership(garage) and garage.sub_interval in INTERVALS else None
+
+
+def set_ending(garage, ending):
+    """Cancel at the end of what is paid for (nothing is refunded or taken),
+    or take that back."""
+    path = f'/subscriptions/{garage.stripe_subscription_id}'
+    subscription = _stripe('POST', path, {'cancel_at_period_end': 'true' if ending else 'false'})
+    if not ending and subscription.get('cancel_at'):
+        # Cancelled on Stripe's own pages, which may set a day instead.
+        subscription = _stripe('POST', path, {'cancel_at': ''})
+    return apply(garage, subscription)
+
+
+def credit(garage):
+    """What Stripe holds for this garage's next bills, in cents, or None when it can't be asked."""
+    try:
+        return max(0, -int(_stripe('GET', f'/customers/{garage.stripe_customer_id}').get('balance') or 0))
+    except PaymentError as e:
+        current_app.logger.warning(f'garage {garage.id}: credit not read: {e}')
+        return None
 
 
 def cancel_now(garage):

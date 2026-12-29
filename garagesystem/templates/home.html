@@ -95,9 +95,10 @@
             <a class="cp-row" href="{{ url_for('cars.view_car', car_id=g.car.id) }}">
                 <div class="cp-row-main">
                     <p class="cp-title">{{ nice(g.car.make) }} {{ nice(g.car.model) }}</p>
-                    <p class="cp-meta">{{ g.car.registration | format_reg }}{% if g.car.latest_mileage %} · {{ g.car.latest_mileage | dist }}{% endif %}</p>
+                    <p class="cp-meta">{{ g.car.registration | format_reg }}{% if g.car.latest_mileage and not g.locked %} · {{ g.car.latest_mileage | dist }}{% endif %}</p>
                 </div>
-                {% if g.attention %}<span class="cp-pill cp-pill-amber">{{ g.attention }} to sort</span>
+                {% if g.locked %}<span class="cp-pill"><i class="bi bi-lock-fill me-1"></i>Locked</span>
+                {% elif g.attention %}<span class="cp-pill cp-pill-amber">{{ g.attention }} to sort</span>
                 {% else %}<span class="cp-pill cp-pill-green">Nothing due</span>{% endif %}
             </a>
             {% endfor %}

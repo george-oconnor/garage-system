@@ -539,6 +539,41 @@ def membership_manage():
         return redirect(url_for('users.account'))
 
 
+def _stripe_page(find):
+    """Open one of Stripe's pages about this garage's membership: the app
+    opens these in its browser, so they are plain links. Nothing changes
+    until the person does something there."""
+    garage = current_garage()
+    if not memberships.has_membership(garage) or not sharing.owns(current_user, garage):
+        abort(404)
+    try:
+        return redirect(find(garage, url_for('shop.membership_back', _external=True)), code=303)
+    except payments.PaymentError as e:
+        current_app.logger.error(f'membership page for garage {garage.id}: {e}')
+        flash("That isn't working just now. Try again in a minute.", 'danger')
+        return redirect(url_for('users.account'))
+
+
+@shop.route('/membership/card')
+@login_required
+@limiter.limit('30 per hour')
+def membership_card():
+    """Put another card on the membership."""
+    return _stripe_page(memberships.card_page)
+
+
+@shop.route('/membership/switch/<tier>/<interval>')
+@login_required
+@limiter.limit('30 per hour')
+def membership_switch(tier, interval):
+    """Agree to one change of plan on Stripe's page, where the bank can ask
+    for its own approval. The app sends people here when it can't take the payment."""
+    chosen = tiers.TIERS.get(tier)
+    if chosen is None or not chosen.month_cents or interval not in memberships.INTERVALS:
+        abort(404)
+    return _stripe_page(lambda garage, back: memberships.switch_page(garage, chosen, interval, back))
+
+
 @shop.route('/membership/back')
 @login_required
 def membership_back():

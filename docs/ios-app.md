@@ -264,7 +264,7 @@ another phone out.
  "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
             "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
  "garages": [{"id": 1, "name": "Sam's garage", "here": true}],
- "can": ["board", "cars", "events", "lines", "orders", "papers", "people", "reports", "watching"]}
+ "can": ["board", "cars", "events", "lines", "orders", "papers", "people", "plan", "reports", "watching"]}
 ```
 
 - `garages` are the ones this person can work in, their own first; `here` is the
@@ -294,6 +294,8 @@ another phone out.
   and answers `{"car": {...}}` with the picture to show instead (maybe `null`).
 - `watching` cars are ones the person is thinking of buying: show them
   apart, with nothing due.
+- `locked` cars are more than the garage's plan covers (**Locked cars** below).
+  Their `mileage` is `null` and nothing is due.
 
 `GET /cars/<id>` → `{"car": {...}}`: the same, plus `vin`, `notes`, `bought`,
 `paid`, `bought_mileage`, `events` (newest first, up to 100; `events_in_all` is the real count),
@@ -353,6 +355,55 @@ Each of these answers with the same thing as it then stands:
 
 Renaming, inviting, cancelling and removing are the owner's: `403 not_allowed` for anyone else.
 `invites` is empty for them. An invitation is accepted on the site, from its email.
+
+#### The garage's plan
+
+Where `can` lists `plan`. All of it is the owner's: `403 not_allowed` for anyone else. `GET /membership` →
+
+```json
+{"garage": {...}, "member": true, "interval": "year", "late": false, "credit": 17.0,
+ "plans": [{"key": "few", "name": "A Few", "month": 3.99, "year": 35.0, "cars": 5, "current": true,
+            "includes": ["Up to five cars"], "loses": ["Mary Murphy won't be able to open your garage."]}]}
+```
+
+`plans` includes the free one: moving to it is cancelling. `credit` is what comes off the next
+bills, null when there is none. `late` is a renewal the bank refused: only the card can be changed.
+Somebody who isn't a `member` joins on the site's pricing page (`plans_path`), with Apple's notice first.
+
+- `POST /membership/quote` `{"plan": "many", "interval": "year"}` changes nothing and says what it would come to:
+  `{"plan", "name", "interval", "price": 69.0, "charge": 17.0, "credit": 0, "renews": "...", "card": "Visa ending 4242",
+  "loses": [], "ticket": "...", "path": "/membership/switch/many/year"}`. `charge` is taken from the card at once;
+  `credit` is what is then left for later bills. Good for 15 minutes.
+- `POST /membership/switch` `{"ticket": "...", "purchase_token": "..."}` makes that change at that price. `409 no_change`
+  when it can't be, with the reason: ask for a new quote. `402 card` when the bank refused: nothing has changed, and
+  `path` opens the same change on Stripe's page, where the bank can ask for approval or another card be used.
+  Show Apple's notice before a switch with a `charge`.
+- `POST /membership/cancel` ends it when what is paid for runs out; `POST /membership/keep` takes that back.
+- `/membership/card`, through `/web-link`, is where the card is changed.
+- `path` and `/membership/card` are Stripe's own pages. Opening one from the app notes it on the subscription, so a
+  dearer plan agreed there within two hours counts as sold in the app, whether the person comes back or only
+  Stripe's webhook says so.
+
+Switching, cancelling and keeping answer as `GET /membership` does.
+
+#### Locked cars
+
+When a plan ends or is changed for a smaller one, as many cars as it covers stay open and the rest are `locked`.
+Nothing is deleted. `GET /cars/<id>` says what is held without sending it, and has four more fields:
+
+```json
+{"car": {"id": 8, "locked": true, "mileage": null, "events": [], "...": "...",
+         "locked_why": "One Car covers one car, so this one is locked.",
+         "hidden": [{"name": "Details", "held": null}, {"name": "Service History", "held": "12 events"}],
+         "instead_of": [7]}}
+```
+
+Show each `hidden` row with a lock in place of the detail. Anything else about the car answers `403 car_locked`,
+except deleting it, its picture, and ordering and reading reports. Its jobs and events leave `/board` and `/events`.
+
+`POST /cars/<id>/open` `{"instead_of": 7}` → `{"car": {...}}`: opens it and locks car 7 in its place. Only the owner can.
+`instead_of` lists the cars that can make way. A car opened like this stays: each place is chosen once until the plan
+next changes. Once there is nothing left to choose `instead_of` is empty, and opening one is `409 chosen_already`.
 
 #### Adding and changing a car
 

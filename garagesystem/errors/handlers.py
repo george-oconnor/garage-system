@@ -4,6 +4,8 @@ from flask import Blueprint, current_app, render_template, request, redirect, fl
 from flask_wtf.csrf import CSRFError
 from sentry_sdk import last_event_id
 
+from garagesystem.tenancy import CarLocked
+
 errors = Blueprint('errors', __name__)
 
 
@@ -43,6 +45,14 @@ def too_large(error):
     limit_mb = current_app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
     flash(f'That file is too big, so nothing was saved. The limit is {limit_mb} MB.', 'danger')
     return _back_or_home()
+
+
+@errors.app_errorhandler(CarLocked)
+def car_locked(error):
+    """Something on a car the plan doesn't cover: its own page says so."""
+    if request.method != 'GET':
+        flash(f'{error} Nothing was saved.', 'warning')
+    return redirect(url_for('cars.view_car', car_id=error.car.id))
 
 
 @errors.app_errorhandler(CSRFError)

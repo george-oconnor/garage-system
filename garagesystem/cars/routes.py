@@ -81,12 +81,16 @@ def garage_overview(all_cars):
     """Each car with its four statuses (test, tax, service, insurance), as
     on its own page, and how many of them are overdue or due soon."""
     garage = []
+    shut = tiers.locked_ids(current_garage())
     for car in all_cars:
+        if car.id in shut:
+            garage.append({'car': car, 'tiles': [], 'jobs': 0, 'attention': 0, 'locked': True})
+            continue
         check = reports.check_summary(car)
         insights = compute_car_insights(car)
         tiles = status_tiles(car, insights, car_facts(car), url_for('events.add_event', car_id=car.id),
                              check_tax=check['tax_expiry'] if check else None, result_href=_result_href(insights))
-        garage.append({'car': car, 'tiles': tiles, 'jobs': len(car.open_tasks),
+        garage.append({'car': car, 'locked': False, 'tiles': tiles, 'jobs': len(car.open_tasks),
                        'attention': sum(t['tone'] in ('bad', 'soon') for t in tiles)})
     return garage
 
@@ -111,8 +115,8 @@ def cars_list():
     all_cars = cars_query().order_by(Car.date_added.desc()).all()
     garage = garage_overview(all_cars)
     totals = {'attention': sum(g['attention'] for g in garage), 'jobs': sum(g['jobs'] for g in garage),
-              'spent': sum(car.total_service_spend for car in all_cars),
-              'km': sum(car.latest_mileage or 0 for car in all_cars)}
+              'spent': sum(g['car'].total_service_spend for g in garage if not g['locked']),
+              'km': sum(g['car'].latest_mileage or 0 for g in garage if not g['locked'])}
     from garagesystem import checks
     return render_template('cars/cars_list.html', title='Your Garage', cars=all_cars, garage=garage, totals=totals,
                            today=date.today(), watched=watched_query().order_by(Car.date_added.desc()).all(),
@@ -261,6 +265,13 @@ def add_car_details():
 @login_required
 def view_car(car_id):
     car = get_car_or_404(car_id)
+    if tiers.locked(car):
+        from garagesystem import sharing
+        owner = sharing.owns(current_user, car.garage)
+        return render_template(
+            'cars/locked.html', title=str(car), car=car, why=tiers.locked_words(car), hidden=tiers.hidden(car),
+            swappable=tiers.swappable(car.garage) if owner else [],
+            my_reports=[(r, reports.KINDS[r.kind]) for r in car.reports if r.kind in reports.KINDS and r.status == 'ready'])
     mileage_form = AddMileageForm()
 
     # For events with no logged mileage, estimate one for the chart only (never
@@ -416,6 +427,22 @@ def edit_car(car_id):
             return redirect(url_for('cars.view_car', car_id=car.id))
 
     return render_template('cars/edit_car.html', title='Edit Car', form=form, car=car)
+
+
+@cars.route('/cars/<int:car_id>/open', methods=['POST'])
+@login_required
+def open_car(car_id):
+    """Open a car the plan doesn't cover, and lock one that is open in its place."""
+    from garagesystem import sharing
+    car = get_car_or_404(car_id)
+    other = get_car_or_404(request.form.get('instead_of', type=int))
+    if not sharing.owns(current_user, current_garage()):
+        abort(403)
+    if tiers.swap(car, other):
+        flash(f'{car.registration} is open now, and {other.registration} is locked.', 'success')
+    elif tiers.locked(car):
+        flash("You've already chosen which car stays open.", 'warning')
+    return redirect(url_for('cars.view_car', car_id=car.id))
 
 
 @cars.route('/cars/<int:car_id>/delete', methods=['POST'])

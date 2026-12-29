@@ -96,7 +96,7 @@ def _kind(rule, arg):
 
 def _rules_with_ids(app):
     for rule in app.url_map.iter_rules():
-        args = rule.arguments - {'filename', 'token', 'kind', 'which', 'nowhere'}
+        args = rule.arguments - {'filename', 'token', 'kind', 'which', 'nowhere', 'tier', 'interval'}
         if rule.endpoint == 'static' or not args:
             continue
         if rule.endpoint in ('main.set_tier', 'main.free_check', 'main.wrong_stock_photo', 'main.right_stock_photo',

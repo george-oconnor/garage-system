@@ -163,6 +163,7 @@ def run(now=None, dry=False):
     Returns {'skipped': why} or {'fetched', 'failed', 'cents', 'stopped'}.
     dry: fetch nothing and say what a night with no daily limit would fetch,
     whether or not the switch is on."""
+    from garagesystem import tiers
     from garagesystem.cars import reports
     if not (reports.configured() if dry else switched_on()):
         return {'skipped': 'switched off'}
@@ -175,7 +176,10 @@ def run(now=None, dry=False):
             continue
         left = {kind: most - used(garage, now)[kind] for kind, most in allowance(tier).items()}
         held = False        # dry runs record nothing, so remember a month's schedule here
+        shut = tiers.locked_ids(garage)
         for car in Car.query.filter_by(garage_id=garage.id, watching=False).order_by(Car.id).all():
+            if car.id in shut:
+                continue
             if not dry:
                 _finish_pending(car, now)
             for key in due(car, tier, now):

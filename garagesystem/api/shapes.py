@@ -3,8 +3,9 @@ YYYY-MM-DD, times are UTC with a Z, distances are km, money is euro."""
 from datetime import date as _date
 
 from flask import url_for
+from flask_login import current_user
 
-from garagesystem import tiers, units
+from garagesystem import sharing, tiers, units
 from garagesystem.board.utils import SOURCE_EVENT_TYPES, car_due_specs, task_urgency
 from garagesystem.cars import certs, welcome
 from garagesystem.cars.status import tidy_caps
@@ -94,7 +95,7 @@ def due(spec, car, today):
 def tracked(car, today=None):
     """Everything tracked for the car, most pressing first."""
     today = today or _date.today()
-    if car.watching:
+    if car.watching or tiers.locked(car):
         return []
     rows = [due(spec, car, today) for spec in car_due_specs(car, today) if spec.get('car_id') == car.id]
     order = {'overdue': 0, 'soon': 1, 'later': 2}
@@ -111,13 +112,14 @@ def picture(car):
 
 
 def car(c, today=None):
+    shut = tiers.locked(c)
     # A looked-up car is kept in the register's capitals, and shown without them, as on the site's pages.
     return {
         'id': c.id, 'registration': c.registration, 'make': tidy_caps(c.make), 'model': tidy_caps(c.model),
         'variant': tidy_caps(c.variant), 'year': c.year, 'colour': tidy_caps(c.color), 'fuel_type': c.fuel_type, 'transmission': c.transmission,
-        'engine_size': c.engine_size, 'mileage': c.latest_mileage, 'picture': picture(c),
+        'engine_size': c.engine_size, 'mileage': None if shut else c.latest_mileage, 'picture': picture(c),
         'own_picture': bool(c.image_custom), 'stock_picture': bool(c.stock_until),
-        'watching': bool(c.watching), 'due': tracked(c, today),
+        'watching': bool(c.watching), 'locked': shut, 'due': tracked(c, today),
         'changed': moment(c.date_modified),
     }
 
@@ -234,8 +236,21 @@ def schedule_line(item):
             'is_service': bool(item.is_service)}
 
 
+def _locked_car(c, today=None):
+    """A car the plan doesn't cover: what is held for it is named and not sent.
+    Which cars stay open is the owner's to choose, so only they are offered it."""
+    owner = sharing.owns(current_user, c.garage)
+    return dict(
+        car(c, today), vin=None, notes=None, bought=None, paid=None, bought_mileage=None, events=[], events_in_all=0,
+        mileage_log=[], fuel_log=[], fuel=None, spent_on_upkeep=None, schedule=[], documents=[], found=[], welcome=[],
+        locked_why=tiers.locked_words(c), hidden=[{'name': name, 'held': held} for name, held in tiers.hidden(c)],
+        instead_of=[o.id for o in tiers.swappable(c.garage)] if owner else [])
+
+
 def car_in_full(c, today=None):
     """The car with its recent history, for the car's own screen."""
+    if tiers.locked(c):
+        return _locked_car(c, today)
     stats = compute_fuel_stats(c.ordered_fuel_logs)
     history = sorted(c.service_events, key=lambda e: (e.date, e.id), reverse=True)
     documents = [dict(f, event_id=e.id, event_title=e.title, date=day(e.date)) for e in history for f in files_of(e)]

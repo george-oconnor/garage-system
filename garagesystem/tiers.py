@@ -12,6 +12,7 @@ or set by hand by an administrator on the Admin page.
 """
 import os
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from flask import current_app, flash, redirect, request, url_for
 from flask_login import current_user
@@ -141,6 +142,96 @@ def room_for_a_car(garage=None):
     garage = garage or current_garage()
     limit = limits_for(current_user, garage).cars
     return limit is None or Car.query.filter_by(garage_id=garage.id, watching=False).count() < limit
+
+
+# ── More cars than the plan covers ──────────────────────────
+#
+# A garage whose plan ended, or was changed for a smaller one, can hold more
+# cars than it now pays for. As many as the plan covers stay open; the rest
+# are locked: they are still listed, with what is held for them named but
+# hidden, nothing can be added or changed, and nothing is said of what is due.
+# Nothing is deleted, the person's download still has all of it, and a bigger
+# plan opens them again as they were. Without this a month's membership would
+# buy any number of cars for good.
+#
+# The cars longest in the garage stay open unless the owner swaps one for
+# another. A car swapped in stays for good, so each place is chosen once and
+# cars can't take turns in it. A change of plan starts that afresh
+# (choose_again). The lock itself is where rows are fetched (tenancy.py).
+
+CHOICE_DAYS = 30        # a choice newer than this outlasts even a change of plan
+_KEPT = datetime(2000, 1, 1)        # open without having been swapped in
+
+
+def _by_right(garage):
+    """The garage's own cars, those with the first claim to stay open first."""
+    from garagesystem.models import Car
+    cars = Car.query.filter_by(garage_id=garage.id, watching=False).all()
+    return sorted(cars, key=lambda c: (c.opened_at is None, -(c.opened_at or _KEPT).timestamp(), c.id))
+
+
+def car_limit(garage):
+    """How many cars stay open in this garage whoever is looking, or None for all."""
+    if garage is None or not enforced() or any(m.role == 'owner' and m.user.is_admin for m in garage.members):
+        return None
+    return of(garage).cars
+
+
+def locked_ids(garage):
+    limit = car_limit(garage)
+    return frozenset() if limit is None else frozenset(c.id for c in _by_right(garage)[limit:])
+
+
+def locked(car):
+    return car is not None and not car.watching and car.id in locked_ids(car.garage)
+
+
+def locked_words(car):
+    tier = of(car.garage)
+    return f"{tier.name} covers {'one car' if tier.cars == 1 else f'{tier.cars} cars'}, so this one is locked."
+
+
+def hidden(car):
+    """What is held for a locked car and not shown: [(what, how much of it)]."""
+    def many(n, one, more):
+        return f'{n:,} {one if n == 1 else more}' if n else None
+    papers = sum(bool(e.invoice_filename) + bool(e.nct_cert_filename) for e in car.service_events)
+    rows = [('Mileage', many(len(car.mileage_logs), 'reading', 'readings')),
+            ('Service History', many(len(car.service_events), 'event', 'events')),
+            ('Fuel', many(len(car.fuel_logs), 'fill-up', 'fill-ups')),
+            ('Documents', many(papers, 'document', 'documents')),
+            ('Schedule', many(len(car.schedule_items), 'item', 'items')),
+            ('Whiteboard', many(len(car.open_tasks), 'job', 'jobs'))]
+    return [('Details', None)] + [row for row in rows if row[1]]
+
+
+def swappable(garage):
+    """The open cars that one of the locked ones could take the place of."""
+    limit = car_limit(garage)
+    return [] if limit is None else [c for c in _by_right(garage)[:limit] if c.opened_at in (None, _KEPT)]
+
+
+def choose_again(garage):
+    """The plan has changed: which cars stay open can be chosen anew. A choice just made
+    stands, or going up a plan and straight back down would be a way to keep swapping."""
+    since = datetime.utcnow() - timedelta(days=CHOICE_DAYS)
+    for car in garage.cars:
+        if car.opened_at is not None and car.opened_at <= since:
+            car.opened_at = None
+
+
+def swap(car, instead_of):
+    """Open a locked car and lock an open one in its place. Whether it was done."""
+    from garagesystem import db
+    garage = car.garage
+    if not locked(car) or instead_of is None or instead_of.id not in {c.id for c in swappable(garage)}:
+        return False
+    for other in _by_right(garage)[:car_limit(garage)]:
+        other.opened_at = other.opened_at or _KEPT      # the others stay as they are
+    instead_of.opened_at = None
+    car.opened_at = datetime.utcnow()
+    db.session.commit()
+    return True
 
 
 def needs_upgrade(what, garage=None):

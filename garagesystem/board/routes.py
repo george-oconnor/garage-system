@@ -3,11 +3,11 @@ from datetime import datetime, date as _date
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required
 
-from garagesystem import db, units
+from garagesystem import db, tiers, units
 from garagesystem.models import Car, Task, TaskPart, StockItem, TASK_STATUSES, PART_STATUSES
 from garagesystem.board.forms import TaskForm, TaskPartForm, TaskPartEditForm
 from garagesystem.tenancy import (
-    cars_query, garage_id, get_part_or_404, get_stock, get_task, get_task_or_404, stock_query,
+    cars_query, current_garage, garage_id, get_part_or_404, get_stock, get_task, get_task_or_404, stock_query,
 )
 from garagesystem.board.utils import (
     _next_position, change_part_status, jobs_on_board, rub_off, set_status, task_urgency, wipe_done_jobs,
@@ -19,7 +19,8 @@ board = Blueprint('board', __name__)
 
 
 def _car_choices():
-    cars = cars_query().order_by(Car.registration).all()
+    shut = tiers.locked_ids(current_garage())
+    cars = [c for c in cars_query().order_by(Car.registration) if c.id not in shut]
     return [(0, '— Garage (no car) —')] + [(c.id, f'{c.registration} · {c.make} {c.model}') for c in cars]
 
 
@@ -48,7 +49,8 @@ def view_board():
     form.car_id.choices = _car_choices()
     if request.args.get('car', type=int):
         form.car_id.data = request.args.get('car', type=int)
-    cars = cars_query().order_by(Car.registration).all()
+    shut = tiers.locked_ids(current_garage())
+    cars = [c for c in cars_query().order_by(Car.registration) if c.id not in shut]
     return render_template('board/board.html', title='Whiteboard', open_tasks=open_tasks,
                            done_tasks=done_tasks, form=form, urgency=urgency, cars=cars, today=today,
                            just_done=just_done,
