@@ -442,7 +442,7 @@ def garage():
     cars = sorted(place.cars, key=lambda c: (c.watching, c.id))
     attention = [dict(shapes.due({'key': i['key'], 'source': i['key'].split(':')[0], 'title': i['title'],
                                   'overdue': i['stage'] == 'overdue', 'due_soon': True, 'due_date': i['due_date'],
-                                  'due_mileage': i['due_mileage'], 'notes': i['notes']}, i['car'], today))
+                                  'due_mileage': i['due_mileage'], 'first': i['first'], 'notes': i['notes']}, i['car'], today))
                  for i in reminders.garage_due_items(place, today)]
     return jsonify(garage=shapes.garage(place, current_user), cars=[shapes.car(c, today) for c in cars],
                    attention=attention, gifts=_gifts(cars), garages=_garages(place), can=CAN)

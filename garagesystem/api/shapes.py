@@ -88,6 +88,7 @@ def due(spec, car, today):
         'stage': 'overdue' if spec['overdue'] else 'soon' if spec['due_soon'] else 'later',
         'due_date': day(spec['due_date']), 'days_left': days,
         'due_mileage': spec['due_mileage'], 'km_left': km,
+        'first': spec['first'],
         'notes': spec['notes'],
     }
 

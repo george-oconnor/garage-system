@@ -64,7 +64,9 @@ def project_due(basis_date, basis_mileage, interval_months, interval_km,
     The distance limit is turned into a date using `annual_mileage`, so an
     item due "every 15,000 km" on a car doing 30,000 km a year comes due in
     about six months. Returns a dict with due_date, due_mileage, overdue,
-    due_soon, days_left and km_left (each may be None).
+    due_soon, days_left and km_left (each may be None), and `first`: which of
+    the two limits comes first, 'distance' or 'date'. With no annual mileage
+    to go on, a date is taken to come before a distance.
     """
     due_by_date = add_months(basis_date, interval_months) if (basis_date and interval_months) else None
 
@@ -79,6 +81,12 @@ def project_due(basis_date, basis_mileage, interval_months, interval_km,
 
     candidates = [d for d in (due_by_date, due_by_mileage_date) if d is not None]
     due_date = min(candidates) if candidates else None
+    if due_by_mileage_date is not None and due_by_mileage_date == due_date:
+        first = 'distance'
+    elif due_date is not None:
+        first = 'date'
+    else:
+        first = 'distance' if due_mileage is not None else None
 
     km_left = None
     if due_mileage is not None and latest_mileage is not None:
@@ -92,6 +100,7 @@ def project_due(basis_date, basis_mileage, interval_months, interval_km,
     return {
         'due_date': due_date,
         'due_mileage': due_mileage,
+        'first': first,
         'overdue': overdue,
         'due_soon': due_soon,
         'days_left': days_left,
@@ -139,7 +148,7 @@ def schedule_item_status(item, car, annual_mileage=None, today=None):
 
     result = {'basis_date': basis_date, 'basis_mileage': basis_mileage, 'basis_event': basis_event}
     if basis_date is None and basis_mileage is None:
-        result.update({'status': 'unknown', 'due_date': None, 'due_mileage': None, 'overdue': False,
+        result.update({'status': 'unknown', 'due_date': None, 'due_mileage': None, 'first': None, 'overdue': False,
                        'due_soon': False, 'days_left': None, 'km_left': None})
         return result
 
@@ -307,6 +316,7 @@ def compute_car_insights(car, today=None):
             insights['next_service'] = {
                 'due_date': st['due_date'],
                 'due_mileage': st['due_mileage'],
+                'first': st['first'],
                 'overdue': st['overdue'],
                 'basis_date': st['basis_date'],
                 'basis_mileage': st['basis_mileage'],

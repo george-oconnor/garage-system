@@ -31,7 +31,7 @@ AUTO_COLOURS = {
 }
 
 
-def _spec(subject, cycle, source, title, *, car_id=None, due_date=None, due_mileage=None,
+def _spec(subject, cycle, source, title, *, car_id=None, due_date=None, due_mileage=None, first=None,
           due_soon=True, overdue=False, notes=None, schedule_id=None, stock_item_id=None):
     return {
         'subject': subject,
@@ -41,6 +41,7 @@ def _spec(subject, cycle, source, title, *, car_id=None, due_date=None, due_mile
         'car_id': car_id,
         'due_date': due_date,
         'due_mileage': due_mileage,
+        'first': first or ('date' if due_date else None),
         'due_soon': due_soon,
         'overdue': overdue,
         'notes': notes,
@@ -79,7 +80,7 @@ def car_due_specs(car, today=None):
         cycle = ns['basis_date'].isoformat() if ns.get('basis_date') else f"km{ns['basis_mileage']}"
         specs.append(_spec(
             f'service:{car.id}', cycle, 'service', 'Service due',
-            car_id=car.id, due_date=ns['due_date'], due_mileage=ns['due_mileage'],
+            car_id=car.id, due_date=ns['due_date'], due_mileage=ns['due_mileage'], first=ns['first'],
             due_soon=soon, overdue=ns['overdue'],
             schedule_id=service_item.id if service_item else None,
         ))
@@ -125,7 +126,7 @@ def car_due_specs(car, today=None):
         cycle = st['basis_date'].isoformat() if st['basis_date'] else f"km{st['basis_mileage']}"
         specs.append(_spec(
             f'schedule:{item.id}', cycle, 'schedule', item.name,
-            car_id=car.id, due_date=st['due_date'], due_mileage=st['due_mileage'],
+            car_id=car.id, due_date=st['due_date'], due_mileage=st['due_mileage'], first=st['first'],
             due_soon=st['due_soon'], overdue=st['overdue'], schedule_id=item.id,
             notes=item.notes,
         ))

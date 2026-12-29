@@ -21,6 +21,17 @@ def test_project_due_takes_whichever_comes_first():
     assert due['due_date'] == TODAY
 
 
+def test_project_due_says_which_limit_comes_first():
+    def first(months, km, annual):
+        return project_due(TODAY, 50000, months, km, TODAY, 50000, annual, TODAY)['first']
+    assert first(12, 5000, 10000) == 'distance'      # six months of driving
+    assert first(12, 5000, 4000) == 'date'           # fifteen months of driving
+    assert first(12, 5000, None) == 'date'           # no telling how much it is driven
+    assert first(None, 5000, None) == 'distance'
+    assert first(12, None, 10000) == 'date'
+    assert first(None, None, 10000) is None
+
+
 def test_project_due_soon_window():
     due = project_due(date(2025, 12, 1), None, 12, None, None, None, None, TODAY)
     assert due['due_date'] == date(2026, 12, 1)

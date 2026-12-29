@@ -259,7 +259,7 @@ another phone out.
            "watching": false, "changed": "2026-12-20T10:00:00Z",
            "due": [{"key": "tax:7|2026-01-31", "kind": "tax", "title": "Motor tax due", "car_id": 7,
                     "stage": "soon", "due_date": "2026-01-31", "days_left": 37,
-                    "due_mileage": null, "km_left": null, "notes": null}]}],
+                    "due_mileage": null, "km_left": null, "first": "date", "notes": null}]}],
  "attention": [ ...the same shape as "due", only what is overdue or due soon, most pressing first... ],
  "gifts": [{"id": 3, "key": "history_check", "name": "History Check", "about": "...", "given": "2026-12-25",
             "cars": [{"car_id": 7, "needs": null, "path": "/cars/7/reports/order/history_check"}]}],
@@ -282,6 +282,10 @@ another phone out.
 - `due` is everything tracked for the car, most pressing first. `stage` is
   `overdue`, `soon` or `later`. `kind` is `service`, `nct`, `tax`,
   `insurance` or `schedule`. Something can be due by date, by distance, or both.
+  `first` is which of those is likely to come first at the rate the car is
+  driven, `date` or `distance` (null when it is due by neither): show that one
+  where there is only room for one. `due_date` and `days_left` are already the
+  earlier of the two, so with `distance` they are when the car should reach it.
   A test with no date on record is `later` with no `due_date`: show its title
   ("CVRT: none on record") and `notes`, and never call it overdue.
 - `attention` leaves out anything the person has dismissed on the site.

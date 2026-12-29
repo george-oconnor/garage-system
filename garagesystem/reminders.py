@@ -72,8 +72,8 @@ def user_from_unsubscribe_token(token):
 
 def garage_due_items(garage, today=None):
     """What's due soon or overdue on this garage's cars right now: a list of
-    dicts (key, stage, car, title, due_date, due_mileage, notes), most urgent
-    first. Leaves out anything dismissed or finished on the whiteboard."""
+    dicts (key, stage, car, title, due_date, due_mileage, first, notes), most
+    urgent first. Leaves out anything dismissed or finished on the whiteboard."""
     today = today or _date.today()
     closed = {
         key for (key,) in db.session.query(Task.source_key).filter(
@@ -95,6 +95,7 @@ def garage_due_items(garage, today=None):
                 'title': spec['title'],
                 'due_date': spec['due_date'],
                 'due_mileage': spec['due_mileage'],
+                'first': spec['first'],
                 'notes': spec['notes'] if spec['due_date'] is None and spec['due_mileage'] is None else None,
             })
     items.sort(key=lambda i: (i['stage'] != 'overdue', i['due_date'] or _date.max, i['car'].id))

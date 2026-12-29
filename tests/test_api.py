@@ -7,9 +7,9 @@ import pytest
 
 from garagesystem import bcrypt, db
 from garagesystem.api import sign_in
-from garagesystem.models import Car, Device, EventLineItem, FuelLog, MileageLog, ServiceEvent, StockItem, User
+from garagesystem.models import Car, Device, EventLineItem, FuelLog, MaintenanceSchedule, MileageLog, ServiceEvent, StockItem, User
 from garagesystem.tenancy import create_user_with_garage
-from tests.factories import make_car, make_event
+from tests.factories import log_mileage, make_car, make_event
 
 PASSWORD = 'a long enough password'
 
@@ -134,6 +134,23 @@ def test_the_garage_with_what_is_due(phone):
     assert insurance['due_date'] == (today + timedelta(days=10)).isoformat() and insurance['days_left'] == 10
     assert {a['kind'] for a in body['attention']} >= {'insurance', 'tax'}
     assert body['attention'][0]['stage'] == 'overdue' and body['attention'][0]['car_id'] == car.id
+
+
+def test_what_is_due_says_whether_date_or_distance_comes_first(phone):
+    client, key = phone
+    today = date.today()
+    car = make_car(current_mileage=80000)
+    log_mileage(car, today - timedelta(days=365), 60000)
+    log_mileage(car, today, 80000)
+    make_event(car, today - timedelta(days=350), 'Insurance', expiry_date=today + timedelta(days=10))
+    for name, km in (('Tyres', 10500), ('Coolant', 90000)):
+        db.session.add(MaintenanceSchedule(car_id=car.id, name=name, interval_km=km, interval_months=12,
+                                           last_done_date=today - timedelta(days=182), last_done_mileage=70000))
+    db.session.commit()
+    body = client.get('/api/v1/garage', headers=key).json
+    first = {d['title']: d['first'] for d in body['cars'][0]['due']}
+    assert first['Tyres'] == 'distance' and first['Coolant'] == 'date' and first['Insurance renewal'] == 'date'
+    assert {a['title']: a['first'] for a in body['attention']} == {'Tyres': 'distance', 'Insurance renewal': 'date'}
 
 
 def test_a_car_in_full_and_nobody_elses(phone):
