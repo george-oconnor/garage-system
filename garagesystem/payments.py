@@ -35,6 +35,7 @@ STRIPE_TEST_MODE (Admin page) puts administrators alone on the test keys.
 import hashlib
 import hmac
 import json
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -128,7 +129,21 @@ def publishable():
     or None: then the app is sent to Stripe's page."""
     side, start = ('TEST', 'pk_test_') if test_mode() else ('LIVE', 'pk_live_')
     key = (current_app.config.get(f'STRIPE_{side}_PUBLISHABLE_KEY') or '').strip()
-    return key if key.startswith(start) else None
+    if not key.startswith(start):
+        return None
+    ours, theirs = _account_of(_key()), _account_of(key)
+    if ours and theirs and ours != theirs:
+        # A payment opened with one account's secret key can't be paid with another's form.
+        current_app.logger.warning(f'STRIPE_{side}_PUBLISHABLE_KEY is from another Stripe account or sandbox than the secret key')
+        return None
+    return key
+
+
+def _account_of(key):
+    """The account a key belongs to, which today's keys carry after their
+    prefix (sk_test_5 + 16 characters of acct_...), or None for any other."""
+    found = re.match(r'[a-z]+_(?:live|test)_5(1[A-Za-z0-9]{15})[A-Za-z0-9]{20,}$', key or '')
+    return found and found.group(1)
 
 
 def open_to(user):

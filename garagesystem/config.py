@@ -109,10 +109,11 @@ class Config:
     STRIPE_TEST_WEBHOOK_SECRET = _config.get('STRIPE_TEST_WEBHOOK_SECRET') or ''
     # Not secret (pk_live_..., pk_test_...). With one set, the phone app takes
     # cards on its own form for that side; without, it opens Stripe's page.
-    # The live one is the site's own, public by design; one in the file is used in its place.
+    # These are the site's own, public by design; one in the file is used in its place.
     STRIPE_LIVE_PUBLISHABLE_KEY = _config.get('STRIPE_LIVE_PUBLISHABLE_KEY') or (
         'pk_live_51UqFbpGVdYgpIdcQaFoVuWLS8XAGohli81GkWY0AqpUYXJEA8Uf637dFWdut9yzJ53KgtUYnA6rcsdkqvYDWOHTg00Gjqltzv1')
-    STRIPE_TEST_PUBLISHABLE_KEY = _config.get('STRIPE_TEST_PUBLISHABLE_KEY') or ''
+    STRIPE_TEST_PUBLISHABLE_KEY = _config.get('STRIPE_TEST_PUBLISHABLE_KEY') or (
+        'pk_test_51UqFc6GbrdG7mMimqGVXEffT2guQLV7dCjnZuRs7hZDDDKQyRIuFwRVOHeInJlJ4inhf2ADrhQhDex3AQCmB5NCA00awVTXXEO')
     # The phone app. Sales made in it are reported to Apple (garagesystem/apple.py)
     # with an In-App Purchase key from App Store Connect: its issuer, its id and
     # where its .p8 file is (a path, inside instance/ unless it starts with /).

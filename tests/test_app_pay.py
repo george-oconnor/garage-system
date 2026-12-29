@@ -165,3 +165,13 @@ def test_test_cards_use_the_test_key(app, phone, world, form, member):
     assert form.made('/payment_intents')[0][4][0] == 'sk_test_x'
     page = login(app.test_client(), member).get('/settings').get_data(as_text=True)
     assert 'The phone app takes cards on its own form' in page
+
+
+def test_keys_from_two_stripe_accounts_fall_back_to_the_page(app, phone, world, form):
+    """A sandbox has keys of its own, so its publishable key is easily paired with another's secret one."""
+    one, other = '51AAAAAAAAAAAAAAA', '51BBBBBBBBBBBBBBB'
+    rest = 'x' * 80
+    app.config.update(STRIPE_LIVE_SECRET_KEY=f'sk_live_{one}{rest}', STRIPE_LIVE_PUBLISHABLE_KEY=f'pk_live_{other}{rest}')
+    assert _order(phone).json['url'] and form.intents == {}
+    app.config['STRIPE_LIVE_PUBLISHABLE_KEY'] = f'pk_live_{one}{rest}'
+    assert _order(phone).json['sheet']['key'] == f'pk_live_{one}{rest}'
