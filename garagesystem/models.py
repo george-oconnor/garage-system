@@ -221,6 +221,9 @@ class Car(db.Model):
     # before buying, garagesystem/checks.py). Not one of the garage's own cars:
     # it isn't counted, reminded about or put on the whiteboard.
     watching = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # When the owner chose this car as one that stays open, in a garage with
+    # more cars than its plan covers (tiers.locked_ids).
+    opened_at = db.Column(db.DateTime, nullable=True)
     date_added = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     date_modified = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -910,3 +913,12 @@ class AppleLine(db.Model):
 
     def __repr__(self):
         return f'AppleLine({self.kind}, {self.line_item_id})'
+
+
+@db.event.listens_for(Garage.tier, 'set', active_history=True)
+def _plan_changed(garage, tier, was, _):
+    """However the plan changes, the cars that stay open can be chosen again."""
+    if isinstance(was, str) and tier != was:
+        from garagesystem import tiers
+        with db.session.no_autoflush:
+            tiers.choose_again(garage)

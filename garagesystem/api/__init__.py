@@ -19,6 +19,7 @@ from werkzeug.exceptions import HTTPException
 
 from garagesystem import csrf, db
 from garagesystem.models import Device
+from garagesystem.tenancy import CarLocked
 
 api = Blueprint('api', __name__, url_prefix='/api/v1')
 csrf.exempt(api)
@@ -121,6 +122,11 @@ _CODES = {400: 'invalid', 401: 'signed_out', 403: 'not_allowed', 404: 'not_found
           413: 'too_big', 429: 'slow_down'}
 _MESSAGES = {403: "That isn't yours to see.", 404: "That isn't here.", 413: 'That upload is too big.',
              429: 'Too many tries. Wait a minute.'}
+
+
+@api.errorhandler(CarLocked)
+def _car_locked(e):
+    return fail(403, 'car_locked', str(e))
 
 
 @api.errorhandler(HTTPException)

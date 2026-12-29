@@ -92,7 +92,7 @@ def car_due_specs(car, today=None):
             specs.append(_spec(
                 f'nct:{car.id}', f"retest-{nct['basis_date'].isoformat()}", 'nct', f'{test} retest',
                 car_id=car.id, overdue=True,
-                notes=f"Failed the {a_test} on {nct['basis_date'].strftime('%d/%m/%Y')}. Fix the fail items and book the retest.",
+                notes=f"Failed on {nct['basis_date'].strftime('%d/%m/%Y')}. Fix and book a retest.",
             ))
         elif nct['status'] == 'unknown':
             specs.append(_spec(
@@ -163,7 +163,10 @@ def sync_auto_tasks(today=None, garage_id=None):
     today = today or _date.today()
     garage_id = garage_id or _current_garage_id()
     specs = []
+    shut = _locked_in(garage_id)
     for car in Car.query.filter_by(garage_id=garage_id, watching=False).all():
+        if car.id in shut:
+            continue
         specs.extend(car_due_specs(car, today))
     specs.extend(stock_due_specs(garage_id))
     by_subject = {s['subject']: s for s in specs}
@@ -173,7 +176,7 @@ def sync_auto_tasks(today=None, garage_id=None):
     existing_keys = {t.source_key for t in auto_tasks}
 
     for task in auto_tasks:
-        if not task.is_open:
+        if not task.is_open or task.car_id in shut:      # a locked car's wait as they are
             continue
         subject = task.source_key.split('|', 1)[0]
         spec = by_subject.get(subject)
@@ -249,18 +252,32 @@ def sort_open_tasks(tasks, urgency):
                                         t.due_date or _date.max, t.date_added))
 
 
+def _locked_in(garage_id):
+    from garagesystem import tiers
+    from garagesystem.models import Garage
+    return tiers.locked_ids(db.session.get(Garage, garage_id))
+
+
+def on_show(tasks):
+    """These jobs without those of cars the plan doesn't cover, which are kept but hidden."""
+    from garagesystem import tiers
+    from garagesystem.tenancy import current_garage
+    shut = tiers.locked_ids(current_garage())
+    return [t for t in tasks if t.car_id not in shut]
+
+
 def jobs_on_board(today=None):
     """What the current garage's whiteboard shows, once its automatic cards are
     up to date: (open jobs in order, their urgency by id, jobs done lately)."""
     from garagesystem.tenancy import tasks_query
     sync_auto_tasks()
     today = today or _date.today()
-    open_tasks = tasks_query().filter(Task.status.in_(('todo', 'parts', 'doing'))).all()
+    open_tasks = on_show(tasks_query().filter(Task.status.in_(('todo', 'parts', 'doing'))).all())
     urgency = {t.id: task_urgency(t, today) for t in open_tasks}
     cutoff = datetime.utcnow() - timedelta(days=DONE_VISIBLE_DAYS)
     done = (tasks_query().filter(Task.status == 'done', Task.completed_at >= cutoff)
             .order_by(Task.completed_at.desc()).all())
-    return sort_open_tasks(open_tasks, urgency), urgency, done
+    return sort_open_tasks(open_tasks, urgency), urgency, on_show(done)
 
 
 def set_status(task, status):
@@ -302,7 +319,7 @@ def rub_off(task):
 def wipe_done_jobs():
     """The eraser: every finished job comes off now. Returns how many."""
     from garagesystem.tenancy import tasks_query
-    done = tasks_query().filter_by(status='done').all()
+    done = on_show(tasks_query().filter_by(status='done').all())
     for task in done:
         task.status = 'archived'
     return len(done)

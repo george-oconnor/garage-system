@@ -13,10 +13,10 @@ from garagesystem.cars.forms import FUEL_TYPES, TRANSMISSIONS
 from garagesystem.models import (Car, CarReport, Device, EventLineItem, FuelLog, GarageInvite, MaintenanceSchedule,
                                  MileageLog, PART_STATUSES, ServiceEvent, StockItem, TASK_STATUSES, Task, TaskPart, User)
 from garagesystem.shelf.forms import STOCK_CATEGORIES, STOCK_UNITS
-from garagesystem.tenancy import (all_cars_query, current_garage, events_query, garage_id, get_car_or_404,
+from garagesystem.tenancy import (all_cars_query, current_garage, garage_id, get_car_or_404,
                                   get_event_or_404, get_fuel_log_or_404, get_line_item_or_404,
                                   get_mileage_log_or_404, get_part_or_404, get_stock_or_404, get_task,
-                                  get_task_or_404, stock_query, tasks_query)
+                                  get_task_or_404, open_events_query, stock_query, tasks_query)
 
 EVENT_TYPES = ('Service', 'Repair', 'Maintenance', 'NCT', 'Tax', 'Insurance', 'Inspection', 'Modification',
                'Purchase', 'Other')
@@ -729,6 +729,17 @@ def change_car(car_id):
     return jsonify(car=shapes.car_in_full(found))
 
 
+@api.route('/cars/<int:car_id>/open', methods=['POST'])
+def open_car(car_id):
+    """Opens a car the plan doesn't cover, and locks one that is open in its place."""
+    found, place = get_car_or_404(car_id), _owned_garage()
+    if not tiers.locked(found):
+        raise ApiError(409, 'open_already', 'This car is open already.')
+    if not tiers.swap(found, get_car_or_404(_number(_sent(), 'instead_of', int, required=True, most=2 ** 31 - 1))):
+        raise ApiError(409, 'chosen_already', "You've already chosen which car stays open.")
+    return jsonify(car=shapes.car_in_full(found))
+
+
 @api.route('/cars/<int:car_id>', methods=['DELETE'])
 def delete_car(car_id):
     """The car and everything logged against it, as the car's page deletes it."""
@@ -808,7 +819,7 @@ def events():
     garage. `limit` (100, at most 300) and `offset` page through it."""
     limit = min(max(request.args.get('limit', default=100, type=int) or 100, 1), 300)
     offset = max(request.args.get('offset', default=0, type=int) or 0, 0)
-    found = events_query()
+    found = open_events_query()
     rows = found.order_by(ServiceEvent.date.desc(), ServiceEvent.id.desc()).offset(offset).limit(limit).all()
     return jsonify(events=shapes.events(rows), in_all=found.count())
 
@@ -1488,7 +1499,11 @@ def _loses(place, tier):
         said.append(f"{who} won't be able to open your garage.")
     have = sum(1 for c in place.cars if not c.watching)
     if tier.cars is not None and have > tier.cars:
-        said.append(f"You'll keep all {have} cars, but won't be able to add more.")
+        rest = have - tier.cars
+        stay = 'One of your' if tier.cars == 1 else f'{tier.cars} of your'
+        said.append(f"{stay} {have} cars {'stays' if tier.cars == 1 else 'stay'} open, and you can pick which, once. "
+                    + ('The other is locked' if rest == 1 else f'The other {rest} are locked')
+                    + ', with nothing deleted, until you move to a bigger plan.')
     return said
 
 

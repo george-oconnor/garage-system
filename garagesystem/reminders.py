@@ -20,7 +20,7 @@ from datetime import date as _date, datetime, timedelta
 from flask import current_app, url_for
 from itsdangerous import BadSignature, URLSafeSerializer
 
-from garagesystem import db, units
+from garagesystem import db, tiers, units
 from garagesystem.board.utils import car_due_specs
 from garagesystem.mail import _backend, send_email
 from garagesystem.models import Garage, ReminderSent, Task, User
@@ -81,8 +81,9 @@ def garage_due_items(garage, today=None):
             Task.status.in_(('done', 'dismissed')))
     }
     items = []
+    shut = tiers.locked_ids(garage)
     for car in garage.cars:
-        if car.watching:        # not theirs: nothing of it is due
+        if car.watching or car.id in shut:        # not theirs, or not on their plan: nothing of it is due
             continue
         for spec in car_due_specs(car, today):
             if not (spec['due_soon'] or spec['overdue']) or spec['key'] in closed:

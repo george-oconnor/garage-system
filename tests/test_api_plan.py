@@ -274,7 +274,8 @@ def test_only_the_owner(app, bea, stripe):
     loses = {p['key']: p['loses'] for p in bea('GET', '/membership').json['plans']}
     assert loses['many'] == []
     assert loses['few'] == ["Mary Murphy won't be able to open your garage.",
-                            "You'll keep all 6 cars, but won't be able to add more."]
+                            "5 of your 6 cars stay open, and you can pick which, once. The other is locked, "
+                            "with nothing deleted, until you move to a bigger plan."]
     assert _quote(bea, 'few')['loses'] == loses['few']
 
 

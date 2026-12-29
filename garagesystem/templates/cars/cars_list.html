@@ -42,9 +42,10 @@
             <div class="d-flex justify-content-between align-items-start gap-2">
                 <div class="cp-row-main">
                     <h2><a class="gp-link" href="{{ url_for('cars.view_car', car_id=car.id) }}">{{ nice(car.make) }} {{ nice(car.model) }}</a></h2>
-                    <p class="cp-meta mb-0">{{ [car.year, car.fuel_type, car.transmission, (car.latest_mileage | dist) if car.latest_mileage] | select | join(' · ') }}</p>
+                    <p class="cp-meta mb-0">{{ [car.year, car.fuel_type, car.transmission, (car.latest_mileage | dist) if car.latest_mileage and not g.locked] | select | join(' · ') }}</p>
                 </div>
-                {% if g.attention %}<span class="cp-pill cp-pill-amber">{{ g.attention }} to sort</span>
+                {% if g.locked %}<span class="cp-pill"><i class="bi bi-lock-fill me-1"></i>Locked</span>
+                {% elif g.attention %}<span class="cp-pill cp-pill-amber">{{ g.attention }} to sort</span>
                 {% else %}<span class="cp-pill cp-pill-green">Nothing due</span>{% endif %}
             </div>
             <ul class="gp-status">
@@ -52,18 +53,20 @@
                 <li class="cp-tone-{{ t.tone }}"><i></i><span>{{ t.label }}</span><strong>{{ t.big }}</strong></li>
                 {% endfor %}
             </ul>
-            <p class="cp-src gp-foot">
+            {% if not g.locked %}<p class="cp-src gp-foot">
                 {% if g.jobs %}{{ g.jobs }} job{{ '' if g.jobs == 1 else 's' }} to do{% if last %} · {% endif %}{% endif %}
                 {% if last %}Last: {{ last.title }}, {{ last.date.day }} {{ last.date.strftime('%b') }}{% if last.date.year != today.year %} {{ last.date.year }}{% endif %}{% endif %}
                 {% if not g.jobs and not last %}Nothing logged yet{% endif %}
-            </p>
+            </p>{% endif %}
         </div>
         <div class="dropdown gp-more">
             <button class="gp-more-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More for {{ car.registration }}"><i class="bi bi-three-dots"></i></button>
             <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                {% if not g.locked %}
                 <li><a class="dropdown-item" href="{{ url_for('events.add_event', car_id=car.id) }}"><i class="bi bi-plus-lg me-2"></i>Add event</a></li>
                 <li><a class="dropdown-item" href="{{ url_for('cars.edit_car', car_id=car.id) }}"><i class="bi bi-pencil me-2"></i>Edit car</a></li>
                 <li><hr class="dropdown-divider"></li>
+                {% endif %}
                 <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteModal{{ car.id }}"><i class="bi bi-trash me-2"></i>Delete car</button></li>
             </ul>
         </div>

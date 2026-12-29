@@ -4,7 +4,7 @@ from flask import Blueprint, render_template, redirect, url_for, flash, request,
 from flask_login import login_required, current_user
 from garagesystem import limiter, payments as _payments
 from garagesystem.models import Car, ServiceEvent, Task
-from garagesystem.tenancy import cars_query, events_query, stock_query, tasks_query
+from garagesystem.tenancy import cars_query, open_events_query, stock_query, tasks_query
 
 main = Blueprint('main', __name__)
 
@@ -148,19 +148,20 @@ def old_home():
 def home():
     cars = cars_query().order_by(Car.date_added.desc()).all()
     recent_events = (
-        events_query()
+        open_events_query()
         .order_by(ServiceEvent.date.desc())
         .limit(8)
         .all()
     )
     from garagesystem.cars.routes import garage_overview
     garage = garage_overview(cars)
-    total_spend = sum(c.total_service_spend for c in cars)
-    total_events = sum(c.event_count for c in cars)
+    in_use = [g['car'] for g in garage if not g['locked']]
+    total_spend = sum(c.total_service_spend for c in in_use)
+    total_events = sum(c.event_count for c in in_use)
 
-    from garagesystem.board.utils import sync_auto_tasks, task_urgency
+    from garagesystem.board.utils import on_show, sync_auto_tasks, task_urgency
     sync_auto_tasks()
-    open_tasks = tasks_query().filter(Task.status.in_(('todo', 'parts', 'doing'))).all()
+    open_tasks = on_show(tasks_query().filter(Task.status.in_(('todo', 'parts', 'doing'))).all())
     urgency = {t.id: task_urgency(t) for t in open_tasks}
     # Most pressing first: overdue, then due soon, then whatever's in progress.
     rank = {'overdue': 0, 'soon': 1}
